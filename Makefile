@@ -21,7 +21,7 @@ APP     = docker compose run --rm app
 SUITES  = --suites re2,re3 --systems ob,ss,tt
 BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/baselines:/b:ro" faultline-baselines
 
-.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims
+.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-down
 
 eval: up data signals faultline baselines compare
 
@@ -70,6 +70,25 @@ claims:
 mutants:
 	docker compose build -q app
 	$(APP) python -m faultline.mutants
+
+# --- Toggle Wars: Hypocenter + self-hosted Flagsmith ----------------------------------------------------------
+FS_COMPOSE = docker compose -f flagsmith/docker-compose.flagsmith.yml -p hypo-flagsmith
+LINKED     = docker compose -f docker-compose.yml -f flagsmith/docker-compose.link.yml
+
+flagsmith-up:     ## self-hosted Flagsmith (open source, Experimentation on), bootstrapped and linked to Hypocenter
+	$(FS_COMPOSE) up -d
+	test -x flagsmith/.venv/bin/python || (python3 -m venv flagsmith/.venv && flagsmith/.venv/bin/pip -q install "flagsmith>=6.3.0")
+	cd flagsmith && .venv/bin/python bootstrap.py
+	$(LINKED) up -d --build
+	bash scripts/wait-for.sh http://localhost:8090/api/health
+
+flagsmith-demo: flagsmith-up   ## the whole story, live: experiment, users, verdict, Feature Health, approval, recovery
+	docker exec faultline-app-1 python -c "from faultline import seed; seed.build('kestrel', force=True)"
+	cd flagsmith && .venv/bin/python demo_incident.py
+
+flagsmith-down:
+	$(LINKED) down
+	$(FS_COMPOSE) down
 
 INC ?= INC-302
 live-run:   ## the four agents played by Claude on one incident; needs ANTHROPIC_API_KEY, spends tokens

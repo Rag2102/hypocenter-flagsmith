@@ -10,6 +10,8 @@ observed on that instance; the scripts that produced them are in this folder.
 | `spike_e2e.py` | project, multivariate flag, guardrail metric, experiment, 600 users through the SDK, results |
 | `spike_health.py` | Feature Health, change webhooks, turning the flag off with the admin API |
 | `read_results.py` | refreshes and prints the experiment results |
+| `bootstrap.py` | sets the whole thing up from nothing (what `make flagsmith-up` runs) |
+| `demo_incident.py` | the live incident, end to end (what `make flagsmith-demo` runs) |
 
 ## Works, and how
 
@@ -97,7 +99,9 @@ after the key exists, so the split will match the rollout and the sample-ratio c
 
 ## End to end, live (flagsmith/demo_incident.py, 20 Nov 2026)
 
-Self-hosted Flagsmith + Hypocenter (kestrel tenant) linked with `flagsmith/docker-compose.link.yml`:
+Self-hosted Flagsmith + Hypocenter (kestrel tenant) linked with `flagsmith/docker-compose.link.yml`. Reproduced from
+nothing (fresh Flagsmith volume, no local state) with `make flagsmith-demo` the same day: confirmed 9 of 9, 200 of 200
+served v1 after the fix, Feature Health unhealthy then healthy.
 
 | Step | Result |
 |---|---|

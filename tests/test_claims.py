@@ -8,7 +8,7 @@ def test_every_tagged_number_matches_its_source(fresh):
 
 
 def test_a_drifted_number_or_an_unknown_key_is_caught():
-    text = claims.README.read_text()
+    text = claims.all_text()
     key, said = claims.tags(text)[0]
     wrong = text.replace(f"<!-- claim:{key} -->{said}", f"<!-- claim:{key} -->9.99", 1)
     wrong += "\n<!-- claim:no.such.key -->1<!-- /claim -->\n"

@@ -17,7 +17,10 @@ services:
 
   flagsmith:
     image: flagsmith/flagsmith:latest
-    networks: [default, hypocenter-flagsmith]
+    networks:
+      default:
+      hypocenter-flagsmith:
+        aliases: [flagsmith.internal]   # what Hypocenter calls (FLAGSMITH_URL)
     environment: &fs_env
       DATABASE_URL: postgresql://postgres:flagsmith@flagsmith-db:5432/flagsmith
       USE_POSTGRES_FOR_ANALYTICS: "true"

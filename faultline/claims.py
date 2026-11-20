@@ -25,6 +25,13 @@ from . import results, tools
 
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
+WRITEUP = ROOT / "docs" / "hypocenter.md"   # the full write-up (evaluation tables, every measured number)
+CLAIM_FILES = (README, WRITEUP)
+
+
+def all_text() -> str:
+    """The README and the full write-up: a claim may live in either, and every key must be used in one of them."""
+    return "\n".join(p.read_text() for p in CLAIM_FILES if p.exists())
 TAG = re.compile(r"<!-- claim:([\w.-]+) -->(.*?)<!-- /claim -->", re.S)
 
 
@@ -62,7 +69,7 @@ def _size(services: int, what: str) -> int:
 
 
 def _seeds() -> list[float]:
-    return [s["skeptic"] for s in results.readme(strip(README.read_text()))["held_out_seeds"]]
+    return [s["skeptic"] for s in results.readme(strip(WRITEUP.read_text()))["held_out_seeds"]]
 
 
 def _mutants() -> str:
@@ -128,7 +135,7 @@ LIVE: dict[str, Callable[[], str]] = {
 
 
 def tags(text: str | None = None) -> list[tuple[str, str]]:
-    return [(k, v.strip("*").strip()) for k, v in TAG.findall(README.read_text() if text is None else text)]
+    return [(k, v.strip("*").strip()) for k, v in TAG.findall(all_text() if text is None else text)]
 
 
 def check(live: bool = False, text: str | None = None) -> list[dict]:

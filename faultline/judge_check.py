@@ -21,7 +21,7 @@ from .db import Graph, client
 # what the offline agents should conclude for each Kestrel incident (README, "Five incidents")
 EXPECTED = {"INC-301": "C-5101", "INC-302": "D-5201", "INC-303": "catalog-es (no change)",
             "INC-304": "C-5101", "INC-305": "k8s-node-4 (shared host)"}
-README = Path(__file__).resolve().parents[1] / "README.md"
+README = Path(__file__).resolve().parents[1] / "docs" / "hypocenter.md"   # the evaluation tables live in the full write-up
 rows: list[tuple[str, bool, str]] = []
 
 

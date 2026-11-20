@@ -104,10 +104,10 @@ def readme(doc: str) -> dict:
 def _load(stamp: tuple) -> dict:
     out = {"rcaeval": rcaeval((ROOT / "docs" / "rcaeval-results.md").read_text())}
     out["scale"] = scale((ROOT / "docs" / "scale.md").read_text())
-    out.update(readme(re.sub(r"<!-- /?claim(?::[\w.-]+)? -->", "", (ROOT / "README.md").read_text())))   # claim tags: see claims.py
+    out.update(readme(re.sub(r"<!-- /?claim(?::[\w.-]+)? -->", "", (ROOT / "docs" / "hypocenter.md").read_text())))   # claim tags: see claims.py
     return out
 
 
 def load() -> dict:
-    files = [ROOT / "docs" / "rcaeval-results.md", ROOT / "docs" / "scale.md", ROOT / "README.md"]
+    files = [ROOT / "docs" / "rcaeval-results.md", ROOT / "docs" / "scale.md", ROOT / "docs" / "hypocenter.md", ROOT / "README.md"]
     return _load(tuple(f.stat().st_mtime for f in files))

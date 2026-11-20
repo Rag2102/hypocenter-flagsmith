@@ -199,7 +199,7 @@ function stampHtml(out, top) {
   } else {
     [cls, word, sub] = ["infra", "Nothing changed: infrastructure", esc(gt.headline)];
   }
-  return `<a class="stamp ${cls}" href="#gate-sec" role="status" title="${esc(gt.headline)}">${esc(word)}<small>${sub}</small></a>`;
+  return `<a class="vstamp ${cls}" href="#gate-sec" role="status" title="${esc(gt.headline)}">${esc(word)}<small>${sub}</small></a>`;
 }
 
 /** The evidence gate: each named check the leader had to pass, with the query that decided it, then every other

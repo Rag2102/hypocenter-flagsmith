@@ -13,7 +13,7 @@ def test_the_published_graph_model_is_what_the_seed_and_agents_build():
 def _table(section: str) -> list[list[str]]:
     import re
     from pathlib import Path
-    text = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+    text = (Path(__file__).resolve().parents[1] / "docs" / "hypocenter.md").read_text()
     body = text.split(f"## {section}\n", 1)[1].split("\n## ", 1)[0]
     return [[c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))] for line in body.splitlines()
             if line.startswith("| ") and not line.startswith("|---")][1:]
@@ -60,3 +60,15 @@ def test_every_readme_link_and_image_resolves():
     files |= set(re.findall(r"(?:src|srcset)=\"((?:docs|web)/[^\"]+)\"", text))
     missing = sorted(f for f in files if not (root / f).exists())
     assert files and not missing, missing
+
+
+def test_every_link_in_the_full_write_up_resolves():
+    """docs/hypocenter.md (the Graph Hacks write-up, moved from the README) links relative to docs/."""
+    from pathlib import Path
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    text = (docs / "hypocenter.md").read_text()
+    rel = set(re.findall(r"\]\((?!https?:|#|mailto:)([^)#\s]+)\)", text)) | set(
+        re.findall(r"(?:src|srcset|href)=\"(?!https?:|#)([^\"]+)\"", text))
+    checkout = (docs.parent / ".git").exists()     # the test image copies only code, docs, tests and web
+    missing = sorted(r for r in rel if (checkout or not r.startswith("../")) and not (docs / r).exists())
+    assert rel and not missing, missing
