@@ -522,6 +522,21 @@ def _write_changes(g: Graph, changes: list[dict]) -> None:
             {"changes": [{**{"version": None, "key": None, "old": None, "new": None}, **c} for c in changes]})
 
 
+def _write_experiments_kestrel(g: Graph) -> None:
+    """INC-302's decoy: profile_v2_reads went to 10% of users (F-5202) 63 minutes before login broke, so its timing
+    looks guilty. Its experiment says otherwise: users with the flag hit login errors at 2.0% (4 of 204) and users
+    without it at 2.1% (39 of 1,840). Synthetic, like everything in Kestrel; the values are what a Bayesian
+    beta-binomial model gives for those counts (lift +15%, 95% CI -64% to +145%, chance to beat control 45%), in the
+    shape Flagsmith's results API returns. Gate check G9 reads it and clears the flag."""
+    from .flagsmith import record_experiment
+    record_experiment(g, exp_id="seed-profile-v2", key="profile_v2_reads", service="users", metric="login_error",
+                      source="seed", name="profile_v2_reads 10% rollout", as_of=NOW - 5 * MIN,
+                      hypothesis="The profile-v2 read path does not increase login errors.",
+                      arm={"arm": "on", "verdict": "no_difference", "chance_to_win": 0.454, "lift": 0.147,
+                           "ci_low": -0.641, "ci_high": 1.449, "control_n": 1840, "arm_n": 204,
+                           "control_rate": 39 / 1840, "arm_rate": 4 / 204})
+
+
 def _write_alerts(g: Graph, alerts: list[dict]) -> None:
     g.write("""
         UNWIND $alerts AS a
@@ -852,6 +867,7 @@ def build(tenant: str, *, force: bool = False) -> dict:
         _link_config_changes(g)
         _write_journeys(g, KESTREL_JOURNEYS)
         _write_shifts(g)
+        _write_experiments_kestrel(g)
         from . import chat
         chat.load_fixture(g)
         from .tools import store_signature

@@ -1374,9 +1374,11 @@ GATE = [
     ("G3", "There first", "it landed (or failed) before the symptom did, and nothing below it was failing earlier"),
     ("G4", "Alerts climb the path", "every service between it and the symptom alerted after it, deepest first"),
     ("G5", "Explains every alert", "its footprint covers every alert joined to the symptom, and every separate alert group has a cause"),
-    ("G6", "No rival survives", "every other suspect fails at least one of G2 to G5"),
+    ("G6", "No rival survives", "every other suspect fails at least one of G2 to G5 (and G9, for a flag)"),
     ("G7", "Every claim checked", "every id, service and time in the verdict is backed by the graph"),
     ("G8", "Nothing failing off the graph", "no service started failing before the symptom without a CALLS link the judge could follow"),
+    ("G9", "The flag's own experiment", "a flag is blamed only if Flagsmith's experiment shows its users failing more than the ones without it; "
+     "a flag whose experiment shows no difference is cleared, and no flag the experiments call harmful is left out"),
 ]
 GATE_NAMES = {k: name for k, name, _ in GATE}
 GATE_HARD = {"G1", "G2", "G8"}
@@ -1398,6 +1400,43 @@ def _check(cid: str, passed: bool, detail: str, queries: list[dict] | None = Non
 
 def _hm(ts: int) -> str:
     return time.strftime("%H:%M", time.gmtime(ts))
+
+
+def _flag_verdicts(g: Graph, suspects: list[dict]) -> dict[str, list[dict]]:
+    """Flagsmith's experiment verdicts for every flag change among the suspects, by change id."""
+    from . import flagsmith
+    out = {}
+    for s in suspects:
+        c = s.get("change") or {}
+        if c.get("kind") == "flag" and c.get("key"):
+            out[c["id"]] = flagsmith.experiment_verdicts(g, s["service"], c["key"])
+    return out
+
+
+def _pct(x) -> str:
+    return "?" if x is None else "under 0.1%" if x < 0.001 else f"{x:.1%}" if x < 0.1 else f"{x:.0%}"
+
+
+def _flag_check(c: dict, verdicts: list[dict]) -> dict | None:
+    """G9 for one flag: None when Flagsmith has no experiment on it (nothing to read, so nothing to check)."""
+    if not verdicts:
+        return None
+    worse = [v for v in verdicts if v["verdict"] == "worse"]
+    clear = [v for v in verdicts if v["verdict"] == "no_difference"]
+    pick = (worse or clear or verdicts)[0]
+    who = "Flagsmith experiment" if pick.get("source") == "flagsmith" else "Experiment (simulated)"
+    said = (f"{pick['arm']} users {_pct(pick['arm_rate'])} vs {_pct(pick['control_rate'])} without it on {pick['metric']} "
+            f"(n {pick['arm_n']} and {pick['control_n']}; lift {pick['lift']:+.0%}, 95% CI {pick['ci_low']:+.0%} to {pick['ci_high']:+.0%}; "
+            f"chance it beats control {_pct(pick['chance_to_win'])})" if pick.get("lift") is not None else f"{pick['arm']} on {pick['metric']}")
+    exp = {k: pick.get(k) for k in ("arm", "verdict", "metric", "arm_rate", "control_rate", "arm_n", "control_n", "lift",
+                                    "ci_low", "ci_high", "chance_to_win", "source")} | {"key": c["key"], "change": c["id"]}
+    if worse:
+        return {**_check("G9", True, f"{who} on {c['key']}: its users fail more: {said}"), "experiment": exp}
+    if clear:
+        return {**_check("G9", False, f"{who} on {c['key']} shows no difference: {said}. The flag's users fail no more "
+                                      f"than the others, so it is cleared"), "experiment": exp}
+    return {**_check("G9", True, f"{who} on {c['key']} has too few users to judge ({pick['arm_n']} and {pick['control_n']}); "
+                              f"timing and path evidence only"), "experiment": exp}
 
 
 def _suspect_gate(s: dict, ranking: dict) -> list[dict]:
@@ -1432,7 +1471,8 @@ def _suspect_gate(s: dict, ranking: dict) -> list[dict]:
         _check("G4", chain >= 0.7, f"alert chain {chain:g}" + (f": {seq}" if seq else "")
                + (" (the cause itself never alerted)" if chain == 0.6 else "")),
         _check("G5", not missing and not orphans, explain),
-    ]
+    ] + [x for x in [_flag_check(s["change"], (ranking.get("flag_experiments") or {}).get(s["change"]["id"], []))
+                     if s.get("change") and s["change"].get("kind") == "flag" else None] if x]
 
 
 def evidence_gate(g: Graph, incident_id: str, ranking: dict | None = None, findings: dict | None = None) -> dict:
@@ -1452,6 +1492,8 @@ def evidence_gate(g: Graph, incident_id: str, ranking: dict | None = None, findi
     sym, start, depth = inc["symptom"], inc["started"], ranking.get("depth", MAX_HOPS)
     sus = ranking["suspects"]
     lead = sus[0] if sus else None
+    flag_x, flag_q = _traced(g, _flag_verdicts, g, sus)
+    ranking = {**ranking, "flag_experiments": flag_x}
     checks: list[dict] = []
     claim_check = None
 
@@ -1536,6 +1578,27 @@ def evidence_gate(g: Graph, incident_id: str, ranking: dict | None = None, findi
                              else f"every service that alerted before {sym} did is linked to it, or to another open incident", q + q2))
     else:
         unlinked = []
+
+    # G9: the flag's own experiment. Flagsmith ran a randomised split; its verdict is evidence the timing can't give.
+    lead_flag = lead and (lead.get("change") or {}).get("kind") == "flag"
+    mine = _flag_check(lead["change"], flag_x.get(lead["change"]["id"], [])) if lead_flag else None
+    key_of = {(x.get("change") or {}).get("id"): (x.get("change") or {}).get("key") for x in sus}
+    lead_key = lead["change"]["key"] if lead_flag else None
+    harmful = sorted({key_of[c_id] for c_id, vs in flag_x.items()          # other flags, not other changes to this one
+                      if any(v["verdict"] == "worse" for v in vs) and key_of.get(c_id) != lead_key})
+    cleared = [c_id for c_id, vs in flag_x.items() if vs and not any(v["verdict"] == "worse" for v in vs)
+               and any(v["verdict"] == "no_difference" for v in vs)]
+    cleared_keys = sorted({key_of[c] for c in cleared if key_of.get(c)})
+    if lead and harmful:
+        checks.append({**_check("G9", False, f"The experiment on {', '.join(harmful)} says it hurts its users, but the verdict "
+                                             f"blames {_label(lead)}: look at the flag", flag_q), "harmful": harmful})
+    elif mine:
+        checks.append({**mine, "queries": flag_q})
+    elif lead:
+        checks.append({**_check("G9", True, ("no experiment on " + lead["change"]["key"] + ": timing and path evidence only")
+                             if lead_flag else ("not a flag" + (f"; the experiments clear {', '.join(cleared)}" if cleared
+                                                                 else ", and no flag on the path has an experiment saying otherwise")),
+                             flag_q), "cleared": cleared_keys})
 
     failed = [x for x in checks if not x["passed"]]
     if not lead:
@@ -1941,14 +2004,15 @@ def verify_applied(g: Graph, action_id: str) -> dict:
         OPTIONAL MATCH (r:Rollout {service: cr.service, key: cr.key}) WHERE r.at >= a.decided_at
         WITH cr, r ORDER BY r.at DESC
         RETURN cr.id AS cr, cr.service AS service, cr.key AS key, cr.to AS want, collect(r)[0] AS report""", {"id": action_id})
+    who = "Flagsmith" if rows and rows[0]["report"] is not None and rows[0]["report"].properties.get("source") == "flagsmith" else "the deployer"
     if not rows:
         return {"action": action_id, "state": "UNKNOWN", "detail": "no change request: nothing was deployed"}
     r = rows[0]
     rep = r["report"]
     got = rep.properties.get("value") if rep is not None and hasattr(rep, "properties") else None
     state = "UNKNOWN" if rep is None else "APPLIED" if got == r["want"] else "NOT_APPLIED"
-    detail = {"APPLIED": f"the deployer reports {r['service']} {r['key']} = {got}, as {r['cr']} asked",
-              "NOT_APPLIED": f"the deployer reports {r['service']} {r['key']} = {got}, not {r['want']}",
+    detail = {"APPLIED": f"{who} reports {r['service']} {r['key']} = {got}, as {r['cr']} asked",
+              "NOT_APPLIED": f"{who} reports {r['service']} {r['key']} = {got}, not {r['want']}",
               "UNKNOWN": f"no report from the deployer on {r['service']} since approval"}[state]
     g.write("MATCH (a:Action {id: $id}) SET a.applied = $state, a.applied_detail = $detail",
             {"id": action_id, "state": state, "detail": detail})

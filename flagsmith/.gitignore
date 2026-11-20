@@ -1,0 +1,4 @@
+local-credentials.env
+*.json.cache
+.venv/
+link.env

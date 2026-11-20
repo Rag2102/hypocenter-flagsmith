@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://16-4-94-72.sslip.io"><img alt="live demo" src="https://img.shields.io/badge/live%20demo-16--4--94--72.sslip.io-ff6b4a"></a>
   <a href="docs/judge-check-clean-clone.txt"><img alt="make judge-check: passes on a fresh clone" src="https://img.shields.io/badge/make%20judge--check-passes%20on%20a%20fresh%20clone-2ea44f"></a>
-  <a href="#reproduce-it"><img alt="tests: 242 passing" src="https://img.shields.io/badge/tests-242%20passing-2ea44f"></a>
+  <a href="#reproduce-it"><img alt="tests: 257 passing" src="https://img.shields.io/badge/tests-257%20passing-2ea44f"></a>
   <a href="docs/mutants.txt"><img alt="mutants: 28 of 28 caught" src="https://img.shields.io/badge/mutants-28%20of%2028%20caught-2ea44f"></a>
   <a href="#proof-at-a-glance"><img alt="RCAEval: 360 real failures" src="https://img.shields.io/badge/RCAEval-360%20real%20failures-ff6b4a"></a>
   <a href="#falkordb-feature-map"><img alt="FalkorDB v4.14.10, 8 of 8 algorithms" src="https://img.shields.io/badge/FalkorDB-v4.14.10%20%C2%B7%208%2F8%20algorithms-ff6b4a"></a>
@@ -41,7 +41,7 @@
 |---|---|
 | **What it is** | An on-call agent whose reasoning lives in a FalkorDB graph: the company (services, calls, owners, deploys, pods, chat), the alerts, and every hypothesis, piece of evidence and handoff the agents produce. |
 | **The question it answers** | *What broke, why, and will the fix work?* It follows the alerts down the call graph to the change, service or node where the failure started, argues every suspect with evidence it can cite, and proves the fix on a copy of the graph before a person approves it. |
-| **The rule** | A suspect counts only if a path in the graph connects it to the symptom and the alerts climb that path in order. No path, no blame, and no path is not proof of safety either: a service failing with no link the judge could follow is "not proven, check the topology", and a name the graph doesn't have is "not modelled", never "safe". Every verdict goes through <!-- claim:gate.checks -->8<!-- /claim --> named checks before it is called proven. |
+| **The rule** | A suspect counts only if a path in the graph connects it to the symptom and the alerts climb that path in order. No path, no blame, and no path is not proof of safety either: a service failing with no link the judge could follow is "not proven, check the topology", and a name the graph doesn't have is "not modelled", never "safe". Every verdict goes through <!-- claim:gate.checks -->9<!-- /claim --> named checks before it is called proven. |
 | **Proven on real outages** | All 360 failures of the public [RCAEval](https://huggingface.co/datasets/phamquiluan/RCAEval) benchmark, against RCAEval's own baseline code: **<!-- claim:real.ac1 -->0.81<!-- /claim -->** right first (NSigma <!-- claim:real.nsigma -->0.78<!-- /claim -->). On 90 Train Ticket failures kept out of development: **<!-- claim:heldout.ac1 -->0.71<!-- /claim -->**, and NSigma's <!-- claim:heldout.nsigma_ac1 -->0.76<!-- /claim --> is better. We say so. |
 | **FalkorDB depth** | The only store. All eight algorithms v4.14.10 ships do work in an investigation, each with a test that changes what it reads and watches the decision move. One graph per company, read through its own read-only database user, `GRAPH.COPY` for every proof and experiment, `GRAPH.RO_QUERY` for every read, vector and full-text indexes for memory. |
 | **Try it** | **Live: [16-4-94-72.sslip.io](https://16-4-94-72.sslip.io)** (no sign-in, no key; everyone shares one demo, reset every 6 hours). MCP for any agent: `https://16-4-94-72.sslip.io/mcp`, read-only. Or run it yourself in one command: [Use it](#use-it). |
@@ -103,7 +103,7 @@ Every number links to how it was measured. Where Hypocenter loses, the row says 
 | The graph does the work | **8 of 8** algorithms change a decision when what they read changes; without FalkorDB there is no answer | the decision before the change, on the same graph copy | `tests/test_load_bearing.py` ([The graph does the work](#the-graph-does-the-work)) |
 | Depth matters | **5 of 5** open Kestrel incidents right from two hops down | depth 1: 3 of 5, one blamed with high confidence on a victim | `depth_sweep` ([Results page](https://16-4-94-72.sslip.io/results#depth)) |
 | The fix is proved first | **5 of 5** fix proofs predict only alerts the seed planted as caused by that fix; the decoy fix clears nothing | approving the decoy reopens the incident | `GRAPH.COPY` proofs, live on the Results page |
-| Verdicts are proven, or say why not | **<!-- claim:kestrel.confirmed -->5 of 5<!-- /claim -->** open Kestrel verdicts pass all <!-- claim:gate.checks -->8<!-- /claim --> named checks of the evidence gate | cut auth out of the call graph and the gate answers "the graph can't prove this", with D-5201 not proven rather than ruled out | `tools.evidence_gate`, `tests/test_gate.py` ([The evidence gate](#the-evidence-gate)) |
+| Verdicts are proven, or say why not | **<!-- claim:kestrel.confirmed -->5 of 5<!-- /claim -->** open Kestrel verdicts pass all <!-- claim:gate.checks -->9<!-- /claim --> named checks of the evidence gate | cut auth out of the call graph and the gate answers "the graph can't prove this", with D-5201 not proven rather than ruled out | `tools.evidence_gate`, `tests/test_gate.py` ([The evidence gate](#the-evidence-gate)) |
 | Claims are checked | **14 of 14** claims in INC-302's verdict backed by the graph | false claims ("C-5101 changed auth") are caught and dropped | `verify_claims`, tests |
 | Agents stay isolated under load | **24** investigations, 8 at a time: 0 cross-run reads, every verdict identical to a run on its own | a single run | `python -m faultline.bench` |
 | It holds up at size | a verdict in **<!-- claim:scale.judge_3000 -->73 ms<!-- /claim -->** at 3,000 services (<!-- claim:scale.nodes_3000_k -->211k<!-- /claim --> nodes) | <!-- claim:scale.judge_1000 -->28.5 ms<!-- /claim --> at 1,000 services | `python -m faultline.scale` ([docs/scale.md](docs/scale.md)) |
@@ -232,7 +232,7 @@ Every number links to how it was measured. Where Hypocenter loses, the row says 
 
 | | |
 |---|---|
-| **<!-- claim:casefile.queries -->188 queries<!-- /claim --> in about 35 ms** | everything behind INC-302's case file (judge, skeptic, alert groups, impact, experts, memory, the argument, the evidence gate's eight checks), read-only, before any agent runs |
+| **<!-- claim:casefile.queries -->189 queries<!-- /claim --> in about 35 ms** | everything behind INC-302's case file (judge, skeptic, alert groups, impact, experts, memory, the argument, the evidence gate's eight checks), read-only, before any agent runs |
 | **<!-- claim:scale.judge_3000 -->73 ms<!-- /claim -->** | the judge's verdict on a 3,000-service company of <!-- claim:scale.nodes_3000 -->211,000<!-- /claim --> nodes and <!-- claim:scale.edges_3000 -->252,000<!-- /claim --> edges (p50, a laptop) |
 | **<!-- claim:scale.bfs_3000 -->1 ms<!-- /claim -->** | a five-hop `algo.BFS` down the call graph at that size |
 | **10–100 ms** | a `GRAPH.COPY` of Kestrel for a fix proof or a Break-it experiment, then the judge again on the copy in about 30 ms |
@@ -314,7 +314,7 @@ The Python package is still called `faultline` (the project's working name); eve
 | Command | What it checks | Time |
 |---|---|---|
 | `make judge-check` | build, start, every test, then the product on scratch graphs: verdicts, depth, unknowns, fix proofs, the evidence gate, the pre-deploy check, the read-only user per tenant, the README's numbers, Break it, the planted eval, isolation | ~2 min |
-| `docker compose run --rm app pytest -q` | the <!-- claim:tests -->242<!-- /claim --> tests, against a real FalkorDB on separate test graphs | ~1 min |
+| `docker compose run --rm app pytest -q` | the <!-- claim:tests -->257<!-- /claim --> tests, against a real FalkorDB on separate test graphs | ~1 min |
 | `make mutants` | 28 safeguards broken one at a time on a scratch copy; a test must catch each | ~2 min |
 | CI ([.github/workflows/ci.yml](.github/workflows/ci.yml), GitHub Actions) | on every push: the tests against a real FalkorDB, then `make claims` | ~3 min |
 | `make claims` | every number tagged in this README against the file that measured it (`faultline/claims.py`; the live ones run in `tests/test_claims.py`) | seconds |

@@ -1,0 +1,61 @@
+# Self-hosted Flagsmith (open source) with Experimentation turned on, for local development and judge-check.
+#   docker compose -f flagsmith/docker-compose.flagsmith.yml up -d
+#   dashboard + API: http://localhost:8000
+services:
+  flagsmith-db:
+    image: postgres:15.5-alpine
+    environment:
+      POSTGRES_PASSWORD: flagsmith
+      POSTGRES_DB: flagsmith
+    volumes:
+      - flagsmith-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d flagsmith -U postgres"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  flagsmith:
+    image: flagsmith/flagsmith:latest
+    networks: [default, hypocenter-flagsmith]
+    environment: &fs_env
+      DATABASE_URL: postgresql://postgres:flagsmith@flagsmith-db:5432/flagsmith
+      USE_POSTGRES_FOR_ANALYTICS: "true"
+      ENVIRONMENT: production
+      DJANGO_ALLOWED_HOSTS: "*"
+      DJANGO_SECRET_KEY: local-dev-only-not-a-secret
+      ALLOW_ADMIN_INITIATION_VIA_CLI: "true"
+      FLAGSMITH_DOMAIN: localhost:8000
+      ENABLE_ADMIN_ACCESS_USER_PASS: "true"
+      PREVENT_SIGNUP: "false"
+      TASK_RUN_METHOD: TASK_PROCESSOR
+      EXPERIMENTATION_ENABLED: "true"
+      # Flagsmith blocks webhooks to private addresses; allow only this machine and the Hypocenter service.
+      SSRF_ALLOWED_HOSTS: "host.docker.internal,hypocenter.internal"
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/health/liveness/')\""]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 20s
+    depends_on:
+      flagsmith-db:
+        condition: service_healthy
+
+  flagsmith-processor:
+    image: flagsmith/flagsmith:latest
+    command: run-task-processor
+    networks: [default, hypocenter-flagsmith]   # the processor sends the webhooks
+    environment: *fs_env
+    depends_on:
+      flagsmith:
+        condition: service_healthy   # the API runs the migrations; the processor must not race it
+
+volumes:
+  flagsmith-pg:
+
+networks:
+  hypocenter-flagsmith:
+    name: hypocenter-flagsmith   # shared with Hypocenter (docker-compose.link.yml)

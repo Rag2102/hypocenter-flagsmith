@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Str
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import agent, bench, ingest, learn, paging, postmortem, preflight, public_postmortems, reasoning, results, seed, site, tools, upload, world
+from . import agent, bench, flagsmith, ingest, learn, paging, postmortem, preflight, public_postmortems, reasoning, results, seed, site, tools, upload, world
 from .db import Graph, ensure_reader, list_tenants
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -41,7 +41,7 @@ INGEST_TOKEN = os.environ.get("FAULTLINE_INGEST_TOKEN", "")
 LIMITS = [("/investigate", 20, 60), ("/investigate/stream", 20, 60), ("/upload", 4, 600), ("/bench", 2, 60), ("/reset", 2, 300), ("/ask", 30, 60),
           ("/alerts/alertmanager", 60, 60), ("/changes", 60, 60), ("/feedback", 20, 60), ("/learning/train", 2, 300), ("/run", 30, 60),
           ("/preflight", 30, 60), ("/page", 20, 60), ("/ack", 30, 60), ("/escalate", 20, 60), ("/pages/tick", 30, 60),
-          ("/standing", 10, 60), ("/revoke", 10, 60)]
+          ("/standing", 10, 60), ("/revoke", 10, 60), ("/flagsmith/webhook", 120, 60), ("/flagsmith/sync", 6, 60)]
 _hits: dict[tuple[str, str], deque] = {}
 
 
@@ -78,7 +78,7 @@ MAX_INGEST_BYTES = 1_000_000
 @app.middleware("http")
 async def cap_ingest(request, call_next):
     # Webhook bodies come from outside; refuse anything large before reading it.
-    if request.method == "POST" and request.url.path.endswith(("/alerts/alertmanager", "/changes")):
+    if request.method == "POST" and request.url.path.endswith(("/alerts/alertmanager", "/changes", "/flagsmith/webhook")):
         n = request.headers.get("content-length")
         if n is None or not n.isdigit() or int(n) > MAX_INGEST_BYTES:
             return JSONResponse({"detail": "body too large or without a length"}, status_code=413)
@@ -157,7 +157,7 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 242, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 257, "planted": "94.5–96.8%", "real": "292/360"}
 
 
 @app.get("/api/health")
@@ -422,6 +422,7 @@ def alertmanager(tenant: str, body: AMPayload):
     agents investigate it at once; resolved alerts can verify a fix that was waiting for recovery."""
     g = _g(tenant)
     out = _guard(ingest.ingest_alertmanager, g, body.model_dump())
+    out["flagsmith_health"] = [h for h in (flagsmith.after_recovery(g, v) for v in out.get("reverified") or []) if h]
     out["investigations"] = []
     for iid in out["opened"]:
         try:
@@ -436,6 +437,37 @@ def alertmanager(tenant: str, body: AMPayload):
     return out
 
 
+@app.post("/api/flagsmith/webhook")
+async def flagsmith_webhook(request: Request):
+    """Flagsmith's environment webhook (FLAG_UPDATED), signed with the webhook secret: every flag change lands in
+    the linked tenant's graph with its old and new state, as it happens."""
+    body = await request.body()
+    try:
+        return flagsmith.ingest_webhook(body, request.headers.get("X-Flagsmith-Signature"))
+    except PermissionError as e:
+        raise HTTPException(401, str(e))
+    except (KeyError, ValueError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/{tenant}/flagsmith/sync")
+def flagsmith_sync(tenant: str, refresh: bool = False):
+    """Read the linked environment's experiments: when each split started, and Flagsmith's current results."""
+    _g(tenant)
+    return flagsmith.sync(tenant, refresh)
+
+
+@app.get("/api/{tenant}/flagsmith")
+def flagsmith_status(tenant: str):
+    """Is this tenant linked to Flagsmith, and every experiment verdict Hypocenter holds for it."""
+    g = _g(tenant)
+    rows = g.read("""MATCH (e:Experiment) RETURN e.id AS id, e.key AS key, e.service AS service, e.metric AS metric,
+                     e.arm AS arm, e.verdict AS verdict, e.chance_to_win AS chance_to_win, e.lift AS lift,
+                     e.ci_low AS ci_low, e.ci_high AS ci_high, e.arm_n AS arm_n, e.control_n AS control_n,
+                     e.source AS source, e.as_of AS as_of ORDER BY e.as_of DESC""")
+    return {"linked": flagsmith.linked(tenant), "experiments": rows}
+
+
 @app.post("/api/{tenant}/incidents/{incident_id}/resolve")
 def resolve(tenant: str, incident_id: str, body: Resolution):
     return _guard(tools.resolve_incident, _g(tenant), incident_id, body.change_id, body.lesson, body.cause_service)
@@ -448,6 +480,11 @@ def decide(tenant: str, action_id: str, body: Decision):
     g = _g(tenant)
     out = _guard(tools.decide_action, g, action_id, body.approve, body.who)
     if out["status"] == "executed":
+        # A flag that lives in Flagsmith is really changed there, and checked by what users are served.
+        fs = flagsmith.apply_disable(g, action_id)
+        if fs is not None:
+            out["flagsmith"] = fs
+            out["applied"] = tools.verify_applied(g, action_id)   # from Flagsmith's own report of the flag
         a = g.read("""MATCH (a:Action {id: $id})-[:TARGETS]->(s)
                       OPTIONAL MATCH (a)-[:FOR]->(i:Incident {source: 'alertmanager'})
                       RETURN a.kind AS kind, s.name AS target, a.change_id AS change_id, a.decided_at AS at,

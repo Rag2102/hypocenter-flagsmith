@@ -112,6 +112,7 @@ function render(inc, out) {
     <div class="cf-top">${label(`Case file · ${esc(inc.id)}${ran ? ` · ${esc(out.run_id || "")}` : ""}`)}
       <span class="cf-links"><a class="link" id="export" href="/api/${esc(state.tenant)}/incidents/${esc(inc.id)}/postmortem.md" download>${inc.status === "resolved" ? "export postmortem" : "export draft postmortem"}</a>
       <button class="link" id="replay">replay traversal</button></span></div>
+    ${stampHtml(out, top)}
     <h2 class="verdict-word ${f.change_id ? "" : f.root_cause_service ? "infra" : "none"}">${esc(word)}</h2>
     <div class="chips-row">${sev(inc.severity)} ${status(inc.status)} ${conf(r?.confidence || f.confidence, r?.confidence_p)}
       ${cc ? `<span class="label ${ok ? "ok" : "bad"}" title="Every id, service and time in the verdict was looked up in the graph">${cc.supported}/${cc.total} claims checked</span>` : ""}
@@ -168,6 +169,38 @@ function render(inc, out) {
 }
 
 const GATE_CLS = { confirmed: "ok", not_confident: "warn", cannot_prove: "bad" };
+
+/** The one loud thing: the verdict in plain words, from the gate. For a flag it carries Flagsmith's own numbers
+ * (gate check G9): the users who got the flag against the users who didn't. */
+const pct = (x) => x == null ? "?" : x < 0.001 ? "<0.1%" : x < 0.1 ? `${(x * 100).toFixed(1)}%` : `${Math.round(x * 100)}%`;
+function stampHtml(out, top) {
+  const gt = out.gate;
+  if (!gt) return "";
+  const g9 = (gt.checks || []).find((c) => c.id === "G9");
+  const x = g9?.experiment;
+  const kind = top?.change?.kind;
+  const from = x?.source === "flagsmith" ? "Flagsmith" : "experiment (simulated)";
+  const evidence = x ? `${esc(x.arm)} users fail ${pct(x.arm_rate)} vs ${pct(x.control_rate)} · ${from}: ${pct(x.chance_to_win)} chance it's better` : "";
+  let cls, word, sub;
+  if (gt.verdict === "cannot_prove") {
+    [cls, word, sub] = ["none", "Can't prove a cause", esc(gt.headline)];
+  } else if (g9 && !g9.passed && g9.harmful) {
+    [cls, word, sub] = ["warn", "Caution: look at the flag", `${esc(g9.harmful.join(", "))}: its experiment says its users fail more`];
+  } else if (g9 && !g9.passed && x) {
+    [cls, word, sub] = ["warn", "Caution: the flag is cleared", `${esc(x.key)}: ${evidence}`];
+  } else if (gt.verdict === "not_confident") {
+    [cls, word, sub] = ["warn", "Caution: leading, not proven", esc(gt.headline)];
+  } else if (kind === "flag") {
+    [cls, word, sub] = ["bad", x?.verdict === "worse" ? "Flag guilty: turn it off" : "Flag guilty",
+      x?.verdict === "worse" ? `${esc(x.key)}: ${evidence}` : `${esc(top.change.key || top.change.id)}: no experiment, timing and path evidence only`];
+  } else if (kind) {
+    [cls, word, sub] = ["bad", `${kind === "deploy" ? "Deploy" : kind === "config" ? "Config change" : "Change"} guilty`,
+      `${esc(top.change.id)} passes all ${gt.total} checks` + (g9?.cleared?.length ? ` · flag ${esc(g9.cleared.join(", "))} cleared by its experiment` : "")];
+  } else {
+    [cls, word, sub] = ["infra", "Nothing changed: infrastructure", esc(gt.headline)];
+  }
+  return `<a class="stamp ${cls}" href="#gate-sec" role="status" title="${esc(gt.headline)}">${esc(word)}<small>${sub}</small></a>`;
+}
 
 /** The evidence gate: each named check the leader had to pass, with the query that decided it, then every other
  *  candidate through the same checks. "Not proven" is not "ruled out": no CALLS link is a question for the topology. */

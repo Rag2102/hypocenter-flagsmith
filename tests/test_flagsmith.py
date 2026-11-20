@@ -1,0 +1,161 @@
+"""Flagsmith: webhooks in, Flagsmith's experiment verdict as gate check G9, and the fix out.
+
+The payload shapes are the ones a self-hosted Flagsmith (open source, Nov 2026) sent and returned in the day-one
+checks (flagsmith/FINDINGS.md); nothing here talks to a network.
+"""
+import hashlib
+import hmac
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from faultline import flagsmith, tools
+from faultline.db import Graph
+
+STATE = lambda enabled, value, split=0.0: {  # noqa: E731
+    "enabled": enabled, "environment": {"id": 1, "name": "Production"},
+    "feature": {"id": 1, "name": "new_payment_flow", "type": "MULTIVARIATE", "description": "checkout: new payment flow"},
+    "feature_segment": None, "feature_state_value": value, "identity": None, "identity_identifier": None,
+    "multivariate_feature_state_values": [{"id": 1, "multivariate_feature_option": {"id": 1, "value": "v2"},
+                                           "percentage_allocation": split}]}
+
+
+def flag_updated(old, new, at="2026-10-17T13:50:00Z", by="noor"):
+    return {"event_type": "FLAG_UPDATED", "data": {"changed_by": by, "previous_state": old, "new_state": new,
+                                                    "timestamp": at}}
+
+
+# Flagsmith's results for the day-one experiment: checkout_error, control 43/963, v2 39/133.
+RESULTS = {"variants": {"v2": {"n": 133, "sum": 39.0, "sum_squares": 39.0}, "control": {"n": 963, "sum": 43.0, "sum_squares": 43.0}},
+           "inference": {"v2": {"lift": 5.567057177828291, "ci_low": 2.9767788594967977, "ci_high": 8.157335496159785,
+                                "chance_to_win": 1.2634806632716433e-05}},
+           "metric_id": 1}
+
+
+def test_signature_is_hmac_sha256_of_the_raw_body():
+    body = json.dumps(flag_updated(STATE(False, None), STATE(True, "v1"))).encode()
+    sig = hmac.new(b"s3cret", body, hashlib.sha256).hexdigest()
+    assert flagsmith.verify_signature(body, sig, "s3cret")
+    assert not flagsmith.verify_signature(body + b" ", sig, "s3cret")
+    assert not flagsmith.verify_signature(body, sig, "")          # no secret configured: refuse, never accept
+    assert not flagsmith.verify_signature(body, None, "s3cret")
+
+
+def test_a_flag_update_becomes_a_change_with_old_and_new_state():
+    ch = flagsmith.change_from_webhook(flag_updated(STATE(True, "v1"), STATE(True, "v1", 25.0)),
+                                       {"new_payment_flow": "payments"})
+    assert ch["kind"] == "flag" and ch["service"] == "payments" and ch["key"] == "new_payment_flow"
+    assert ch["old"] == "on: v1" and ch["new"] == "on: v1, v2 for 25%"
+    assert ch["author"] == "noor" and ch["risk"] == "high"
+    assert ch["summary"] == "new_payment_flow: on: v1 → on: v1, v2 for 25%"
+
+
+def test_overrides_and_no_ops_are_not_rollouts():
+    seg = STATE(True, "v2") | {"feature_segment": {"id": 3}}
+    assert flagsmith.change_from_webhook(flag_updated(STATE(True, "v1"), seg), {}) is None
+    ident = STATE(True, "v2") | {"identity": 9, "identity_identifier": "user-1"}
+    assert flagsmith.change_from_webhook(flag_updated(STATE(True, "v1"), ident), {}) is None
+    assert flagsmith.change_from_webhook(flag_updated(STATE(True, "v1"), STATE(True, "v1")), {}) is None
+    assert flagsmith.change_from_webhook({"event_type": "AUDIT_LOG_CREATED", "data": {}}, {}) is None
+
+
+def test_service_comes_from_the_map_or_the_flag_description():
+    assert flagsmith.service_of("x", None, {"x": "auth"}) == "auth"
+    assert flagsmith.service_of("y", "Rollout of the new path. service: users", {}) == "users"
+    assert flagsmith.service_of("z", "no owner here", {}) is None
+
+
+def test_flagsmiths_results_read_as_its_own_verdict():
+    [v2] = flagsmith.interpret(RESULTS)
+    assert v2["arm"] == "v2" and v2["verdict"] == "worse"            # chance to beat control 0.001%: losing
+    assert round(v2["arm_rate"], 3) == 0.293 and round(v2["control_rate"], 3) == 0.045
+    even = {**RESULTS, "inference": {"v2": {**RESULTS["inference"]["v2"], "chance_to_win": 0.48, "ci_low": -0.3, "ci_high": 0.4}}}
+    assert flagsmith.interpret(even)[0]["verdict"] == "no_difference"
+    small = {**RESULTS, "variants": {"v2": {"n": 30, "sum": 9.0}, "control": {"n": 963, "sum": 43.0}}}
+    assert flagsmith.interpret(small)[0]["verdict"] == "not_enough_data"   # Flagsmith shows nothing under 50 per arm
+
+
+def test_g9_clears_the_decoy_flag_on_inc_302(fresh):
+    gt = tools.evidence_gate(fresh, "INC-302")
+    assert gt["verdict"] == "confirmed" and gt["leader"].startswith("D-5201")
+    g9 = next(c for c in gt["checks"] if c["id"] == "G9")
+    assert g9["passed"] and "F-5202" in g9["detail"]
+    decoy = next(s for s in gt["sweep"] if s["change"] == "F-5202")
+    assert decoy["status"] == "rejected" and "G9" in decoy["failed"] and "no difference" in decoy["detail"]
+    assert "Experiment (simulated)" in decoy["detail"]               # seeded data never claims to be Flagsmith's
+
+
+def test_g9_fails_when_an_experiment_says_a_flag_the_verdict_ignores_hurts_users(fresh):
+    flagsmith.record_experiment(fresh, exp_id="seed-profile-v2", key="profile_v2_reads", service="users",
+                                metric="login_error", source="seed", as_of=0,
+                                arm={"arm": "on", "verdict": "worse", "chance_to_win": 0.001, "lift": 2.1, "ci_low": 1.2,
+                                     "ci_high": 3.0, "control_n": 1840, "arm_n": 204, "control_rate": 0.021,
+                                     "arm_rate": 0.065})
+    gt = tools.evidence_gate(fresh, "INC-302")
+    g9 = next(c for c in gt["checks"] if c["id"] == "G9")
+    assert not g9["passed"] and "profile_v2_reads" in g9["detail"]
+    assert gt["verdict"] == "not_confident"                           # G9 is not a hard check: it says look again
+
+
+def test_flag_check_on_the_leader():
+    c = {"id": "F-1", "key": "new_payment_flow"}
+    worse = flagsmith.interpret(RESULTS)[0] | {"metric": "checkout_error", "source": "flagsmith"}
+    assert flagsmith_check(c, [worse])["passed"]
+    assert "Flagsmith experiment" in flagsmith_check(c, [worse])["detail"]
+    even = worse | {"verdict": "no_difference"}
+    assert not flagsmith_check(c, [even])["passed"]
+    assert tools._flag_check(c, []) is None                           # no experiment: nothing for G9 to read
+
+
+def flagsmith_check(c, verdicts):
+    return tools._flag_check(c, verdicts)
+
+
+def test_the_webhook_route_records_a_signed_change(fresh, monkeypatch):
+    from faultline import api
+    monkeypatch.setenv("FLAGSMITH_WEBHOOK_SECRET", "s3cret")
+    monkeypatch.setenv("FLAGSMITH_TENANT", "kestrel")
+    monkeypatch.setenv("FLAGSMITH_SERVICES", "new_payment_flow=payments")
+    client = TestClient(api.app)
+    body = json.dumps(flag_updated(STATE(True, "v1"), STATE(True, "v1", 25.0))).encode()
+    bad = client.post("/api/flagsmith/webhook", content=body, headers={"X-Flagsmith-Signature": "0" * 64})
+    assert bad.status_code == 401
+    sig = hmac.new(b"s3cret", body, hashlib.sha256).hexdigest()
+    ok = client.post("/api/flagsmith/webhook", content=body, headers={"X-Flagsmith-Signature": sig})
+    assert ok.status_code == 200 and ok.json()["recorded"], ok.text
+    cid = ok.json()["id"]
+    row = Graph("kestrel").read("""MATCH (c:Change {id: $id})-[:CHANGED]->(s:Service)
+                                   RETURN c.kind AS kind, c.key AS key, c.old AS old, c.new AS new, c.source AS source,
+                                          s.name AS svc""", {"id": cid})[0]
+    assert row == {"kind": "flag", "key": "new_payment_flow", "old": "on: v1", "new": "on: v1, v2 for 25%",
+                   "source": "flagsmith", "svc": "payments"}
+
+
+def test_unlinked_tenants_never_call_flagsmith(fresh, monkeypatch):
+    monkeypatch.delenv("FLAGSMITH_URL", raising=False)
+    assert not flagsmith.linked("kestrel")
+    assert flagsmith.sync("kestrel") == {"synced": False, "reason": "tenant not linked to Flagsmith"}
+    assert flagsmith.apply_disable(fresh, "ACT-NOPE") is None
+    assert flagsmith.after_verdict("kestrel", "INC-302", {"verdict": "confirmed"}) is None
+
+
+@pytest.mark.parametrize("state, said", [(STATE(False, None), "off"), (STATE(True, "v1"), "on: v1"),
+                                         (STATE(True, "v1", 10.0), "on: v1, v2 for 10%")])
+def test_describe_state(state, said):
+    assert flagsmith.describe_state(state) == said
+
+
+def test_experiment_feature_may_be_nested_or_an_id():
+    assert flagsmith._fid({"id": 4, "name": "new_payment_flow"}) == 4
+    assert flagsmith._fid(4) == 4
+
+
+def test_a_fix_that_never_landed_is_not_called_healthy(fresh, monkeypatch):
+    for k, v in {"FLAGSMITH_URL": "http://flagsmith.invalid", "FLAGSMITH_API_KEY": "k", "FLAGSMITH_ENVIRONMENT": "e",
+                 "FLAGSMITH_TENANT": "kestrel"}.items():
+        monkeypatch.setenv(k, v)
+    fresh.write("""MATCH (c:Change {id: 'F-5202'})
+                   CREATE (:Action {id: 'ACT-T1', kind: 'disable_flag', status: 'executed', applied: 'NOT_APPLIED'})-[:REVERTS]->(c)""")
+    out = flagsmith.after_recovery(fresh, {"action": "ACT-T1", "verified": True})
+    assert out == {"reported": False, "reason": "the fix never landed in Flagsmith (NOT_APPLIED): not marking it healthy"}

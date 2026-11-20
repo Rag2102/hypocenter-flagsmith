@@ -530,3 +530,16 @@ details.hyp > summary::-webkit-details-marker { display: none; }
 .crq { margin: 6px 0; }
 .crq summary { cursor: pointer; }
 .crq pre { margin: 6px 0; }
+
+/* the verdict stamp: the one loud thing on the case file */
+.cf { position: relative; }
+.stamp { position: relative; display: inline-block; margin: 14px 0 4px 4px; max-width: 100%; padding: 9px 14px 8px;
+  border: 3px solid currentColor; border-radius: 8px; transform: rotate(-3deg); text-align: center; text-decoration: none;
+  font: 800 15px/1.15 var(--serif); letter-spacing: .05em; text-transform: uppercase; background: rgba(9, 9, 11, .86);
+  animation: stamp-in .32s cubic-bezier(.2, 1.6, .4, 1); }
+.stamp small { display: block; margin-top: 5px; font: 500 11.5px/1.35 var(--sans); letter-spacing: 0; text-transform: none; opacity: .92; }
+.stamp.bad { color: var(--accent); } .stamp.warn { color: var(--amber); } .stamp.ok { color: var(--green); }
+.stamp.infra { color: var(--amber); } .stamp.none { color: var(--muted); }
+@keyframes stamp-in { from { transform: rotate(-3deg) scale(1.6); opacity: 0; } to { transform: rotate(-3deg) scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .stamp { animation: none; } }
+@media (max-width: 760px) { .stamp { transform: none; animation: none; } }

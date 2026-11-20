@@ -1,0 +1,495 @@
+"""Flagsmith: where the flags live, and the experiment that judges them.
+
+Hypocenter treats Flagsmith as the system of record for flags, in both directions:
+
+  in   FLAG_UPDATED webhooks (signed)            -> (:Change {kind: 'flag'}) with the old and new state
+       running experiments                        -> a flag change at the moment the split started
+       experiment results on a lower-is-better    -> (:Experiment) with Flagsmith's own verdict: lift, 95% credible
+       metric (errors, latency)                      interval and chance to beat control, per variant
+  out  a confirmed verdict on a flag              -> a Feature Health `unhealthy` event in Flagsmith with the evidence
+       an approved disable_flag action            -> the flag turned off through the admin API, read back, and
+                                                     reported as a (:Rollout {source: 'flagsmith'}) for verify_applied
+
+The verdict on a flag is Flagsmith's, not Hypocenter's: a percentage rollout is a randomised experiment, and
+Flagsmith's Bayesian engine already says whether the users who got the flag fail more than the ones who didn't.
+Gate check G9 reads that verdict (tools.evidence_gate).
+
+Configuration (all optional; without FLAGSMITH_URL nothing here talks to a network):
+  FLAGSMITH_URL             e.g. http://flagsmith:8000 (self-hosted) or https://api.flagsmith.com
+  FLAGSMITH_API_KEY         organisation API key (admin API), sent as `Authorization: Api-Key ...`
+  FLAGSMITH_ENVIRONMENT     environment key the tenant's services read flags from
+  FLAGSMITH_PROJECT         project id (Feature Health provider, features)
+  FLAGSMITH_TENANT          the Hypocenter tenant linked to that environment (default kestrel)
+  FLAGSMITH_WEBHOOK_SECRET  secret of the environment webhook; required to accept FLAG_UPDATED
+  FLAGSMITH_HEALTH_WEBHOOK  the Feature Health webhook URL (created by `ensure_health_provider` if unset)
+  FLAGSMITH_SERVICES        which service each flag belongs to: "new_payment_flow=payments,profile_v2_reads=users"
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime
+
+from .db import Graph
+
+# Flagsmith's own decision thresholds ("Chance to beat control": over 95% winning, under 5% losing) and the minimum
+# it needs before it shows a result (50 identities per arm).
+LOSING, WINNING, MIN_PER_ARM = 0.05, 0.95, 50
+EXPERIMENT_CHANGE_BASE = 7_000_000   # change ids for experiment starts: F-7000000 + experiment id (stable, idempotent)
+
+
+# --- configuration ----------------------------------------------------------------------------------------
+
+def cfg() -> dict:
+    e = os.environ.get
+    services = {}
+    for part in (e("FLAGSMITH_SERVICES") or "").split(","):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            services[k.strip()] = v.strip()
+    return {"url": (e("FLAGSMITH_URL") or "").rstrip("/"), "api_key": e("FLAGSMITH_API_KEY") or "",
+            "environment": e("FLAGSMITH_ENVIRONMENT") or "", "project": e("FLAGSMITH_PROJECT") or "",
+            "tenant": e("FLAGSMITH_TENANT") or "kestrel", "secret": e("FLAGSMITH_WEBHOOK_SECRET") or "",
+            "health_webhook": e("FLAGSMITH_HEALTH_WEBHOOK") or "", "services": services}
+
+
+def linked(tenant: str) -> bool:
+    """Is this tenant's world really in Flagsmith (so a fix turns a real flag off)?"""
+    c = cfg()
+    return bool(c["url"] and c["api_key"] and c["environment"] and tenant == c["tenant"])
+
+
+def _call(method: str, path: str, body=None, auth: bool = True, url: str | None = None,
+          headers: dict | None = None) -> tuple[int, object]:
+    c = cfg()
+    full = url or f"{c['url']}{path}"
+    headers = {"Content-Type": "application/json", "Accept": "application/json", **(headers or {})}
+    if auth:
+        headers["Authorization"] = f"Api-Key {c['api_key']}"
+    req = urllib.request.Request(full, data=json.dumps(body).encode() if body is not None else None,
+                                 method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            txt = r.read().decode()
+            return r.status, (json.loads(txt) if txt else None)
+    except urllib.error.HTTPError as e:
+        txt = e.read().decode()
+        try:
+            return e.code, json.loads(txt)
+        except ValueError:
+            return e.code, txt[:300]
+
+
+def _rows(r) -> list:
+    return r.get("results", []) if isinstance(r, dict) else (r or [])
+
+
+def _experiment(eid) -> dict | None:
+    """One experiment in full: list responses leave experiment_rollout out."""
+    st, e = _call("GET", f"/api/v1/environments/{cfg()['environment']}/experiments/{eid}/")
+    return e if st == 200 and isinstance(e, dict) else None
+
+
+def _fid(x) -> int | None:
+    """An experiment's `feature` is a nested object in list responses and an id in others."""
+    return x.get("id") if isinstance(x, dict) else x
+
+
+# --- in: flag changes ----------------------------------------------------------------------------------------
+
+def verify_signature(body: bytes, signature: str | None, secret: str) -> bool:
+    """Flagsmith signs every webhook: X-Flagsmith-Signature = hex HMAC-SHA256 of the raw body with the secret."""
+    if not secret or not signature:
+        return False
+    want = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(want, signature.strip())
+
+
+def describe_state(st: dict | None) -> str:
+    """One flag state as a person would say it: 'off', 'on: v1', 'on: v1, v2 for 20%'."""
+    if not st or not st.get("enabled"):
+        return "off"
+    out = "on" + (f": {st['feature_state_value']}" if st.get("feature_state_value") not in (None, "") else "")
+    splits = [f"{m['multivariate_feature_option']['value']} for {m['percentage_allocation']:g}%"
+              for m in st.get("multivariate_feature_state_values") or [] if (m.get("percentage_allocation") or 0) > 0]
+    return out + (", " + ", ".join(splits) if splits else "")
+
+
+def _ts(iso: str | None) -> int:
+    if not iso:
+        return int(time.time())
+    return int(datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp())
+
+
+def service_of(feature: str, description: str | None = None, services: dict | None = None) -> str | None:
+    """Which service a flag belongs to: FLAGSMITH_SERVICES, else 'service: <name>' in the flag's description."""
+    services = cfg()["services"] if services is None else services
+    if feature in services:
+        return services[feature]
+    m = re.search(r"\bservice:\s*([a-z0-9][a-z0-9-]*)", description or "", re.I)
+    return m.group(1).lower() if m else None
+
+
+def change_from_webhook(payload: dict, services: dict | None = None) -> dict | None:
+    """A FLAG_UPDATED webhook as the change Hypocenter records, or None for anything that isn't an
+    environment-wide flag change (identity and segment overrides are not rollouts)."""
+    if payload.get("event_type") != "FLAG_UPDATED":
+        return None
+    d = payload.get("data") or {}
+    new, old = d.get("new_state") or {}, d.get("previous_state") or {}
+    if new.get("identity") or new.get("identity_identifier") or new.get("feature_segment"):
+        return None
+    feat = new.get("feature") or old.get("feature") or {}
+    name = feat.get("name")
+    if not name:
+        return None
+    before, after = describe_state(old), describe_state(new)
+    if before == after:
+        return None
+    return {"kind": "flag", "service": service_of(name, feat.get("description"), services), "key": name,
+            "old": before, "new": after, "at": _ts(d.get("timestamp")), "author": d.get("changed_by"),
+            "summary": f"{name}: {before} → {after}"[:300],
+            "risk": "high" if not old.get("enabled") or "%" in after else "medium"}
+
+
+def ingest_webhook(body: bytes, signature: str | None) -> dict:
+    """Verify, record the change in the linked tenant's graph, and report a flag turned off as a rollout."""
+    from . import ingest
+    c = cfg()
+    if not verify_signature(body, signature, c["secret"]):
+        raise PermissionError("bad or missing X-Flagsmith-Signature")
+    payload = json.loads(body or b"{}")
+    ch = change_from_webhook(payload, c["services"])
+    if ch is None:
+        return {"recorded": False, "reason": "not an environment-wide flag change"}
+    if not ch["service"]:
+        return {"recorded": False, "reason": f"no service mapped for flag {ch['key']} (FLAGSMITH_SERVICES)"}
+    g = Graph(c["tenant"])
+    rec = ingest.record_change(g, "flag", ch["service"], ch["summary"], ch["at"], ch["author"], None, ch["key"],
+                               ch["old"], ch["new"], ch["risk"])
+    g.write("MATCH (c:Change {id: $id}) SET c.source = 'flagsmith'", {"id": rec["id"]})
+    report_rollout(g, ch["service"], ch["key"], ch["new"], ch["at"])
+    return {"recorded": True, **rec, "change": ch}
+
+
+def report_rollout(g: Graph, service: str, key: str, state: str, at: int) -> None:
+    """What the flag now is, as Flagsmith reports it: the second channel verify_applied reads (on/off as true/false,
+    to match the change request a disable_flag action writes)."""
+    g.write("CREATE (:Rollout {service: $svc, key: $key, value: $value, state: $state, at: $at, source: 'flagsmith'})",
+            {"svc": service, "key": key, "value": "false" if state == "off" else "true", "state": state, "at": at})
+
+
+# --- in: experiments -------------------------------------------------------------------------------------------
+
+def interpret(metric_result: dict, control: str = "control") -> list[dict]:
+    """Flagsmith's verdict for one metric, per treatment arm, on a lower-is-better metric (errors, latency).
+
+    worse         chance to beat control under 5% (Flagsmith's "losing"): the arm's users fail more
+    better        over 95%
+    no_difference enough users in both arms (50 each) and neither threshold reached
+    not_enough_data otherwise
+    """
+    variants = metric_result.get("variants") or {}
+    inference = metric_result.get("inference") or {}
+    base = variants.get(control) or {}
+    out = []
+    for arm, inf in inference.items():
+        v = variants.get(arm) or {}
+        n_c, n_t = base.get("n") or 0, v.get("n") or 0
+        p = inf.get("chance_to_win")
+        if n_c < MIN_PER_ARM or n_t < MIN_PER_ARM or p is None:
+            verdict = "not_enough_data"
+        elif p < LOSING:
+            verdict = "worse"
+        elif p > WINNING:
+            verdict = "better"
+        else:
+            verdict = "no_difference"
+        rate = lambda x: (x.get("sum") or 0) / x["n"] if x.get("n") else None  # noqa: E731
+        out.append({"arm": arm, "verdict": verdict, "chance_to_win": p, "lift": inf.get("lift"),
+                    "ci_low": inf.get("ci_low"), "ci_high": inf.get("ci_high"), "control_n": n_c, "arm_n": n_t,
+                    "control_rate": rate(base), "arm_rate": rate(v)})
+    return out
+
+
+def record_experiment(g: Graph, *, exp_id: str, key: str, service: str, metric: str, arm: dict, as_of: int,
+                      source: str = "flagsmith", name: str = "", hypothesis: str = "") -> None:
+    """Keep the latest verdict for (experiment, metric, arm). G9 reads these."""
+    g.write("""
+        MERGE (e:Experiment {id: $id, metric: $metric, arm: $arm})
+        SET e.key = $key, e.service = $svc, e.name = $name, e.hypothesis = $hyp, e.source = $source, e.as_of = $as_of,
+            e.verdict = $v.verdict, e.chance_to_win = $v.chance_to_win, e.lift = $v.lift, e.ci_low = $v.ci_low,
+            e.ci_high = $v.ci_high, e.control_n = $v.control_n, e.arm_n = $v.arm_n, e.control_rate = $v.control_rate,
+            e.arm_rate = $v.arm_rate""",
+            {"id": exp_id, "metric": metric, "arm": arm["arm"], "key": key, "svc": service, "name": name,
+             "hyp": hypothesis, "source": source, "as_of": as_of, "v": arm})
+
+
+def experiment_verdicts(g: Graph, service: str, key: str | None = None) -> list[dict]:
+    """Every recorded experiment verdict on flags of this service (or one flag)."""
+    return g.read("""
+        MATCH (e:Experiment {service: $svc}) WHERE $key IS NULL OR e.key = $key
+        RETURN e.id AS id, e.key AS key, e.name AS name, e.metric AS metric, e.arm AS arm, e.verdict AS verdict,
+               e.chance_to_win AS chance_to_win, e.lift AS lift, e.ci_low AS ci_low, e.ci_high AS ci_high,
+               e.control_n AS control_n, e.arm_n AS arm_n, e.control_rate AS control_rate, e.arm_rate AS arm_rate,
+               e.source AS source, e.as_of AS as_of
+        ORDER BY e.as_of DESC""", {"svc": service, "key": key})
+
+
+def sync(tenant: str | None = None, refresh: bool = False) -> dict:
+    """Read every experiment in the linked environment: record when its split started (a flag change: the moment
+    some users began getting the new version) and Flagsmith's current results on lower-is-better metrics."""
+    from . import ingest
+    c = cfg()
+    tenant = tenant or c["tenant"]
+    if not linked(tenant):
+        return {"synced": False, "reason": "tenant not linked to Flagsmith"}
+    g = Graph(tenant)
+    env = c["environment"]
+    st, exps = _call("GET", f"/api/v1/environments/{env}/experiments/")
+    if st != 200:
+        return {"synced": False, "reason": f"experiments: HTTP {st}"}
+    st, mets = _call("GET", f"/api/v1/environments/{env}/experiment-metrics/")
+    metrics = {m["id"]: m for m in _rows(mets)} if st == 200 else {}
+    out = {"synced": True, "experiments": [], "changes": [], "verdicts": 0}
+    for listed in _rows(exps):
+        if listed.get("status") not in ("running", "paused"):
+            continue          # an ended experiment no longer decides what anyone is served
+        e = _experiment(listed["id"]) or listed
+        feature = _feature(_fid(e["feature"]))
+        svc = service_of(feature["name"], feature.get("description"), c["services"]) if feature else None
+        if not feature or not svc:
+            continue
+        roll = e.get("experiment_rollout") or {}
+        if e.get("started_at"):
+            split = ", ".join(f"{_option_value(feature, m['multivariate_feature_option'])} for {m['percentage_allocation']:g}%"
+                              for m in roll.get("multivariate_feature_state_values") or [])
+            cid = f"F-{EXPERIMENT_CHANGE_BASE + int(e['id'])}"
+            rec = ingest.record_change(g, "flag", svc, f"{feature['name']}: experiment '{e['name']}' started, {split}"[:300],
+                                       _ts(e["started_at"]), None, None, feature["name"],
+                                       f"on: {(roll.get('feature_state_value') or {}).get('value', '')} for everyone",
+                                       f"on: {split}" if split else "on", "high", cid)
+            g.write("MATCH (c:Change {id: $id}) SET c.source = 'flagsmith', c.experiment = $e", {"id": cid, "e": str(e["id"])})
+            out["changes"].append(rec["id"])
+        base = f"/api/v1/environments/{env}/experiments/{e['id']}"
+        if refresh:
+            _call("POST", base + "/exposures/refresh/")
+            _call("POST", base + "/results/refresh/")
+        st, res = _call("GET", base + "/results/")
+        payload = ((res or {}).get("results") or {}).get("payload") if st == 200 else None
+        as_of = _ts(((res or {}).get("results") or {}).get("as_of")) if payload else None
+        for mr in (payload or {}).get("metrics") or []:
+            m = metrics.get(mr.get("metric_id")) or {}
+            if m.get("direction") != "down":
+                continue          # only lower-is-better metrics can say "the flag's users fail more"
+            for arm in interpret(mr):
+                record_experiment(g, exp_id=str(e["id"]), key=feature["name"], service=svc, metric=m.get("name", "?"),
+                                  arm=arm, as_of=as_of, name=e.get("name", ""), hypothesis=e.get("hypothesis", ""))
+                out["verdicts"] += 1
+        out["experiments"].append({"id": e["id"], "feature": feature["name"], "service": svc, "status": e.get("status"),
+                                   "results": bool(payload)})
+    return out
+
+
+_features: dict[int, dict] = {}
+
+
+def _feature(fid: int) -> dict | None:
+    if fid not in _features:
+        c = cfg()
+        st, f = _call("GET", f"/api/v1/projects/{c['project']}/features/{fid}/")
+        if st != 200:
+            return None
+        st, mv = _call("GET", f"/api/v1/projects/{c['project']}/features/{fid}/mv-options/")
+        f["mv"] = {o["id"]: o for o in _rows(mv)} if st == 200 else {}
+        _features[fid] = f
+    return _features[fid]
+
+
+def _option_value(feature: dict, option_id: int) -> str:
+    o = (feature.get("mv") or {}).get(option_id) or {}
+    return str(o.get("key") or o.get("string_value") or o.get("integer_value") or option_id)
+
+
+# --- out: Feature Health and the fix ----------------------------------------------------------------------------
+
+def ensure_health_provider() -> str | None:
+    """The Feature Health webhook URL for the project (creates the Webhook provider once)."""
+    c = cfg()
+    if c["health_webhook"]:
+        return c["health_webhook"]
+    st, provs = _call("GET", f"/api/v1/projects/{c['project']}/feature-health/providers/")
+    prov = next((p for p in _rows(provs) if p.get("name") == "Webhook"), None) if st == 200 else None
+    if not prov:
+        st, prov = _call("POST", f"/api/v1/projects/{c['project']}/feature-health/providers/", {"name": "Webhook"})
+        if st not in (200, 201):
+            return None
+    url = prov.get("webhook_url") or ""
+    return c["url"] + url if url.startswith("/") else url
+
+
+def environment_name() -> str | None:
+    c = cfg()
+    st, env = _call("GET", f"/api/v1/environments/{c['environment']}/")
+    return env.get("name") if st == 200 and isinstance(env, dict) else None
+
+
+def report_health(feature: str, healthy: bool, text: str, title: str, link: str | None = None) -> dict:
+    """Mark a flag healthy or unhealthy in Flagsmith (Feature Health), with Hypocenter's evidence as the reason."""
+    url = ensure_health_provider()
+    if not url:
+        return {"reported": False, "reason": "no Feature Health provider"}
+    body = {"feature": feature, "status": "healthy" if healthy else "unhealthy",
+            "reason": {"text_blocks": [{"title": title, "text": text[:2000]}],
+                       "url_blocks": [{"title": "Hypocenter case file", "url": link}] if link else []}}
+    env = environment_name()
+    if env:
+        body["environment"] = env
+    st, r = _call("POST", "", body, auth=False, url=url)
+    return {"reported": st in (200, 201, 202), "status": st, "feature": feature, "health": body["status"]}
+
+
+def _experiment_on(feature_id: int) -> dict | None:
+    st, exps = _call("GET", f"/api/v1/environments/{cfg()['environment']}/experiments/")
+    live = [e for e in _rows(exps) if _fid(e.get("feature")) == feature_id and e.get("status") in ("running", "paused")] if st == 200 else []
+    return (_experiment(live[0]["id"]) or live[0]) if live else None
+
+
+def served(feature: str, sample: int = 200, prefix: str = "hypocenter-verify") -> dict:
+    """What users are actually served now: evaluate the flag for a sample of identities through the same flags API
+    the services use. The strongest check that a fix landed: not a setting read back, the value people get."""
+    env = cfg()["environment"]
+    counts: dict[str, int] = {}
+    for i in range(sample):
+        st, r = _call("GET", f"/api/v1/identities/?identifier={prefix}-{i}", auth=False, headers={"X-Environment-Key": env})
+        if st != 200:
+            return {"ok": False, "status": st}
+        flag = next((f for f in (r or {}).get("flags", []) if (f.get("feature") or {}).get("name") == feature), None)
+        k = "off" if not flag or not flag.get("enabled") else str(flag.get("feature_state_value"))
+        counts[k] = counts.get(k, 0) + 1
+    return {"ok": True, "sample": sample, "served": counts}
+
+
+def disable_flag(feature: str, arm: str | None = None) -> dict:
+    """The approved fix: stop the flag's users getting what broke them, then check what users are served.
+
+    With an experiment running on the flag, the experiment's rollout decides what users get (turning the flag off
+    in the environment, or pausing the experiment, changes nothing they are served; checked on Flagsmith 2026-11).
+    So the fix pauses the experiment, which keeps its results as evidence, and sets the guilty arm to 0%. Without an
+    experiment it turns the flag off for everyone."""
+    c = cfg()
+    env = c["environment"]
+    st, feats = _call("GET", f"/api/v1/projects/{c['project']}/features/?search={feature}")
+    f = next((x for x in _rows(feats) if x.get("name") == feature), None) if st == 200 else None
+    if not f:
+        return {"applied": False, "reason": f"no flag {feature} in Flagsmith"}
+    exp = _experiment_on(f["id"])
+    if exp:
+        base = f"/api/v1/environments/{env}/experiments/{exp['id']}"
+        if exp.get("status") == "running":
+            _call("POST", base + "/pause/")
+        roll = exp.get("experiment_rollout") or {}
+        options = (_feature(f["id"]) or {}).get("mv") or {}
+        mvs = []
+        for m in roll.get("multivariate_feature_state_values") or []:
+            o = options.get(m["multivariate_feature_option"]) or {}
+            guilty = arm is None or arm in (o.get("key"), o.get("string_value"))
+            mvs.append({"multivariate_feature_option": m["multivariate_feature_option"],
+                        "percentage_allocation": 0 if guilty else m["percentage_allocation"]})
+        # PATCH .../rollout/ needs the whole rollout: partial bodies are refused (400).
+        st, _ = _call("PATCH", base + "/rollout/", {"enabled": roll.get("enabled", True),
+                                                   "rollout_percentage": roll.get("rollout_percentage", 100),
+                                                   "feature_state_value": roll.get("feature_state_value"),
+                                                   "multivariate_feature_state_values": mvs})
+        how = f"paused experiment {exp['id']} and set {arm or 'every variant'} to 0%"
+        control = str((roll.get("feature_state_value") or {}).get("value"))
+    else:
+        st, states = _call("GET", f"/api/v1/environments/{env}/featurestates/?feature={f['id']}")
+        row = next((x for x in _rows(states) if x.get("identity") is None and x.get("feature_segment") is None), None)
+        if not row:
+            return {"applied": False, "reason": "no environment-wide state for the flag"}
+        st, _ = _call("PATCH", f"/api/v1/environments/{env}/featurestates/{row['id']}/", {"enabled": False})
+        how, control = "turned the flag off for everyone", "off"
+    now = served(feature)
+    bad = {k: n for k, n in (now.get("served") or {}).items() if k != control}
+    return {"applied": now.get("ok", False) and not bad, "status": st, "feature": feature, "how": how,
+            "served": now.get("served"), "sample": now.get("sample"), "still_bad": bad,
+            "state": "off" if control == "off" else f"everyone on {control}"}
+
+
+# --- the incident loop: verdict, fix, recovery ---------------------------------------------------------------
+
+def guilty_flag(g: Graph, gate: dict) -> dict | None:
+    """The flag a confirmed verdict blames, with the experiment arm Flagsmith says hurts its users."""
+    if gate.get("verdict") != "confirmed":
+        return None
+    lead = next((s for s in gate.get("sweep") or [] if s["status"] == "leader"), None)
+    g9 = next((c for c in gate.get("checks") or [] if c["id"] == "G9"), None)
+    if not lead or not lead.get("change") or not g9 or not g9["passed"]:
+        return None
+    row = g.read("MATCH (c:Change {id: $id, kind: 'flag'}) RETURN c.key AS key", {"id": lead["change"]})
+    if not row or not row[0]["key"]:
+        return None
+    worse = [v for v in experiment_verdicts(g, lead["service"], row[0]["key"]) if v["verdict"] == "worse"]
+    if not worse:
+        return None
+    return {"change": lead["change"], "service": lead["service"], "key": row[0]["key"], "arm": worse[0]["arm"],
+            "evidence": g9["detail"], "headline": gate.get("headline", "")}
+
+
+def after_verdict(tenant: str, incident_id: str, gate: dict, link_base: str = "") -> dict | None:
+    """A confirmed verdict that blames a flag with Flagsmith's experiment behind it is reported where the flag
+    lives: Feature Health marks it unhealthy, with the evidence and a link to the case file."""
+    if not linked(tenant):
+        return None
+    g = Graph(tenant)
+    hit = guilty_flag(g, gate)
+    if not hit:
+        return None
+    link = f"{link_base.rstrip('/')}/app#{incident_id}" if link_base else None
+    out = report_health(hit["key"], False, f"{incident_id}: {hit['headline']} {hit['evidence']}",
+                        f"Hypocenter: {hit['key']} ({hit['arm']}) caused {incident_id}", link)
+    return {**hit, **out}
+
+
+def apply_disable(g: Graph, action_id: str) -> dict | None:
+    """An approved disable_flag on a tenant linked to Flagsmith: stop the guilty arm in Flagsmith, check what users
+    are served, and report it as the rollout verify_applied reads. None when the flag isn't in Flagsmith (the
+    simulated world handles it, as before)."""
+    if not linked(g.tenant):
+        return None
+    a = g.read("""
+        MATCH (a:Action {id: $id, kind: 'disable_flag'})-[:TARGETS]->(s)
+        OPTIONAL MATCH (a)-[:REVERTS]->(c:Change)
+        RETURN s.name AS service, c.key AS key, a.decided_at AS at""", {"id": action_id})
+    if not a or not a[0]["key"]:
+        return None
+    svc, key = a[0]["service"], a[0]["key"]
+    worse = [v for v in experiment_verdicts(g, svc, key) if v["verdict"] == "worse"]
+    res = disable_flag(key, worse[0]["arm"] if worse else None)
+    if res.get("reason", "").startswith("no flag"):
+        return None
+    if res.get("applied"):
+        report_rollout(g, svc, key, "off", a[0]["at"] or int(time.time()))
+    g.write("MATCH (a:Action {id: $id}) SET a.flagsmith = $r", {"id": action_id, "r": json.dumps(res, default=str)})
+    return res
+
+
+def after_recovery(g: Graph, verification: dict) -> dict | None:
+    """Monitoring says the fix worked: tell Flagsmith the flag is healthy again."""
+    if not linked(g.tenant) or verification.get("verified") is not True:
+        return None
+    a = g.read("""MATCH (a:Action {id: $id, kind: 'disable_flag'}) OPTIONAL MATCH (a)-[:REVERTS]->(c:Change)
+                  RETURN c.key AS key, a.applied AS applied""", {"id": verification.get("action")})
+    if not a or not a[0]["key"]:
+        return None
+    if a[0]["applied"] != "APPLIED":
+        return {"reported": False, "reason": f"the fix never landed in Flagsmith ({a[0]['applied']}): not marking it healthy"}
+    return report_health(a[0]["key"], True, f"Fix {verification['action']} verified: the alerts cleared after "
+                                            f"the flag's guilty variant was stopped.", "Hypocenter: recovered")

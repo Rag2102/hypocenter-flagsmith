@@ -1,0 +1,115 @@
+# Day-one checks: Flagsmith for Hypocenter (Toggle Wars)
+
+Run on 20 Nov 2026 against **self-hosted open-source Flagsmith** (`flagsmith/flagsmith:latest`, started by
+`flagsmith/docker-compose.flagsmith.yml`) and the official Python SDK (`flagsmith` 6.6.0). Every result below was
+observed on that instance; the scripts that produced them are in this folder.
+
+| Script | What it checks |
+|---|---|
+| `discover.py` | which endpoints the running Flagsmith has (from its own OpenAPI document) |
+| `spike_e2e.py` | project, multivariate flag, guardrail metric, experiment, 600 users through the SDK, results |
+| `spike_health.py` | Feature Health, change webhooks, turning the flag off with the admin API |
+| `read_results.py` | refreshes and prints the experiment results |
+
+## Works, and how
+
+| Hypocenter step | Flagsmith feature | Result |
+|---|---|---|
+| A flag changes | **Environment webhook `FLAG_UPDATED`** | ✅ Payload has `previous_state` **and** `new_state` (enabled, value, multivariate % per option), `changed_by` (user or API-key name), timestamp. Signed: `X-Flagsmith-Signature` = HMAC-SHA256 of the body with the webhook secret. Better than the docs suggested: no need to fetch versions for the old value. |
+| (also) | Organisation webhook `AUDIT_LOG_CREATED` | ✅ Arrives for every audit entry ("Flag state updated for feature: …", logins). The audit **list** API returned 0 entries on this instance, but the webhook delivers them. |
+| Who saw which version | **Experimentation** exposures (`$flag_exposure`, sent by `get_experiment_flag`) | ✅ Users are split by the experiment rollout (20% v2 gave 104 and 133 of 600). Exposure value is the variant **key**. |
+| The errors | Custom events (`track_event("checkout_error", identifier=…)`) into metric `checkout_error` (occurrence, lower is better, expected `not_increase`) | ✅ Accepted (`202 {"accepted": n}`) once event storage is on (below). |
+| The verdict | **Experiment results** (`GET …/experiments/{id}/results/`, refresh at most every 5 min) | see "Results" below |
+| Report it inside Flagsmith | **Feature Health**, Webhook provider | ✅ `POST /projects/{id}/feature-health/providers/ {"name":"Webhook"}` returns a secret `webhook_url`. POSTing `{"feature","environment","status":"unhealthy","reason":{"text_blocks":[…],"url_blocks":[…]}}` creates a `FeatureHealthEvent` (type `UNHEALTHY`) with Hypocenter's text and the case-file link. |
+| The fix, after approval | Admin API with an organisation API key (`Authorization: Api-Key …`) | ✅ `PATCH /environments/{key}/featurestates/{id}/ {"enabled": false}` → 200, reads back off, fires `FLAG_UPDATED` with `changed_by: "hypocenter"` (the key's name), so the audit trail shows the agent did it. |
+| Check the fix landed | Read the feature state back / the next `FLAG_UPDATED` | ✅ |
+
+## Gotchas found (each cost time; each is handled in the scripts)
+
+1. **Event storage is off by default.** Events return `404 "This environment does not store events in Flagsmith."`
+   until the environment has a warehouse connection. The working one is
+   `POST /environments/{key}/warehouse-connections/ {"warehouse_type": "postgres", "config": {"source": "flagsmith_database"}}`
+   (status `connected`). `warehouse_type: "flagsmith"` is accepted but routes results to ClickHouse, which a
+   plain self-host doesn't have (the processor fails with a `clickhouse_driver` error).
+2. **Variants need a key.** Exposures carry the variant *key*; an option without one is not attributed
+   (`srm.unkeyed_variant` in the processor log, and only the control arm appears). Create options with `"key": "v2"`.
+   `control` is reserved.
+3. **Flagsmith bug (worth reporting upstream):** `PATCH /projects/{p}/features/{f}/mv-options/{id}/` with only
+   `{"key": …}` is a **500**: `MultivariateFeatureOptionSerializer.validate` reads `attrs["feature"]` and
+   `attrs["default_percentage_allocation"]` directly, so a partial update crashes. Workaround: `PUT` the whole option.
+4. **Webhooks to private addresses are blocked** (`"URLs must not target internal or private network addresses."`).
+   Self-hosted fix: `SSRF_ALLOWED_HOSTS=host.docker.internal,app` (set in the compose file).
+5. **First boot race:** the task processor and the API both ran migrations and the API crashed. Fixed by making the
+   processor wait for the API's health check.
+6. **Results refresh is rate-limited** to once per 5 minutes per experiment (`429 … Expected available in N seconds`).
+   The demo must plan for it (refresh when the incident opens, again before the verdict).
+7. The SDK posts events to `{events_api_url}v1/events` (no trailing slash); self-hosted accepts it. For self-hosting
+   set `EventProcessorConfig(events_api_url="http://<flagsmith>/api/")`.
+8. While an experiment runs, the split lives in the **experiment rollout**, not in the environment feature state
+   (the environment's multivariate allocation stays 0%). Hypocenter must read the split from the experiment.
+
+9. **The kill switch is the experiment rollout, not the flag (most important).** While an experiment runs on a
+   flag, what users are served comes from the experiment's rollout. With the environment flag **off** and the
+   experiment **paused**, 64 of 300 sampled users were still served v2. Setting the treatment's
+   `percentage_allocation` to 0 in `PATCH …/experiments/{id}/rollout/` (whole body: partial bodies are a 400) gave
+   300 of 300 on v1. A kill-switch agent that turns the flag off would report success while users keep failing.
+   Hypocenter pauses the experiment (keeps its results as evidence), zeroes the guilty arm, and checks the fix by
+   evaluating the flag for 200 identities through the flags API: what people are actually served.
+10. The experiment **list** returns `feature` as a nested object and leaves `experiment_rollout` out; fetch the
+    experiment itself for the rollout. Experiments are `created → running ⇄ paused → completed`, one active per flag.
+
+## Results: Flagsmith's own verdict (works)
+
+`GET /environments/{key}/experiments/1/results/` after a refresh (`as_of 2026-11-20T12:23:36Z`), metric `checkout_error`:
+
+| arm | identities (`n`) | users with an error (`sum`) | rate |
+|---|---|---|---|
+| control (v1) | 963 | 43 | 4.5% |
+| v2 | 133 | 39 | 29.3% |
+
+`inference.v2`: **`lift` 5.57** (+557%, i.e. 6.6× the control rate), 95% credible interval **2.98 to 8.16**,
+**`chance_to_win` 0.0000126**. For a lower-is-better metric that means Flagsmith puts the chance that v2 is *better*
+at 0.001%, so v2 is worse with >99.99% probability. This is exactly the evidence Hypocenter's 9th gate check needs,
+computed by Flagsmith, not by Hypocenter.
+
+Payload shape (for the parser): `payload.metrics[] = {metric_id, variants{arm: {n, sum, sum_squares}},
+inference{arm: {lift, ci_low, ci_high, chance_to_win}}, conversions_timeseries}`, plus `srm_p_value` and
+`exposures_timeseries`; the exposures endpoint gives `new_identities` per arm and `excluded_identities`.
+
+Notes: control's `n` includes the first 496 users, whose v2 exposures were lost before the variant had a key (gotcha 2),
+so the arms are 963/133 rather than ~80/20; `srm_p_value` came back `null`. In the real demo every user is exposed
+after the key exists, so the split will match the rollout and the sample-ratio check can be used as a sanity check.
+
+## What this means for the build
+
+- Everything the plan needs exists in open-source self-hosted Flagsmith: change webhooks with old and new state,
+  experiments with Bayesian results over a guardrail metric, Feature Health, and the admin API for the fix.
+- Ingest: receive `FLAG_UPDATED`, verify `X-Flagsmith-Signature`, write a `Change {kind: 'flag'}` with old/new from
+  `previous_state`/`new_state` (enabled, value, % split), author from `changed_by`.
+- Evidence (new gate check): for a flag on the incident path with a running experiment, read the results; guilty when
+  the error metric's `chance_to_win` for the treatment is below 5% (Flagsmith's own "losing" threshold) and the
+  credible interval excludes 0; cleared when the interval includes 0 with enough identities (≥50 per arm).
+- Verdict: post a Feature Health `unhealthy` event with the evidence text and case-file link.
+- Fix: after approval, `PATCH` the feature state to `enabled: false` with the `hypocenter` API key; verify from the
+  next `FLAG_UPDATED` (changed_by `hypocenter`, new_state.enabled false) and from the metric recovering.
+- Release Pipelines: the open-source API lists only `/api/v1/admin/dashboard/release-pipelines/` (an admin
+  dashboard), no pipeline management or abort endpoints. It is closed beta; leave it out of the build and say so.
+
+## End to end, live (flagsmith/demo_incident.py, 20 Nov 2026)
+
+Self-hosted Flagsmith + Hypocenter (kestrel tenant) linked with `flagsmith/docker-compose.link.yml`:
+
+| Step | Result |
+|---|---|
+| Flagsmith: experiment puts `new_payment_flow` v2 in front of 20% of users | experiment 5 running |
+| 800 users through the SDK | v2 41/151 errors, v1 28/649 |
+| Flagsmith's verdict on `checkout_error` | lift +529%, 95% CI +248% to +811%, chance to beat control 0.011% |
+| payments then checkout page (Alertmanager) | INC-501 opened and investigated; leader F-7000005, the experiment start, synced from Flagsmith |
+| Evidence gate | **confirmed, 9 of 9**; G9: "v2 users 27% vs 4.3% without it … chance it beats control under 0.1%" |
+| Feature Health | Flagsmith shows `new_payment_flow` **UNHEALTHY** with Hypocenter's evidence and the case-file link |
+| A person approves `disable_flag` | experiment paused, v2 set to 0%; **200 of 200** sampled users served v1; `verify_applied`: "Flagsmith reports payments new_payment_flow = false" (APPLIED) |
+| 300 more users, then monitoring resolves | verified "as predicted on the graph copy"; Flagsmith Feature Health **HEALTHY** |
+
+Earlier runs caught three bugs the final run doesn't have: an ended experiment kept as a live suspect, the rollout
+PATCH built from the list response (400, and the fix correctly reported **not** applied), and a recovery report that
+marked the flag healthy although the fix had not landed (now refused unless `verify_applied` says APPLIED).

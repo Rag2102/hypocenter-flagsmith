@@ -24,12 +24,12 @@ def cut(fresh):
     g.drop()
 
 
-def test_every_kestrel_verdict_passes_all_eight_checks(fresh):
+def test_every_kestrel_verdict_passes_every_check(fresh):
     for inc in KESTREL:
         gt = agent.gate(fresh, inc)
         assert gt["verdict"] == "confirmed", (inc, gt["headline"])
         assert [c["id"] for c in gt["checks"]] == [k for k, _, _ in tools.GATE]
-        assert gt["passed"] == gt["total"] == 8
+        assert gt["passed"] == gt["total"] == len(tools.GATE)
 
 
 def test_each_check_shows_the_cypher_that_decided_it(fresh):
@@ -99,7 +99,7 @@ def test_an_investigation_keeps_its_gate_run_in_the_graph(fresh):
         OPTIONAL MATCH (gr)-[t:TESTED]->(x)
         RETURN gr.verdict AS verdict, gr.passed AS passed, collect({status: t.status, id: coalesce(x.id, x.name)}) AS tested""",
                       {"id": out["investigation_id"]})[0]
-    assert row["verdict"] == "confirmed" and row["passed"] == 8
+    assert row["verdict"] == "confirmed" and row["passed"] == len(tools.GATE)
     tested = {t["id"]: t["status"] for t in row["tested"]}
     assert tested["D-5201"] == "leader" and tested["F-5202"] == "rejected"
 

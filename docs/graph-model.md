@@ -5,7 +5,7 @@ and fails if this file has drifted. Counts are for the demo data. One FalkorDB g
 
 ## kestrel
 
-660 nodes, 1,506 relationships, 29 labels, 48 relationship types after the agents ran on every open incident. ◆ = written by the agents at run time, not by the seed.
+661 nodes, 1,506 relationships, 30 labels, 48 relationship types after the agents ran on every open incident. ◆ = written by the agents at run time, not by the seed.
 
 | label | nodes | properties |
 |---|---|---|
@@ -19,6 +19,7 @@ and fails if this file has drifted. Counts are for the demo data. One FalkorDB g
 | `Deployment` | 22 | `cpu_limit`, `cpu_request`, `mem_limit_mi`, `mem_request_mi`, `name`, `ports`, `probe`, `replicas`, `source` |
 | `Episode` ◆ | 20 | `at`, `data`, `id`, `role`, `run`, `summary`, `wall_at` |
 | `Evidence` ◆ | 96 | `id`, `kind`, `text`, `weight` |
+| `Experiment` | 1 | `arm`, `arm_n`, `arm_rate`, `as_of`, `chance_to_win`, `ci_high`, `ci_low`, `control_n`, `control_rate`, `hypothesis`, `id`, `key`, `lift`, `metric`, `name`, `service`, `source`, `verdict` |
 | `GateRun` ◆ | 5 | `at`, `checks`, `leader`, `passed`, `total`, `verdict` |
 | `Hypothesis` ◆ | 13 | `id`, `label`, `rank`, `score`, `service`, `status`, `type` |
 | `Image` | 22 | `id`, `repo`, `tag` |

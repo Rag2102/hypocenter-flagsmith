@@ -1,0 +1,17 @@
+# Link Hypocenter to the self-hosted Flagsmith: Hypocenter reads experiments and changes flags through Flagsmith's
+# API, and Flagsmith sends FLAG_UPDATED webhooks to http://hypocenter.internal:8090/api/flagsmith/webhook.
+#   docker compose -f flagsmith/docker-compose.flagsmith.yml -p hypo-flagsmith up -d
+#   docker compose -f docker-compose.yml -f flagsmith/docker-compose.link.yml up -d
+# The values come from flagsmith/link.env, written by `python flagsmith/setup_link.py`.
+services:
+  app:
+    env_file: [flagsmith/link.env]
+    networks:
+      default:
+      hypocenter-flagsmith:
+        aliases: [hypocenter.internal]   # Flagsmith's URL check refuses single-label hosts like `app`
+
+networks:
+  hypocenter-flagsmith:
+    external: true
+    name: hypocenter-flagsmith

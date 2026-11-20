@@ -10,7 +10,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from . import paging, preflight, public_postmortems, reasoning, tools
+from . import flagsmith, paging, preflight, public_postmortems, reasoning, tools
 from .db import Graph, Trace
 
 MODEL = "claude-opus-5-5"
@@ -843,6 +843,8 @@ def preview(tenant: str, incident_id: str) -> dict:
 
 def investigate(tenant: str, incident_id: str) -> dict:
     run_id = tools.new_run_id()
+    # A tenant linked to Flagsmith: read its experiments first, so G9 judges flags on Flagsmith's latest results.
+    synced = flagsmith.sync(tenant) if flagsmith.linked(tenant) else None
     if claude_available():
         try:
             out = investigate_claude(tenant, incident_id, run_id)
@@ -872,6 +874,9 @@ def investigate(tenant: str, incident_id: str) -> dict:
         g, incident_id, out["mode"], out["ranking"], out.get("answer") or "", len(out["steps"]))
     out["gate"] = checked
     out["gate_written"] = tools.record_gate(g, out["investigation_id"], checked)
+    if synced is not None:
+        out["flagsmith"] = {"sync": synced,
+                            "health": flagsmith.after_verdict(tenant, incident_id, checked, os.environ.get("FAULTLINE_PUBLIC_URL", ""))}
     # A standing approval that covers the proposed fix approves it here, inside its terms, or records why not.
     proposed = [a for a in tools.list_actions(g, incident_id) if a["status"] == "proposed"]
     if proposed:
