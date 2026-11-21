@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Str
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import agent, bench, flagsmith, ingest, learn, paging, postmortem, preflight, public_postmortems, reasoning, results, seed, site, tools, upload, world
+from . import agent, bench, flagsmith, ingest, learn, watchdog, paging, postmortem, preflight, public_postmortems, reasoning, results, seed, site, tools, upload, world
 from .db import Graph, ensure_reader, list_tenants
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -26,6 +26,7 @@ WEB = Path(__file__).resolve().parent.parent / "web"
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     seed.build_all(force=False)
+    watchdog.start()          # only when a tenant is linked to Flagsmith (FAULTLINE_WATCHDOG=0 turns it off)
     yield
 
 
@@ -41,7 +42,8 @@ INGEST_TOKEN = os.environ.get("FAULTLINE_INGEST_TOKEN", "")
 LIMITS = [("/investigate", 20, 60), ("/investigate/stream", 20, 60), ("/upload", 4, 600), ("/bench", 2, 60), ("/reset", 2, 300), ("/ask", 30, 60),
           ("/alerts/alertmanager", 60, 60), ("/changes", 60, 60), ("/feedback", 20, 60), ("/learning/train", 2, 300), ("/run", 30, 60),
           ("/preflight", 30, 60), ("/page", 20, 60), ("/ack", 30, 60), ("/escalate", 20, 60), ("/pages/tick", 30, 60),
-          ("/standing", 10, 60), ("/revoke", 10, 60), ("/flagsmith/webhook", 120, 60), ("/flagsmith/sync", 6, 60)]
+          ("/standing", 10, 60), ("/revoke", 10, 60), ("/flagsmith/webhook", 120, 60), ("/flagsmith/sync", 6, 60),
+          ("/watchdog/tick", 6, 60)]
 _hits: dict[tuple[str, str], deque] = {}
 
 
@@ -157,7 +159,7 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 260, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 263, "planted": "94.5–96.8%", "real": "292/360"}
 
 
 @app.get("/api/health")
@@ -424,7 +426,8 @@ def alertmanager(tenant: str, body: AMPayload):
     out = _guard(ingest.ingest_alertmanager, g, body.model_dump())
     out["flagsmith_health"] = [h for h in (flagsmith.after_recovery(g, v) for v in out.get("reverified") or []) if h]
     out["investigations"] = []
-    for iid in out["opened"]:
+    climbed = sorted({x["incident"] for x in out.get("attached") or [] if x.get("climbed_to")} - set(out["opened"]))
+    for iid in out["opened"] + climbed:     # a climbed incident has a new symptom and more alerts: look again
         try:
             with ingest.exclusive(tenant, iid):
                 run = agent.investigate(tenant, iid)
@@ -455,6 +458,20 @@ def flagsmith_sync(tenant: str, refresh: bool = False):
     """Read the linked environment's experiments: when each split started, and Flagsmith's current results."""
     _g(tenant)
     return flagsmith.sync(tenant, refresh)
+
+
+@app.get("/api/{tenant}/flagsmith/watchdog")
+def flagsmith_watchdog(tenant: str):
+    """The guardrail watchdog: what it is watching, and the guardrail alerts it raised and resolved."""
+    _g(tenant)
+    return {"linked": flagsmith.linked(tenant), **watchdog.status}
+
+
+@app.post("/api/{tenant}/flagsmith/watchdog/tick")
+def flagsmith_watchdog_tick(tenant: str):
+    """Look at every live experiment now, instead of waiting for the next tick."""
+    _g(tenant)
+    return watchdog.tick(tenant)
 
 
 @app.get("/api/{tenant}/flagsmith")
@@ -577,7 +594,9 @@ def memory_stats(tenant: str):
 
 @app.post("/api/reset")
 def reset():
-    return seed.build_all(force=True)
+    out = seed.build_all(force=True)
+    watchdog.forget()
+    return out
 
 
 app.mount("/static", StaticFiles(directory=WEB), name="static")

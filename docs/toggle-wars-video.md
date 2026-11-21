@@ -18,6 +18,7 @@ the run; say the numbers your run shows, not the ones written here.
 | 2:00–2:30 | The surprise table from the README (flag off → still 64 on v2; paused → still 64; rollout 0% → 300 of 300 on v1) | "Here's what we found building this. While an experiment runs, turning the flag off doesn't stop it. Users keep getting v2. A kill-switch bot would say 'done' while checkout keeps failing." |
 | 2:30–2:45 | Approve in Hypocenter. The result: "paused experiment, set v2 to 0%; 200 of 200 users served v1; APPLIED" | "So when a person approves, Hypocenter stops the variant the way that actually works, then asks Flagsmith what 200 users really get. All 200 get v1." |
 | 2:45–2:55 | Alerts clear; Flagsmith shows **Healthy** | "Monitoring recovers, and only then does the flag go back to healthy." |
+| 2:55–3:10 | `make flagsmith-canary`: the Prometheus graph flat under the threshold, then the watchdog's alert "v2 shoppers fail 24.1% vs 0.8%" | "And it doesn't have to wait for a page. At a 5% canary monitoring sees almost nothing, but Flagsmith's experiment does, and Hypocenter's watchdog reads it. Caught at 5%, before anyone ramps it up." |
 | 3:05–3:15 | `make flagsmith-demo` in a terminal, plus the repo URL | "It runs on open-source Flagsmith with one command, no keys. Hypocenter." |
 
 Tips

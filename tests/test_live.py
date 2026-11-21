@@ -255,3 +255,18 @@ def test_graph_colours_come_from_the_theme_tokens():
     light = set(re.findall(r"(--[a-z0-9-]+):", light_block))
     colours = {t for t in dark if t not in ("--mono", "--sans", "--serif")}
     assert colours <= light, sorted(colours - light)
+
+
+def test_a_failure_that_climbs_joins_the_open_incident(fresh):
+    """payments pages first (or the Flagsmith guardrail raises it), then checkout, which calls payments, pages too:
+    one incident, and what users see (the symptom) moves up to checkout."""
+    with _client() as c:
+        first = c.post("/api/kestrel/alerts/alertmanager",
+                       json={"alerts": [_am("fp-pay", "payments", T0 + 60, "payments failing 7%")]}).json()
+        assert first["opened"] == ["INC-501"]
+        later = c.post("/api/kestrel/alerts/alertmanager",
+                       json={"alerts": [_am("fp-chk", "checkout", T0 + 120, "checkout failures 6%")]}).json()
+        assert later["opened"] == []
+        assert later["attached"][0]["incident"] == "INC-501" and later["attached"][0]["climbed_to"] == "checkout"
+        inc = c.get("/api/kestrel/incidents/INC-501").json()
+        assert inc["symptom"] == "checkout" and inc["title"].startswith("checkout:")

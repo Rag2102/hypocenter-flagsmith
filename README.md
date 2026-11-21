@@ -12,7 +12,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-260%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-263%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 ![Hypocenter's case file for INC-501: the stamp reads FLAG GUILTY: TURN IT OFF, with Flagsmith's numbers underneath](docs/img/toggle-wars-stamp.png)
@@ -60,6 +60,44 @@ While it runs you can watch it in four places:
 
 `make flagsmith-down` stops it all.
 
+## Catch it at 5%: the guardrail watchdog
+
+```bash
+make flagsmith-canary
+```
+
+A canary is meant to be small, and that's exactly why monitoring misses it. At **5%** of shoppers, a variant that
+fails a quarter of its users moves the overall error rate by about one point: under every paging threshold. Nobody
+gets paged until someone ramps it to 100%. Inside Flagsmith's experiment the split is plain, but Flagsmith only shows
+it on the experiment page. Guardrail metrics have no automatic stop and no alert.
+
+Hypocenter's watchdog (`faultline/watchdog.py`) reads it:
+
+1. **Asks Flagsmith for fresh results.** For every live experiment, once it has had about 45 s of traffic, and then
+   as often as Flagsmith allows (one refresh per experiment every 5 minutes).
+2. **Raises an alert when a variant is losing.** When a guardrail metric (lower is better, expected not to increase)
+   says a variant is losing, it raises **FlagsmithGuardrail** on the flag's service. That alert goes through the same
+   opening rule, investigation, gate and **human approval** as a page from monitoring.
+3. **Resolves the alert when the variant is gone.** Once nobody is served that variant any more, it resolves the
+   alert, and that is what verifies the fix.
+
+The watchdog never changes a flag.
+
+From the canary run on 21 Nov 2026:
+
+| | |
+|---|---|
+| Monitoring | highest overall error rate **2.8%**, under every threshold. **No page** |
+| Watchdog, about 45 s after the canary started | "Flagsmith guardrail: new_payment_flow v2 shoppers fail **24.1% vs 0.8%** without it (n 54 and 1,055)" |
+| Hypocenter | INC-501 opened from that alert: **confirmed, 9 of 9**. Flagsmith Feature Health **Unhealthy** |
+| After approval | v2 at 0%, 200 of 200 sampled shoppers served v1. The watchdog resolved its alert; fix verified; **Healthy** |
+| Rollout to verified recovery | **154 s**, while the canary was still at 5% |
+
+**If monitoring pages too, it's one incident, not two.** In the 20% demo the watchdog usually catches it first, on
+payments, and then checkout pages. A page on a service that calls into an open incident's symptom joins that
+incident. The symptom moves up to what users see (checkout), and Hypocenter investigates again with the fuller
+picture.
+
 ## The surprise: the kill switch that doesn't kill
 
 > While an experiment runs on a flag, **turning the flag off does not stop users getting the new variant.**
@@ -91,6 +129,7 @@ verdict, the report and the fix all have nothing to stand on.
 | A flag changes | **Environment webhook `FLAG_UPDATED`**, signed with HMAC-SHA256 | becomes a flag change in the graph, with the old and new state (`on: v1` → `on: v1, v2 for 20%`) and who changed it |
 | A split starts | **Experiments API** | the moment some users started getting v2 is recorded as a change |
 | The evidence | **Experimentation results**: lift, 95% credible interval, chance to beat control, per variant | gate check **G9** reads Flagsmith's verdict on a lower-is-better metric (errors, latency) |
+| Before anyone pages | **Experimentation results**, guardrail metrics | the **watchdog** raises an alert when a variant is losing, even at 5% |
 | The verdict | **Feature Health**, webhook provider | a confirmed verdict on a flag marks it *Unhealthy* in Flagsmith, with the evidence text and the case-file link |
 | The fix | **Admin API** with an organisation key named `hypocenter` | after approval: pause the experiment (keeping its results) and set the guilty variant to 0% (or turn the flag off when no experiment runs) |
 | Did it land? | **Flags API** (identity evaluation) | evaluate the flag for 200 identities: what people are really served |
@@ -170,7 +209,7 @@ it, before it is called proven. The stamp sums them up:
 |---|---|
 | An agent that works with Flagsmith for you | It reads flag changes and experiment results, judges the flag, reports to Feature Health, and stops the bad variant |
 | Flagsmith CLI, API or MCP server | Flagsmith's Admin API, Experiments API, Flags API, webhooks and Feature Health. Hypocenter's own MCP server lets any agent ask it questions (`python -m faultline.mcp_server`) |
-| Saves real time | From the page to a verdict backed by evidence, a proposed fix, and the flag marked unhealthy where the team already looks, in one investigation |
+| Saves real time | It catches a bad canary at 5% from Flagsmith's own numbers, before monitoring pages and before anyone ramps it up. From that alert (or a page) to a verdict backed by evidence, a proposed fix, and the flag marked unhealthy where the team already looks, in one investigation |
 | A human approves changes | Every fix waits for a person (see above) |
 | Clear output | One stamp, Flagsmith's numbers under it, and each check with the query behind it |
 
@@ -198,7 +237,7 @@ of the public RCAEval benchmark. That write-up, with every measured number, is i
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->260<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->263<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks, in about two minutes
 ```
 
@@ -219,8 +258,10 @@ make judge-check   # build, start, every test, then the product's own checks, in
     that spread.
 - **G9 needs an experiment.** A flag rolled out without an experiment is judged on timing and the call graph only, and
   G9 says so.
-- **Flagsmith lets you refresh results at most every 5 minutes** per experiment, so a verdict can lag a fresh split by
-  that much.
+- **Flagsmith lets you refresh results at most every 5 minutes** per experiment.
+  - The watchdog's first look comes about 45 s into an experiment.
+  - A variant that only starts failing later is seen up to 5 minutes late.
+  - A verdict made during an investigation uses the latest results Flagsmith has.
 - **One flag-to-service mapping** comes from `FLAGSMITH_SERVICES` or `service: <name>` in the flag's description.
 - **Flagsmith's Release Pipelines** (closed beta) are not used: their API isn't in open-source Flagsmith.
 - **Kestrel Pay is synthetic.** Its experiments are labelled "simulated" wherever they appear.

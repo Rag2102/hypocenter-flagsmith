@@ -94,6 +94,18 @@ def _covering_incident(g: Graph, svc: str, at: int) -> dict | None:
     return None
 
 
+def _climbed_incident(g: Graph, svc: str, at: int) -> dict | None:
+    """An unresolved incident whose symptom is below this service: the failure has climbed up the call graph (it
+    started in payments, now checkout pages too). The alert joins it instead of opening a second incident."""
+    below_svc = {d["service"] for d in tools.dependencies(g, svc)}
+    for inc in tools.list_incidents(g, None):
+        if inc["status"] == "resolved" or abs(inc["started"] - at) > ATTACH_WINDOW_MIN * 60:
+            continue
+        if inc["symptom"] in below_svc:
+            return inc
+    return None
+
+
 def ingest_alertmanager(g: Graph, payload: dict) -> dict:
     """Write each alert (idempotent on its fingerprint), clear resolved ones, then apply the opening rule.
     Returns what changed and which incidents were opened, so one curl shows the whole story."""
@@ -130,6 +142,19 @@ def ingest_alertmanager(g: Graph, payload: dict) -> dict:
         inc = _covering_incident(g, a["service"], a["at"])
         if inc:
             attached.append({"alert": a["id"], "incident": inc["id"]})
+            continue
+        inc = _climbed_incident(g, a["service"], a["at"])
+        if inc:
+            attached.append({"alert": a["id"], "incident": inc["id"], "climbed_to": a["service"]})
+            if svcs[a["service"]]["tier"] == 1 or svcs[a["service"]]["exposed"]:
+                # what users see is now this service: the incident's symptom moves up to it
+                g.write("""
+                    MATCH (i:Incident {id: $id})-[r:SYMPTOM_ON]->(:Service)
+                    MATCH (s:Service {name: $svc})
+                    DELETE r CREATE (i)-[:SYMPTOM_ON]->(s)
+                    SET i.title = $title, i.climbed_from = coalesce(i.climbed_from, $was)""",
+                        {"id": inc["id"], "svc": a["service"], "was": inc["symptom"],
+                         "title": f"{a['service']}: {a['signal']}"[:120]})
     new = [a for a in firing if not any(x["alert"] == a["id"] for x in attached)]
     if new:
         alerting = {a["service"] for a in new}

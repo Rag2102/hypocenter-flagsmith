@@ -178,3 +178,22 @@ def test_an_alert_that_fires_again_later_is_a_new_occurrence():
     resolved = {**first, "status": "resolved", "endsAt": "2026-11-21T09:10:00Z"}
     assert ingest._alert_id(first) != ingest._alert_id(again)
     assert ingest._alert_id(first) == ingest._alert_id(resolved)      # the recovery still finds its firing alert
+
+
+def test_the_watchdog_knows_when_a_variant_is_still_served():
+    from faultline import watchdog
+    options = {7: {"key": "v2", "string_value": "v2"}}
+    exp = lambda status, pct, enabled=True: {"status": status, "experiment_rollout": {  # noqa: E731
+        "enabled": enabled, "rollout_percentage": 100,
+        "multivariate_feature_state_values": [{"multivariate_feature_option": 7, "percentage_allocation": pct}]}}
+    assert watchdog._serving(exp("running", 5), "v2", options)
+    assert not watchdog._serving(exp("paused", 0), "v2", options)        # the fix: v2 at 0%, so the alert can clear
+    assert not watchdog._serving(exp("running", 5, enabled=False), "v2", options)
+    assert watchdog._serving(exp("completed", 20), "v2", options)       # stranded by Flagsmith: still served
+
+
+def test_the_watchdog_does_nothing_for_an_unlinked_tenant(monkeypatch):
+    from faultline import watchdog
+    monkeypatch.delenv("FLAGSMITH_URL", raising=False)
+    assert watchdog.tick("kestrel") == {"watching": False, "reason": "tenant not linked to Flagsmith"}
+    assert watchdog.start() is False

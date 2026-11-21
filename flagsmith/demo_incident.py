@@ -25,7 +25,9 @@ from fs import login
 
 HYPO, PROM, AM = "http://localhost:8090", "http://localhost:9090", "http://localhost:9093"
 TENANT = "kestrel"
-LIMIT_S = int(sys.argv[1]) if len(sys.argv) > 1 else 600
+ARGS = sys.argv[1:]
+CANARY = "canary" in ARGS          # one flag at 5%: monitoring stays quiet, the guardrail watchdog catches it
+LIMIT_S = next((int(a) for a in ARGS if a.isdigit()), 600)
 s = json.load(open("state.json.cache"))
 ek, pid, fid = s["env_key"], s["project"], s["feature"]
 fs = login()
@@ -128,18 +130,42 @@ def experiment(feature, option, control, pct, name, hypothesis):
     return exp, started
 
 
-say(1, "Flagsmith: payments' new_payment_flow v2 goes to 20% of shoppers")
-exp, started = experiment(fid, s["mv_v2"], "v1", 20, "new_payment_flow v2 at 20%",
-                          "The v2 payment flow does not increase checkout errors.")
-time.sleep(5)
-say(1, "Flagsmith: 5 s later, checkout's pay-button label test starts, 50/50 (the newest change, on the failing service)")
-copy_exp, _ = experiment(s["copy_feature"], s["copy_mv_v2"], "Pay now", 50, "checkout_copy_v2 label test",
-                         "The new pay-button label does not increase checkout errors.")
+if CANARY:
+    say(1, "Flagsmith: a canary, new_payment_flow v2 for 5% of shoppers")
+    exp, started = experiment(fid, s["mv_v2"], "v1", 5, "new_payment_flow v2 canary at 5%",
+                              "The v2 payment flow does not increase checkout errors.")
+else:
+    say(1, "Flagsmith: payments' new_payment_flow v2 goes to 20% of shoppers")
+    exp, started = experiment(fid, s["mv_v2"], "v1", 20, "new_payment_flow v2 at 20%",
+                              "The v2 payment flow does not increase checkout errors.")
+    time.sleep(5)
+    say(1, "Flagsmith: 5 s later, checkout's pay-button label test starts, 50/50 (the newest change, on the failing service)")
+    copy_exp, _ = experiment(s["copy_feature"], s["copy_mv_v2"], "Pay now", 50, "checkout_copy_v2 label test",
+                             "The new pay-button label does not increase checkout errors.")
 
 # 2. monitoring pages, Hypocenter investigates (nobody touches anything) ------------------------------------------
-say(2, "watching: Prometheus sees it, Alertmanager pages Hypocenter, Hypocenter investigates")
+seen = {"max_error": 0.0, "paged": set()}
+
+
+def watch_line():
+    r = error_rates()
+    seen["max_error"] = max(seen["max_error"], *r.values())
+    seen["paged"] |= set(firing())
+    wd = get(f"{HYPO}/api/{TENANT}/flagsmith/watchdog")
+    return (f"{time.time() - t0:4.0f}s error rates {r}, monitoring firing {sorted(firing())}, "
+            f"watchdog raised {[x['flag'] + ' ' + x['arm'] for x in wd.get('raised') or []]}")
+
+
+if CANARY:
+    say(2, "watching: the overall error rate stays under every paging threshold; the watchdog reads Flagsmith")
+else:
+    say(2, "watching: Prometheus sees it, Alertmanager pages Hypocenter, Hypocenter investigates")
 new = wait("an incident in Hypocenter", lambda: next((i for i in open_incidents() if i["id"] not in before), None),
-           show=lambda: f"{time.time() - t0:4.0f}s error rates {error_rates()}, firing {firing()}")
+           show=watch_line)
+if CANARY:
+    wd = get(f"{HYPO}/api/{TENANT}/flagsmith/watchdog")
+    print(f"    monitoring: highest error rate {seen['max_error']:.1%}, pages: {sorted(seen['paged']) or 'none'}")
+    print(f"    watchdog: {new['title']}")
 inc = new["id"]
 print(f"    {inc} opened: {new['title']}")
 # The incident exists before its investigation ends (Hypocenter opens it, then investigates in the same request):
@@ -178,13 +204,25 @@ pause = last_alert + 65 - time.time()          # Hypocenter stamps a decision at
 if pause > 0:
     print(f"    (reading the case file: {pause:.0f} s)")
     time.sleep(pause)
+now_case = get(f"{HYPO}/api/{TENANT}/incidents/{inc}")
+if now_case.get("symptom") != new.get("symptom"):
+    # the failure climbed (the watchdog caught it on payments, then checkout paged): Hypocenter looked again
+    wait("the second look", lambda: len(get(f"{HYPO}/api/{TENANT}/incidents/{inc}").get("investigations") or []) >= 2, every=2, limit=time.time() - t0 + 60)
+    gate = get(f"{HYPO}/api/{TENANT}/incidents/{inc}/gate")
+    print(f"    the failure climbed: symptom {new.get('symptom')} -> {now_case.get('symptom')}; Hypocenter looked again")
+    print(f"    verdict now: {gate['verdict']} | leader {gate['leader']} | {gate['passed']}/{gate['total']}")
+    for row in gate.get("sweep") or []:
+        print(f"    suspect {row['label']:<44} {row['status']:<10} {'fails ' + ', '.join(row['failed']) if row['failed'] else ''}")
+    actions = [a for a in (now_case.get("actions") or []) if a.get("status") == "proposed"] or actions
+    aid = next(a["id"] for a in actions if a["kind"] == "disable_flag")
 dec = post(f"{HYPO}/api/{TENANT}/actions/{aid}", {"approve": True, "who": "ade"})
 fsr = dec.get("flagsmith") or {}
 print(f"    {aid}: {dec.get('status')} | Flagsmith: {fsr.get('how')} | served now {fsr.get('served')} | "
       f"{(dec.get('applied') or {}).get('state')}: {(dec.get('applied') or {}).get('detail')}")
 
 # 5. recovery, as monitoring sees it ---------------------------------------------------------------------------------
-say(5, "watching: the errors stop, Prometheus resolves, Alertmanager reports recovery, Hypocenter verifies")
+say(5, "watching: nobody gets v2 any more, so the watchdog resolves its alert and Hypocenter verifies the fix" if CANARY
+    else "watching: the errors stop, Prometheus resolves, Alertmanager reports recovery, Hypocenter verifies")
 
 
 def verified():

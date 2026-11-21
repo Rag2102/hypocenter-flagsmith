@@ -188,3 +188,17 @@ The label test is the newest change, and it's on the failing service.
 
 Rollout to verified recovery: 210 s. The judge's confidence was medium (77%), lower than with one flag, because two
 flags changed in the same minute. The gate still confirmed, since the alert path and both experiments agree.
+
+## The guardrail watchdog (21 Nov 2026)
+
+`faultline/watchdog.py` works within the refresh limit: a first refresh once an experiment has about 45 s of traffic,
+then one per experiment every 5 minutes. It raises `FlagsmithGuardrail` on the flag's service when a guardrail metric
+says a variant is losing, and resolves it once nobody is served that variant.
+
+- **`make flagsmith-canary`** (v2 at 5%): monitoring peaked at 2.8% errors and never paged. The watchdog raised
+  "v2 shoppers fail 24.1% vs 0.8% (n 54 and 1,055)" about 45 s in. Then: confirmed 9 of 9, Unhealthy, approval,
+  200 of 200 on v1, watchdog resolved, verified, Healthy. 154 s from rollout to recovery.
+- **20% two-flag demo:** the watchdog now usually catches it first, on payments, and checkout pages after that. A
+  page on a service that calls into an open incident's symptom joins that incident. The symptom moves up and
+  Hypocenter investigates again: INC-501 climbed payments → checkout, the second look still 9 of 9, and the decoy
+  rejected on G3, G4, G5 and G9. Before this rule, the checkout page opened a second incident.

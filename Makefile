@@ -21,7 +21,7 @@ APP     = docker compose run --rm app
 SUITES  = --suites re2,re3 --systems ob,ss,tt
 BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/baselines:/b:ro" faultline-baselines
 
-.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-down
+.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-canary flagsmith-down
 
 eval: up data signals faultline baselines compare
 
@@ -91,6 +91,12 @@ flagsmith-demo: flagsmith-up   ## the whole story, live: a real bug behind a fla
 	# this run's alerts as repeats of the last run's (repeat_interval) and never page
 	$(SHOP) up -d --force-recreate prometheus alertmanager
 	cd flagsmith && .venv/bin/python demo_incident.py
+
+flagsmith-canary: flagsmith-up   ## a 5% canary: monitoring stays quiet, the guardrail watchdog catches it from Flagsmith
+	docker exec faultline-app-1 python -c "from faultline import seed; seed.build('kestrel', force=True)"
+	$(SHOP) up -d --build
+	$(SHOP) up -d --force-recreate prometheus alertmanager
+	cd flagsmith && .venv/bin/python demo_incident.py canary
 
 flagsmith-down:
 	$(SHOP) down

@@ -1,0 +1,170 @@
+"""The guardrail watchdog: catch a bad variant from Flagsmith's numbers while it is still small.
+
+A canary is meant to be small. At 5% of shoppers a variant that fails 30% of its users adds about 1.5 points to the
+overall error rate: under every paging threshold, so monitoring stays quiet until someone ramps it up. Inside Flagsmith's
+experiment the split is plain. Flagsmith computes that verdict but does nothing with it (guardrail metrics have no
+automatic stop and no alert). The watchdog reads it.
+
+Every TICK_S seconds, for each experiment in the linked environment that still serves something:
+  - refresh Flagsmith's results when allowed (one refresh per experiment every 5 minutes, Flagsmith's own limit),
+    once the experiment has had MIN_AGE_S of traffic;
+  - when a guardrail metric (lower is better, expected not to increase) says a variant is losing (Flagsmith's under-5%
+    chance to beat control, with at least 50 identities per arm), raise an alert, FlagsmithGuardrail, on the flag's
+    service. It goes through the same opening rule, investigation, gate and human approval as a page from monitoring;
+  - when nobody is served that variant any more (the experiment's rollout gives it 0%, or the experiment stopped
+    serving), resolve the alert. That recovery is what verifies the fix, like a resolved page.
+
+The watchdog never changes a flag. It raises the alarm; a person approves the fix.
+"""
+from __future__ import annotations
+
+import os
+import threading
+import time
+from datetime import datetime, timezone
+
+from . import flagsmith
+from .db import Graph
+
+TICK_S = int(os.environ.get("FAULTLINE_WATCH_S", "15"))
+MIN_AGE_S = int(os.environ.get("FAULTLINE_WATCH_MIN_AGE_S", "45"))   # a little traffic before asking Flagsmith
+REFRESH_S = 300                                                     # Flagsmith: one refresh per experiment per 5 min
+GUARDRAILS = ("not_increase", "decrease")                          # expected directions that make a metric a guardrail
+
+_lock = threading.Lock()
+_refreshed: dict[int, float] = {}
+_raised: dict[str, dict] = {}          # fingerprint -> the alert as raised (so it can be resolved with the same start)
+status = {"running": False, "ticks": 0, "last_tick": None, "watching": [], "raised": [], "cleared": [], "errors": []}
+
+
+def _iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _serving(exp: dict, arm: str, options: dict) -> bool:
+    """Is any identity still served this arm?"""
+    if not flagsmith.still_serving(exp):
+        return False
+    roll = exp.get("experiment_rollout") or {}
+    for m in roll.get("multivariate_feature_state_values") or []:
+        o = options.get(m["multivariate_feature_option"]) or {}
+        if arm in (o.get("key"), o.get("string_value")) and (m.get("percentage_allocation") or 0) > 0:
+            return bool(roll.get("enabled"))
+    return False
+
+
+def _ingest(tenant: str, payload: dict) -> dict:
+    """The same path a page from Alertmanager takes: write the alert, open an incident by the same rule, investigate
+    it, and let a recovery verify a fix waiting for one."""
+    from . import agent, ingest
+    g = Graph(tenant)
+    out = ingest.ingest_alertmanager(g, payload)
+    climbed = sorted({x["incident"] for x in out.get("attached") or [] if x.get("climbed_to")} - set(out["opened"]))
+    for iid in out["opened"] + climbed:
+        try:
+            with ingest.exclusive(tenant, iid):
+                agent.investigate(tenant, iid)
+        except ingest.Busy:
+            pass
+    for v in out.get("reverified") or []:
+        flagsmith.after_recovery(g, v)
+    return out
+
+
+def tick(tenant: str | None = None) -> dict:
+    """One look at every live experiment. Returns what it did."""
+    c = flagsmith.cfg()
+    tenant = tenant or c["tenant"]
+    if not flagsmith.linked(tenant):
+        return {"watching": False, "reason": "tenant not linked to Flagsmith"}
+    with _lock:
+        env, now = c["environment"], time.time()
+        st, exps = flagsmith._call("GET", f"/api/v1/environments/{env}/experiments/")
+        if st != 200:
+            return {"watching": False, "reason": f"experiments: HTTP {st}"}
+        st, mets = flagsmith._call("GET", f"/api/v1/environments/{env}/experiment-metrics/")
+        metrics = {m["id"]: m for m in flagsmith._rows(mets)} if st == 200 else {}
+        watching, raised, cleared = [], [], []
+        for listed in flagsmith._rows(exps):
+            if listed.get("status") not in ("running", "paused", "completed"):
+                continue
+            e = flagsmith._experiment(listed["id"]) or listed
+            feature = flagsmith._feature(flagsmith._fid(e["feature"]))
+            if not feature:
+                continue
+            svc = flagsmith.service_of(feature["name"], feature.get("description"), c["services"])
+            options = feature.get("mv") or {}
+            # recovery first: an alert raised for an arm nobody is served any more is resolved
+            for fp, a in list(_raised.items()):
+                if a["experiment"] == e["id"] and not _serving(e, a["arm"], options):
+                    out = _ingest(tenant, {"status": "resolved", "alerts": [{**a["alert"], "status": "resolved", "endsAt": _iso(now)}]})
+                    row = {"fingerprint": fp, "flag": a["flag"], "arm": a["arm"], "at": round(now),
+                           "reverified": out.get("reverified")}
+                    status["cleared"] = (status["cleared"] + [row])[-20:]
+                    cleared.append(row)
+                    del _raised[fp]
+            if not svc or not flagsmith.still_serving(e) or e.get("status") == "completed":
+                continue
+            started = flagsmith._ts(e.get("started_at")) if e.get("started_at") else now
+            age = now - started
+            watching.append({"experiment": e["id"], "flag": feature["name"], "service": svc, "age_s": round(age)})
+            if age < MIN_AGE_S:
+                continue
+            base = f"/api/v1/environments/{env}/experiments/{e['id']}"
+            if now - _refreshed.get(e["id"], 0) >= REFRESH_S:
+                _refreshed[e["id"]] = now
+                st, res = flagsmith._fresh_results(base, wait_s=30)
+            else:
+                st, res = flagsmith._call("GET", base + "/results/")
+            payload = ((res or {}).get("results") or {}).get("payload") if st == 200 else None
+            guards = {m.get("metric"): m.get("expected_direction") for m in e.get("metrics") or []}
+            for mr in (payload or {}).get("metrics") or []:
+                m = metrics.get(mr.get("metric_id")) or {}
+                if m.get("direction") != "down" or guards.get(m.get("id")) not in GUARDRAILS:
+                    continue
+                for arm in flagsmith.interpret(mr):
+                    fp = f"flagsmith-guardrail-{e['id']}-{arm['arm']}"
+                    if arm["verdict"] != "worse" or fp in _raised or not _serving(e, arm["arm"], options):
+                        continue
+                    summary = (f"Flagsmith guardrail: {feature['name']} {arm['arm']} shoppers fail "
+                               f"{arm['arm_rate']:.1%} vs {arm['control_rate']:.1%} without it on {m.get('name')} "
+                               f"(n {arm['arm_n']} and {arm['control_n']}; chance it beats control {arm['chance_to_win']:.2%})")
+                    alert = {"labels": {"alertname": "FlagsmithGuardrail", "service": svc, "severity": "critical",
+                                        "flag": feature["name"], "variant": arm["arm"]},
+                             "annotations": {"summary": summary}, "startsAt": _iso(now), "fingerprint": fp}
+                    _raised[fp] = {"alert": alert, "experiment": e["id"], "arm": arm["arm"], "flag": feature["name"]}
+                    row = {"fingerprint": fp, "flag": feature["name"], "arm": arm["arm"], "service": svc,
+                           "summary": summary, "at": round(now)}
+                    status["raised"] = (status["raised"] + [row])[-20:]   # visible before the investigation ends
+                    out = _ingest(tenant, {"status": "firing", "alerts": [alert]})
+                    row.update(opened=out.get("opened"), attached=out.get("attached"))
+                    raised.append(row)
+        status.update(ticks=status["ticks"] + 1, last_tick=round(now), watching=watching)
+        return {"watching": watching, "raised": raised, "cleared": cleared}
+
+
+def _loop(tenant: str) -> None:
+    status["running"] = True
+    while True:
+        try:
+            tick(tenant)
+        except Exception as e:      # noqa: BLE001 - the watchdog must keep watching
+            status["errors"] = (status["errors"] + [f"{time.strftime('%H:%M:%S')} {type(e).__name__}: {e}"[:300]])[-10:]
+        time.sleep(TICK_S)
+
+
+def forget() -> None:
+    """The demo graphs were rebuilt: alerts raised before that are gone from the graph, so stop tracking them."""
+    with _lock:
+        _raised.clear()
+        _refreshed.clear()
+        status.update(raised=[], cleared=[])
+
+
+def start() -> bool:
+    """Start watching the linked tenant in a background thread (FAULTLINE_WATCHDOG=0 turns it off)."""
+    c = flagsmith.cfg()
+    if os.environ.get("FAULTLINE_WATCHDOG", "1") == "0" or not flagsmith.linked(c["tenant"]) or status["running"]:
+        return False
+    threading.Thread(target=_loop, args=(c["tenant"],), daemon=True, name="flagsmith-watchdog").start()
+    return True
