@@ -529,3 +529,109 @@ def after_recovery(g: Graph, verification: dict) -> dict | None:
         return {"reported": False, "reason": f"the fix never landed in Flagsmith ({a[0]['applied']}): not marking it healthy"}
     return report_health(a[0]["key"], True, f"Fix {verification['action']} verified: the alerts cleared after "
                                             f"the flag's guilty variant was stopped.", "Hypocenter: recovered")
+
+
+# --- out: a guarded rollout -------------------------------------------------------------------------------------
+
+MAX_CANARY_PCT = 50       # a guarded rollout starts small; going further is a decision the guardrail informs
+
+
+def _metric(name: str) -> dict | None:
+    st, mets = _call("GET", f"/api/v1/environments/{cfg()['environment']}/experiment-metrics/")
+    return next((m for m in _rows(mets) if m.get("name") == name), None) if st == 200 else None
+
+
+def guarded_rollout(tenant: str, flag: str, percent: float, metric: str = "checkout_error", variant: str | None = None,
+                    hypothesis: str | None = None, override_hold: bool = False) -> dict:
+    """Roll out a flag's variant to `percent` of users as a guarded experiment, so the watchdog can stop a bad one
+    while it is still small:
+
+      1. preflight the flag's service (what's downstream, open incidents there, past incidents, who's on call):
+         a "hold" refuses unless override_hold;
+      2. refuse what would make the guardrail meaningless or unsafe: an experiment already live on the flag (one per
+         flag), a variant stranded by a completed experiment, a metric that isn't lower-is-better, no variant;
+      3. create the Flagsmith experiment (control for everyone else, the variant at `percent`) with `metric` as a
+         guardrail (expected not to increase), and start it.
+
+    The watchdog takes it from there. This changes what users are served, so MCP clients mark it as a change and ask."""
+    from . import preflight as pf
+    if not linked(tenant):
+        return {"started": False, "reason": "tenant not linked to Flagsmith"}
+    if not 0 < percent <= MAX_CANARY_PCT:
+        return {"started": False, "reason": f"percent must be above 0 and at most {MAX_CANARY_PCT}: a guarded rollout starts small"}
+    c, env = cfg(), cfg()["environment"]
+    st, feats = _call("GET", f"/api/v1/projects/{c['project']}/features/?search={flag}")
+    f = next((x for x in _rows(feats) if x.get("name") == flag), None) if st == 200 else None
+    if not f:
+        return {"started": False, "reason": f"no flag {flag} in Flagsmith"}
+    svc = service_of(flag, f.get("description"), c["services"])
+    if not svc:
+        return {"started": False, "reason": f"no service mapped for {flag} (FLAGSMITH_SERVICES or 'service: <name>' in its description)"}
+    feature = _feature(f["id"]) or {}
+    options = feature.get("mv") or {}
+    opt = next((o for o in options.values() if variant in (None, o.get("key"), o.get("string_value"))), None)
+    if not opt:
+        return {"started": False, "reason": f"{flag} has no variant {variant or ''} to roll out".replace("  ", " ")}
+    live = _experiment_on(f["id"])
+    if live:
+        why = ("is completed but still serves a variant (Flagsmith keeps a completed experiment's rollout live): "
+               "fix that first" if live.get("status") == "completed" else f"is {live.get('status')}: one experiment per flag")
+        return {"started": False, "reason": f"experiment {live['id']} on {flag} {why}", "experiment": live["id"]}
+    m = _metric(metric)
+    if not m:
+        return {"started": False, "reason": f"no metric {metric} in this environment"}
+    if m.get("direction") != "down":
+        return {"started": False, "reason": f"{metric} isn't lower-is-better, so it can't be a guardrail"}
+    check = pf.preflight(Graph(tenant), svc, "flag", f"{flag}: {opt.get('key')} for {percent:g}%", live_only=True)
+    if check["decision"] == "hold" and not override_hold:
+        return {"started": False, "reason": f"preflight says hold: {check['headline']}", "preflight": _brief(check)}
+    st, s = _call("GET", f"/api/v1/environments/{env}/featurestates/?feature={f['id']}")
+    row = next((x for x in _rows(s) if x.get("identity") is None and x.get("feature_segment") is None), {}) if st == 200 else {}
+    control = row.get("feature_state_value") if row.get("feature_state_value") not in (None, "") else f.get("initial_value")
+    name = f"{flag} {opt.get('key')} at {percent:g}% (guarded by Hypocenter, {time.strftime('%H:%M')})"
+    st, exp = _call("POST", f"/api/v1/environments/{env}/experiments/", {
+        "feature": f["id"], "name": name[:200],
+        "hypothesis": hypothesis or f"{flag} {opt.get('key')} does not increase {metric}.",
+        "metrics": [{"metric": str(m["id"]), "expected_direction": "not_increase"}],
+        "experiment_rollout": {"enabled": True, "rollout_percentage": 100,
+                               "feature_state_value": {"type": "string", "value": str(control)},
+                               "multivariate_feature_state_values": [{"multivariate_feature_option": opt["id"],
+                                                                      "percentage_allocation": percent}]}})
+    if st != 201:
+        return {"started": False, "reason": f"Flagsmith refused the experiment: HTTP {st} {str(exp)[:200]}"}
+    st, started = _call("POST", f"/api/v1/environments/{env}/experiments/{exp['id']}/start/")
+    if st != 200:
+        return {"started": False, "reason": f"Flagsmith refused to start experiment {exp['id']}: HTTP {st}", "experiment": exp["id"]}
+    return {"started": True, "experiment": exp["id"], "flag": flag, "service": svc, "variant": opt.get("key"),
+            "percent": percent, "control": control, "guardrail": metric, "started_at": started.get("started_at"),
+            "preflight": _brief(check),
+            "watchdog": "first look after about 45 s of traffic, then every 5 minutes (Flagsmith's refresh limit); "
+                        "a losing variant raises a FlagsmithGuardrail alert and a fix a person approves"}
+
+
+def _brief(check: dict) -> dict:
+    return {"decision": check["decision"], "headline": check["headline"],
+            "reasons": [r["text"] for r in check["reasons"][:4]],
+            "downstream_of_users": check["blast"]["internet_exposed"], "services_affected": check["blast"]["affected"],
+            "teams_paged": check["blast"]["teams_paged"]}
+
+
+def rollout_status(tenant: str, flag: str) -> dict:
+    """Where a guarded rollout stands: the experiment, what a sample of users is served, Flagsmith's latest verdict on
+    the guardrail, and the watchdog's alerts for it."""
+    from . import watchdog
+    if not linked(tenant):
+        return {"linked": False}
+    c = cfg()
+    st, feats = _call("GET", f"/api/v1/projects/{c['project']}/features/?search={flag}")
+    f = next((x for x in _rows(feats) if x.get("name") == flag), None) if st == 200 else None
+    if not f:
+        return {"linked": True, "flag": flag, "reason": f"no flag {flag} in Flagsmith"}
+    exp = _experiment_on(f["id"])
+    svc = service_of(flag, f.get("description"), c["services"])
+    verdicts = experiment_verdicts(Graph(tenant), svc, flag) if svc else []
+    return {"linked": True, "flag": flag, "service": svc,
+            "experiment": {k: (exp or {}).get(k) for k in ("id", "name", "status", "started_at")} if exp else None,
+            "served": served(flag, sample=100, prefix="hypocenter-status")["served"],
+            "verdicts": [v for v in verdicts if not exp or v["id"] == str(exp["id"])][:4],
+            "watchdog": [x for x in watchdog.status["raised"] if x.get("flag") == flag][-3:]}

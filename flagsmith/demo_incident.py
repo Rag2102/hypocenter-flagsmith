@@ -131,9 +131,17 @@ def experiment(feature, option, control, pct, name, hypothesis):
 
 
 if CANARY:
-    say(1, "Flagsmith: a canary, new_payment_flow v2 for 5% of shoppers")
-    exp, started = experiment(fid, s["mv_v2"], "v1", 5, "new_payment_flow v2 canary at 5%",
-                              "The v2 payment flow does not increase checkout errors.")
+    say(1, "a person asks Hypocenter: roll out new_payment_flow v2 to 5%, guarded (the guarded_rollout tool)")
+    out = post(f"{HYPO}/api/{TENANT}/flagsmith/rollouts", {"flag": "new_payment_flow", "percent": 5})
+    if not out.get("started"):
+        raise SystemExit(f"guarded rollout refused: {out}")
+    pre = out["preflight"]
+    print(f"    preflight on {out['service']}: {pre['decision']} | {pre['headline']}")
+    for r in pre["reasons"][:3]:
+        print(f"      - {r[:150]}")
+    print(f"    Flagsmith experiment {out['experiment']} started: {out['variant']} for {out['percent']:g}%, "
+          f"guardrail {out['guardrail']} must not increase")
+    exp, started = {"id": out["experiment"]}, {"started_at": out["started_at"]}
 else:
     say(1, "Flagsmith: payments' new_payment_flow v2 goes to 20% of shoppers")
     exp, started = experiment(fid, s["mv_v2"], "v1", 20, "new_payment_flow v2 at 20%",

@@ -202,3 +202,19 @@ says a variant is losing, and resolves it once nobody is served that variant.
   page on a service that calls into an open incident's symptom joins that incident. The symptom moves up and
   Hypocenter investigates again: INC-501 climbed payments → checkout, the second look still 9 of 9, and the decoy
   rejected on G3, G4, G5 and G9. Before this rule, the checkout page opened a second incident.
+
+## Guarded rollout from a prompt (21 Nov 2026)
+
+`flagsmith.guarded_rollout` is exposed as the MCP tool `guarded_rollout` (marked destructive: it changes what users
+are served) and `POST /api/{tenant}/flagsmith/rollouts` (needs the ingest token on a public server). It preflights
+the flag's service, refuses unsafe or meaningless setups, then starts the experiment with a guardrail.
+
+- `make flagsmith-canary` now starts the 5% canary this way. Preflight on payments: *review* (#2 by betweenness,
+  4 services above it, a lesson from INC-197). Then the same run as before: no page (2.4% peak), the watchdog raised
+  "21.5% vs 0.5%", 9 of 9, fixed, verified, healthy, 145 s.
+- Checked over MCP stdio with the SDK's client, inside the app container: 37 tools, `guarded_rollout` destructive,
+  `rollout_status` read-only, `rollout_status` reading the live experiment, what users are served and Flagsmith's
+  verdict.
+- **The preflight counted Kestrel's built-in incidents** (INC-301, INC-304, on the seed's frozen clock) as open
+  failures on payments and said *hold*. A real rollout now uses `live_only`: only incidents opened from real alerts
+  count. Test: `test_a_live_incident_on_the_service_holds_a_guarded_rollout`.

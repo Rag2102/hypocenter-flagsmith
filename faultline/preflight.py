@@ -30,8 +30,11 @@ def _ago(ts: int) -> str:
     return f"{round(d / 60)} min ago" if d < 2 * 3600 else f"{round(d / 3600)} h ago" if d < 2 * 86400 else f"{round(d / 86400)} d ago"
 
 
-def preflight(g: Graph, service: str, kind: str = "deploy", summary: str = "") -> dict:
-    """What happens if this change to `service` goes wrong, and whether it should ship now (see the module doc)."""
+def preflight(g: Graph, service: str, kind: str = "deploy", summary: str = "", live_only: bool = False) -> dict:
+    """What happens if this change to `service` goes wrong, and whether it should ship now (see the module doc).
+
+    live_only: only incidents opened from real alerts (Alertmanager, the Flagsmith guardrail) count as "open now".
+    A real rollout is decided in wall-clock time; the built-in demo incidents live on the seed's frozen clock."""
     if kind not in KINDS:
         raise ValueError(f"kind is one of {', '.join(KINDS)}")
     found = g.read("""
@@ -59,6 +62,8 @@ def preflight(g: Graph, service: str, kind: str = "deploy", summary: str = "") -
     # of the services failing in the incident: a change there lands inside a live failure.
     open_incs = []
     for inc in tools.list_incidents(g, "open"):
+        if live_only and inc.get("source") != "alertmanager":
+            continue
         below = {inc["symptom"]} | {d["service"] for d in tools.dependencies(g, inc["symptom"])}
         if service not in below:
             continue

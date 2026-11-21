@@ -43,7 +43,7 @@ LIMITS = [("/investigate", 20, 60), ("/investigate/stream", 20, 60), ("/upload",
           ("/alerts/alertmanager", 60, 60), ("/changes", 60, 60), ("/feedback", 20, 60), ("/learning/train", 2, 300), ("/run", 30, 60),
           ("/preflight", 30, 60), ("/page", 20, 60), ("/ack", 30, 60), ("/escalate", 20, 60), ("/pages/tick", 30, 60),
           ("/standing", 10, 60), ("/revoke", 10, 60), ("/flagsmith/webhook", 120, 60), ("/flagsmith/sync", 6, 60),
-          ("/watchdog/tick", 6, 60)]
+          ("/watchdog/tick", 6, 60), ("/flagsmith/rollouts", 6, 60)]
 _hits: dict[tuple[str, str], deque] = {}
 
 
@@ -57,7 +57,7 @@ def _client(request) -> str:
 async def public_guard(request, call_next):
     if PUBLIC and request.method == "POST":
         path = request.url.path
-        if path.endswith(("/alerts/alertmanager", "/changes")) and (
+        if path.endswith(("/alerts/alertmanager", "/changes", "/flagsmith/rollouts", "/watchdog/tick")) and (
                 not INGEST_TOKEN or not hmac.compare_digest(request.headers.get("x-hypocenter-token", ""), INGEST_TOKEN)):
             return JSONResponse({"detail": "webhooks need X-Hypocenter-Token on this server"}, status_code=403)
         for suffix, n, per in LIMITS:
@@ -159,7 +159,7 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 263, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 267, "planted": "94.5–96.8%", "real": "292/360"}
 
 
 @app.get("/api/health")
@@ -458,6 +458,32 @@ def flagsmith_sync(tenant: str, refresh: bool = False):
     """Read the linked environment's experiments: when each split started, and Flagsmith's current results."""
     _g(tenant)
     return flagsmith.sync(tenant, refresh)
+
+
+class RolloutIn(BaseModel):
+    flag: str = Field(min_length=1, max_length=120)
+    percent: float = Field(gt=0, le=100)
+    metric: str = Field(default="checkout_error", max_length=120)
+    variant: str | None = Field(default=None, max_length=120)
+    hypothesis: str | None = Field(default=None, max_length=300)
+    override_hold: bool = False
+
+
+@app.post("/api/{tenant}/flagsmith/rollouts")
+def guarded_rollout(tenant: str, body: RolloutIn):
+    """Start a guarded rollout: preflight, then a Flagsmith experiment with a guardrail the watchdog watches."""
+    _g(tenant)
+    out = flagsmith.guarded_rollout(tenant, body.flag, body.percent, body.metric, body.variant, body.hypothesis,
+                                    body.override_hold)
+    if not out.get("started"):
+        raise HTTPException(409, out.get("reason", "not started"))
+    return out
+
+
+@app.get("/api/{tenant}/flagsmith/rollouts/{flag}")
+def rollout_status(tenant: str, flag: str):
+    _g(tenant)
+    return flagsmith.rollout_status(tenant, flag)
 
 
 @app.get("/api/{tenant}/flagsmith/watchdog")

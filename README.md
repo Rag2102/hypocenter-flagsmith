@@ -12,7 +12,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-263%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-267%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 ![Hypocenter's case file for INC-501: the stamp reads FLAG GUILTY: TURN IT OFF, with Flagsmith's numbers underneath](docs/img/toggle-wars-stamp.png)
@@ -97,6 +97,31 @@ From the canary run on 21 Nov 2026:
 payments, and then checkout pages. A page on a service that calls into an open incident's symptom joins that
 incident. The symptom moves up to what users see (checkout), and Hypocenter investigates again with the fuller
 picture.
+
+### Roll out from a prompt
+
+The canary in that run was started with Hypocenter's **`guarded_rollout`** tool, the same tool an agent uses. Add
+Hypocenter's MCP server to Claude Code (or any MCP client) while the stack runs:
+
+```bash
+claude mcp add hypocenter -- docker exec -i faultline-app-1 python -m faultline.mcp_server
+```
+
+Then ask: *"Roll out new_payment_flow v2 to 5%, guarded."* The tool:
+
+1. **Preflights** the flag's service with Hypocenter's graph: what's downstream, past incidents there, who's on call.
+   A live incident running through it means **hold**, and the tool refuses unless a person overrides.
+2. **Refuses what would make the guardrail meaningless.** That means more than 50%, an experiment already live on the
+   flag, a variant still stranded by a completed experiment, or a metric that isn't lower-is-better.
+3. **Starts the Flagsmith experiment** with the error metric as a guardrail that must not increase. The watchdog
+   watches it from then on.
+
+From that run, the preflight said *review*: payments is the #2 chokepoint by betweenness, four services above it,
+plus a lesson from a past incident.
+
+`guarded_rollout` is marked to MCP clients as a tool that **changes things**, so the client asks the person before
+running it. `rollout_status` and Hypocenter's 34 investigation tools are marked **read-only**. On a public server the
+tools that change things aren't registered, and the HTTP route needs a token.
 
 ## The surprise: the kill switch that doesn't kill
 
@@ -208,7 +233,7 @@ it, before it is called proven. The stamp sums them up:
 | Track 02 asks for | Here |
 |---|---|
 | An agent that works with Flagsmith for you | It reads flag changes and experiment results, judges the flag, reports to Feature Health, and stops the bad variant |
-| Flagsmith CLI, API or MCP server | Flagsmith's Admin API, Experiments API, Flags API, webhooks and Feature Health. Hypocenter's own MCP server lets any agent ask it questions (`python -m faultline.mcp_server`) |
+| Flagsmith CLI, API or MCP server | Flagsmith's Admin API, Experiments API, Flags API, webhooks and Feature Health. Hypocenter's MCP server lets an agent start a guarded rollout from a prompt and ask about it; the tool that changes things is marked so the client asks first |
 | Saves real time | It catches a bad canary at 5% from Flagsmith's own numbers, before monitoring pages and before anyone ramps it up. From that alert (or a page) to a verdict backed by evidence, a proposed fix, and the flag marked unhealthy where the team already looks, in one investigation |
 | A human approves changes | Every fix waits for a person (see above) |
 | Clear output | One stamp, Flagsmith's numbers under it, and each check with the query behind it |
@@ -237,7 +262,7 @@ of the public RCAEval benchmark. That write-up, with every measured number, is i
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->263<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->267<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks, in about two minutes
 ```
 

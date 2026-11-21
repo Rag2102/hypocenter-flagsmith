@@ -197,3 +197,85 @@ def test_the_watchdog_does_nothing_for_an_unlinked_tenant(monkeypatch):
     monkeypatch.delenv("FLAGSMITH_URL", raising=False)
     assert watchdog.tick("kestrel") == {"watching": False, "reason": "tenant not linked to Flagsmith"}
     assert watchdog.start() is False
+
+
+def _fake_flagsmith(monkeypatch, experiments=(), metric_direction="down"):
+    """Link the tenant to a stub Flagsmith: one flag (new_payment_flow, variant v2), one metric, given experiments."""
+    for k, v in {"FLAGSMITH_URL": "http://flagsmith.invalid", "FLAGSMITH_API_KEY": "k", "FLAGSMITH_ENVIRONMENT": "env1",
+                 "FLAGSMITH_PROJECT": "2", "FLAGSMITH_TENANT": "kestrel", "FLAGSMITH_SERVICES": "new_payment_flow=payments"}.items():
+        monkeypatch.setenv(k, v)
+    flagsmith._features.clear()
+    calls = []
+
+    def call(method, path, body=None, auth=True, url=None, headers=None):
+        calls.append((method, path, body))
+        if "/features/?search=" in path:
+            return 200, {"results": [{"id": 1, "name": "new_payment_flow", "description": "", "initial_value": "v1"}]}
+        if path.endswith("/features/1/"):
+            return 200, {"id": 1, "name": "new_payment_flow", "description": ""}
+        if path.endswith("/mv-options/"):
+            return 200, {"results": [{"id": 9, "key": "v2", "string_value": "v2"}]}
+        if path.endswith("/experiments/") and method == "GET":
+            return 200, {"results": [dict(e) for e in experiments]}
+        if "/experiments/" in path and method == "GET":
+            return 200, next(dict(e) for e in experiments if path.rstrip("/").endswith(str(e["id"])))
+        if path.endswith("/experiment-metrics/"):
+            return 200, {"results": [{"id": 5, "name": "checkout_error", "direction": metric_direction}]}
+        if "/featurestates/" in path:
+            return 200, {"results": [{"identity": None, "feature_segment": None, "feature_state_value": "v1"}]}
+        if path.endswith("/experiments/") and method == "POST":
+            return 201, {"id": 33}
+        if path.endswith("/start/"):
+            return 200, {"status": "running", "started_at": "2026-11-21T10:00:00Z"}
+        return 404, {}
+    monkeypatch.setattr(flagsmith, "_call", call)
+    return calls
+
+
+def test_a_guarded_rollout_starts_small_with_a_guardrail(fresh, monkeypatch):
+    calls = _fake_flagsmith(monkeypatch)
+    out = flagsmith.guarded_rollout("kestrel", "new_payment_flow", 5)
+    assert out["started"] and out["experiment"] == 33 and out["service"] == "payments" and out["variant"] == "v2"
+    assert out["preflight"]["decision"] in ("ship", "review")
+    body = next(b for m, p, b in calls if m == "POST" and p.endswith("/experiments/"))
+    assert body["metrics"] == [{"metric": "5", "expected_direction": "not_increase"}]
+    assert body["experiment_rollout"]["multivariate_feature_state_values"] == [{"multivariate_feature_option": 9, "percentage_allocation": 5}]
+    assert body["experiment_rollout"]["feature_state_value"] == {"type": "string", "value": "v1"}
+
+
+def test_a_guarded_rollout_refuses_what_would_make_the_guardrail_meaningless(fresh, monkeypatch):
+    _fake_flagsmith(monkeypatch)
+    assert "at most 50" in flagsmith.guarded_rollout("kestrel", "new_payment_flow", 80)["reason"]
+    _fake_flagsmith(monkeypatch, experiments=[{"id": 4, "feature": {"id": 1}, "status": "running"}])
+    assert "one experiment per flag" in flagsmith.guarded_rollout("kestrel", "new_payment_flow", 5)["reason"]
+    stranded = {"id": 3, "feature": 1, "status": "completed", "experiment_rollout": {
+        "enabled": True, "multivariate_feature_state_values": [{"multivariate_feature_option": 9, "percentage_allocation": 20}]}}
+    _fake_flagsmith(monkeypatch, experiments=[stranded])
+    assert "still serves a variant" in flagsmith.guarded_rollout("kestrel", "new_payment_flow", 5)["reason"]
+    _fake_flagsmith(monkeypatch, metric_direction="up")
+    assert "can't be a guardrail" in flagsmith.guarded_rollout("kestrel", "new_payment_flow", 5)["reason"]
+    monkeypatch.delenv("FLAGSMITH_URL")
+    assert flagsmith.guarded_rollout("kestrel", "new_payment_flow", 5) == {"started": False, "reason": "tenant not linked to Flagsmith"}
+
+
+def test_the_mcp_server_marks_what_changes_things():
+    from faultline import mcp_server
+    tools = {t.name: t for t in mcp_server.server._tool_manager.list_tools()} if hasattr(mcp_server.server, "_tool_manager") else None
+    if tools is None:
+        import pytest
+        pytest.skip("this MCP SDK keeps its tools elsewhere")
+    assert tools["guarded_rollout"].annotations.destructive_hint is True
+    assert tools["rollout_status"].annotations.read_only_hint is True and tools["rank_suspects"].annotations.read_only_hint is True
+
+
+def test_a_live_incident_on_the_service_holds_a_guarded_rollout(fresh, monkeypatch):
+    """The built-in demo incidents don't hold a real rollout (they live on the seed's frozen clock); a live one does."""
+    from fastapi.testclient import TestClient as TC
+    from faultline import api
+    _fake_flagsmith(monkeypatch)
+    TC(api.app).post("/api/kestrel/alerts/alertmanager", json={"alerts": [
+        {"labels": {"alertname": "PaymentsErrors", "service": "payments", "severity": "critical"},
+         "annotations": {"summary": "payments failing 9%"}, "startsAt": "2026-11-21T10:00:00Z", "fingerprint": "live-1"}]})
+    out = flagsmith.guarded_rollout("kestrel", "new_payment_flow", 5)
+    assert not out["started"] and out["reason"].startswith("preflight says hold") and "INC-501" in out["reason"]
+    assert flagsmith.guarded_rollout("kestrel", "new_payment_flow", 5, override_hold=True)["started"]
