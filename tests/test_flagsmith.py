@@ -279,3 +279,40 @@ def test_a_live_incident_on_the_service_holds_a_guarded_rollout(fresh, monkeypat
     out = flagsmith.guarded_rollout("kestrel", "new_payment_flow", 5)
     assert not out["started"] and out["reason"].startswith("preflight says hold") and "INC-501" in out["reason"]
     assert flagsmith.guarded_rollout("kestrel", "new_payment_flow", 5, override_hold=True)["started"]
+
+
+def test_the_case_files_flagsmith_card_on_inc_302(fresh):
+    """Kestrel's decoy: the card lists profile_v2_reads as cleared, with its (simulated) experiment's numbers."""
+    card = flagsmith.incident_card(fresh, "INC-302")
+    f = next(x for x in card["flags"] if x["key"] == "profile_v2_reads")
+    assert f["role"] == "rejected" and "G9" in f["failed"]
+    v = f["verdicts"][0]
+    assert v["verdict"] == "no_difference" and v["source"] == "seed" and (v["arm_n"], v["control_n"]) == (204, 1840)
+    assert card["caught"] is None or card["caught"]["by"] == "monitoring"
+
+
+def test_a_second_look_does_not_mark_a_flag_unhealthy_twice(fresh, monkeypatch):
+    _fake_flagsmith(monkeypatch)
+    sent = []
+    monkeypatch.setattr(flagsmith, "report_health", lambda *a, **k: sent.append(a) or {"reported": True})
+    monkeypatch.setattr(flagsmith, "guilty_flag", lambda g, gate: {"key": "new_payment_flow", "arm": "v2", "change": "F-1",
+                                                                   "service": "payments", "evidence": "", "headline": ""})
+    flagsmith.after_verdict("kestrel", "INC-302", {"verdict": "confirmed"})
+    flagsmith.after_verdict("kestrel", "INC-302", {"verdict": "confirmed"})
+    assert len(sent) == 1
+
+
+def test_a_young_experiment_with_no_inference_yet_is_not_enough_data():
+    """Seen live: a few seconds into an experiment Flagsmith returns an arm whose inference is null."""
+    young = {"variants": {"v2": {"n": 3, "sum": 0.0}, "control": {"n": 4, "sum": 0.0}}, "inference": {"v2": None}}
+    [v2] = flagsmith.interpret(young)
+    assert v2["verdict"] == "not_enough_data" and v2["chance_to_win"] is None
+
+
+def test_a_flagsmith_failure_never_stops_an_investigation(fresh, monkeypatch):
+    from faultline import agent
+    _fake_flagsmith(monkeypatch)
+    monkeypatch.setattr(flagsmith, "sync", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("flagsmith down")))
+    out = agent.investigate("kestrel", "INC-302")
+    assert out["gate"]["verdict"] == "confirmed"
+    assert out["flagsmith"]["sync"] == {"synced": False, "reason": "RuntimeError: flagsmith down"}

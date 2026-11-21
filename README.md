@@ -12,7 +12,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-267%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-271%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 ![Hypocenter's case file for INC-501: the stamp reads FLAG GUILTY: TURN IT OFF, with Flagsmith's numbers underneath](docs/img/toggle-wars-stamp.png)
@@ -262,7 +262,7 @@ of the public RCAEval benchmark. That write-up, with every measured number, is i
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->267<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->271<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks, in about two minutes
 ```
 

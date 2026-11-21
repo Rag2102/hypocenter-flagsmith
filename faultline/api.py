@@ -159,7 +159,7 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 267, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 271, "planted": "94.5–96.8%", "real": "292/360"}
 
 
 @app.get("/api/health")
@@ -484,6 +484,15 @@ def guarded_rollout(tenant: str, body: RolloutIn):
 def rollout_status(tenant: str, flag: str):
     _g(tenant)
     return flagsmith.rollout_status(tenant, flag)
+
+
+@app.get("/api/{tenant}/incidents/{incident_id}/flagsmith")
+def incident_flagsmith(tenant: str, incident_id: str):
+    """The case file's Flagsmith card: each flag among the suspects, its experiment's numbers, who caught it first,
+    what Feature Health was told, and what users were served after the fix."""
+    g = _g(tenant)
+    _guard(tools.get_incident, g, incident_id)
+    return flagsmith.incident_card(g, incident_id)
 
 
 @app.get("/api/{tenant}/flagsmith/watchdog")

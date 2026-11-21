@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import re
 import threading
+import time
 from datetime import datetime
 
 from . import tools
@@ -129,10 +130,12 @@ def ingest_alertmanager(g: Graph, payload: dict) -> dict:
         g.write("""
             MATCH (s:Service {name: $svc})
             MERGE (x:Alert {id: $id})
-            ON CREATE SET x.at = $at, x.severity = $sev, x.signal = $signal, x.source = 'alertmanager'
+            ON CREATE SET x.at = $at, x.severity = $sev, x.signal = $signal, x.source = 'alertmanager',
+                          x.received_at = $received
             SET x.cleared_at = CASE WHEN $cleared IS NULL THEN x.cleared_at ELSE $cleared END
             MERGE (x)-[:FIRED_ON]->(s)""",
-                {"svc": svc, "id": aid, "at": at, "sev": sev, "signal": str(signal)[:200], "cleared": cleared})
+                {"svc": svc, "id": aid, "at": at, "sev": sev, "signal": str(signal)[:200], "cleared": cleared,
+                 "received": int(time.time())})   # when it reached Hypocenter (a page arrives well after its start)
         (updated if existed else created).append(aid)
         if not resolved and not existed and sev == "page":
             firing.append({"id": aid, "service": svc, "at": at, "signal": str(signal)[:200]})

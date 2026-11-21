@@ -56,7 +56,8 @@ def cfg() -> dict:
     return {"url": (e("FLAGSMITH_URL") or "").rstrip("/"), "api_key": e("FLAGSMITH_API_KEY") or "",
             "environment": e("FLAGSMITH_ENVIRONMENT") or "", "project": e("FLAGSMITH_PROJECT") or "",
             "tenant": e("FLAGSMITH_TENANT") or "kestrel", "secret": e("FLAGSMITH_WEBHOOK_SECRET") or "",
-            "health_webhook": e("FLAGSMITH_HEALTH_WEBHOOK") or "", "services": services}
+            "health_webhook": e("FLAGSMITH_HEALTH_WEBHOOK") or "", "services": services,
+            "dashboard": (e("FLAGSMITH_DASHBOARD_URL") or "").rstrip("/")}
 
 
 def linked(tenant: str) -> bool:
@@ -212,6 +213,7 @@ def interpret(metric_result: dict, control: str = "control") -> list[dict]:
     base = variants.get(control) or {}
     out = []
     for arm, inf in inference.items():
+        inf = inf or {}          # a young experiment can have an arm with no inference yet (null)
         v = variants.get(arm) or {}
         n_c, n_t = base.get("n") or 0, v.get("n") or 0
         p = inf.get("chance_to_win")
@@ -231,16 +233,19 @@ def interpret(metric_result: dict, control: str = "control") -> list[dict]:
 
 
 def record_experiment(g: Graph, *, exp_id: str, key: str, service: str, metric: str, arm: dict, as_of: int,
-                      source: str = "flagsmith", name: str = "", hypothesis: str = "") -> None:
-    """Keep the latest verdict for (experiment, metric, arm). G9 reads these."""
+                      source: str = "flagsmith", name: str = "", hypothesis: str = "", split: str = "",
+                      status: str = "", started_at: int | None = None) -> None:
+    """Keep the latest verdict for (experiment, metric, arm). G9 reads these; the case file's Flagsmith card shows them."""
     g.write("""
         MERGE (e:Experiment {id: $id, metric: $metric, arm: $arm})
         SET e.key = $key, e.service = $svc, e.name = $name, e.hypothesis = $hyp, e.source = $source, e.as_of = $as_of,
+            e.split = $split, e.status = $status, e.started_at = $started,
             e.verdict = $v.verdict, e.chance_to_win = $v.chance_to_win, e.lift = $v.lift, e.ci_low = $v.ci_low,
             e.ci_high = $v.ci_high, e.control_n = $v.control_n, e.arm_n = $v.arm_n, e.control_rate = $v.control_rate,
             e.arm_rate = $v.arm_rate""",
             {"id": exp_id, "metric": metric, "arm": arm["arm"], "key": key, "svc": service, "name": name,
-             "hyp": hypothesis, "source": source, "as_of": as_of, "v": arm})
+             "hyp": hypothesis, "source": source, "as_of": as_of, "v": arm, "split": split, "status": status,
+             "started": started_at})
 
 
 def experiment_verdicts(g: Graph, service: str, key: str | None = None) -> list[dict]:
@@ -284,43 +289,57 @@ def sync(tenant: str | None = None, refresh: bool = False, wait_s: float = 30) -
         return {"synced": False, "reason": f"experiments: HTTP {st}"}
     st, mets = _call("GET", f"/api/v1/environments/{env}/experiment-metrics/")
     metrics = {m["id"]: m for m in _rows(mets)} if st == 200 else {}
-    out = {"synced": True, "experiments": [], "changes": [], "verdicts": 0}
+    out = {"synced": True, "experiments": [], "changes": [], "verdicts": 0, "errors": []}
     for listed in _rows(exps):
-        if listed.get("status") not in ("running", "paused", "completed"):
-            continue
-        e = _experiment(listed["id"]) or listed
-        if not still_serving(e):
-            continue          # nobody is served anything by it any more
-        feature = _feature(_fid(e["feature"]))
-        svc = service_of(feature["name"], feature.get("description"), c["services"]) if feature else None
-        if not feature or not svc:
-            continue
-        roll = e.get("experiment_rollout") or {}
-        if e.get("started_at"):
-            split = ", ".join(f"{_option_value(feature, m['multivariate_feature_option'])} for {m['percentage_allocation']:g}%"
-                              for m in roll.get("multivariate_feature_state_values") or [])
-            cid = f"F-{EXPERIMENT_CHANGE_BASE + int(e['id'])}"
-            rec = ingest.record_change(g, "flag", svc, f"{feature['name']}: experiment '{e['name']}' started, {split}"[:300],
-                                       _ts(e["started_at"]), None, None, feature["name"],
-                                       f"on: {(roll.get('feature_state_value') or {}).get('value', '')} for everyone",
-                                       f"on: {split}" if split else "on", "high", cid)
-            g.write("MATCH (c:Change {id: $id}) SET c.source = 'flagsmith', c.experiment = $e", {"id": cid, "e": str(e["id"])})
-            out["changes"].append(rec["id"])
-        base = f"/api/v1/environments/{env}/experiments/{e['id']}"
-        st, res = _fresh_results(base, wait_s) if refresh else _call("GET", base + "/results/")
-        payload = ((res or {}).get("results") or {}).get("payload") if st == 200 else None
-        as_of = _ts(((res or {}).get("results") or {}).get("as_of")) if payload else None
-        for mr in (payload or {}).get("metrics") or []:
-            m = metrics.get(mr.get("metric_id")) or {}
-            if m.get("direction") != "down":
-                continue          # only lower-is-better metrics can say "the flag's users fail more"
-            for arm in interpret(mr):
-                record_experiment(g, exp_id=str(e["id"]), key=feature["name"], service=svc, metric=m.get("name", "?"),
-                                  arm=arm, as_of=as_of, name=e.get("name", ""), hypothesis=e.get("hypothesis", ""))
-                out["verdicts"] += 1
-        out["experiments"].append({"id": e["id"], "feature": feature["name"], "service": svc, "status": e.get("status"),
-                                   "results": bool(payload)})
+        try:
+            _sync_one(g, listed, metrics, refresh, wait_s, out)
+        except Exception as e:          # noqa: BLE001 - one odd experiment must not hide the others
+            out["errors"].append(f"experiment {listed.get('id')}: {type(e).__name__}: {e}"[:200])
     return out
+
+
+def _sync_one(g: Graph, listed: dict, metrics: dict, refresh: bool, wait_s: float, out: dict) -> None:
+    from . import ingest
+    c = cfg()
+    env = c["environment"]
+    if listed.get("status") not in ("running", "paused", "completed"):
+        return
+    e = _experiment(listed["id"]) or listed
+    if not still_serving(e):
+        return          # nobody is served anything by it any more
+    feature = _feature(_fid(e["feature"]))
+    svc = service_of(feature["name"], feature.get("description"), c["services"]) if feature else None
+    if not feature or not svc:
+        return
+    roll = e.get("experiment_rollout") or {}
+    split_now = ", ".join(f"{_option_value(feature, m['multivariate_feature_option'])} for {m['percentage_allocation']:g}%"
+                          for m in roll.get("multivariate_feature_state_values") or [])
+    if e.get("started_at"):
+        split = ", ".join(f"{_option_value(feature, m['multivariate_feature_option'])} for {m['percentage_allocation']:g}%"
+                          for m in roll.get("multivariate_feature_state_values") or [])
+        cid = f"F-{EXPERIMENT_CHANGE_BASE + int(e['id'])}"
+        rec = ingest.record_change(g, "flag", svc, f"{feature['name']}: experiment '{e['name']}' started, {split}"[:300],
+                                   _ts(e["started_at"]), None, None, feature["name"],
+                                   f"on: {(roll.get('feature_state_value') or {}).get('value', '')} for everyone",
+                                   f"on: {split}" if split else "on", "high", cid)
+        g.write("MATCH (c:Change {id: $id}) SET c.source = 'flagsmith', c.experiment = $e", {"id": cid, "e": str(e["id"])})
+        out["changes"].append(rec["id"])
+    base = f"/api/v1/environments/{env}/experiments/{e['id']}"
+    st, res = _fresh_results(base, wait_s) if refresh else _call("GET", base + "/results/")
+    payload = ((res or {}).get("results") or {}).get("payload") if st == 200 else None
+    as_of = _ts(((res or {}).get("results") or {}).get("as_of")) if payload else None
+    for mr in (payload or {}).get("metrics") or []:
+        m = metrics.get(mr.get("metric_id")) or {}
+        if m.get("direction") != "down":
+            return          # only lower-is-better metrics can say "the flag's users fail more"
+        for arm in interpret(mr):
+            record_experiment(g, exp_id=str(e["id"]), key=feature["name"], service=svc, metric=m.get("name", "?"),
+                              arm=arm, as_of=as_of, name=e.get("name", ""), hypothesis=e.get("hypothesis", ""),
+                              split=split_now, status=e.get("status") or "",
+                              started_at=_ts(e["started_at"]) if e.get("started_at") else None)
+            out["verdicts"] += 1
+    out["experiments"].append({"id": e["id"], "feature": feature["name"], "service": svc, "status": e.get("status"),
+                               "results": bool(payload)})
 
 
 _features: dict[int, dict] = {}
@@ -364,6 +383,14 @@ def environment_name() -> str | None:
     c = cfg()
     st, env = _call("GET", f"/api/v1/environments/{c['environment']}/")
     return env.get("name") if st == 200 and isinstance(env, dict) else None
+
+
+def _note_health(g: Graph, key: str, health: str, title: str, reported: bool, incident_id: str | None) -> None:
+    """What Hypocenter told Flagsmith's Feature Health, kept with the incident for the case file."""
+    g.write("""CREATE (h:HealthReport {key: $key, health: $health, title: $title, reported: $reported, at: $at,
+                                      incident: $inc})""",
+            {"key": key, "health": health, "title": title, "reported": bool(reported), "at": int(time.time()),
+             "inc": incident_id})
 
 
 def report_health(feature: str, healthy: bool, text: str, title: str, link: str | None = None) -> dict:
@@ -489,8 +516,13 @@ def after_verdict(tenant: str, incident_id: str, gate: dict, link_base: str = ""
     if not hit:
         return None
     link = f"{link_base.rstrip('/')}/app#{incident_id}" if link_base else None
-    out = report_health(hit["key"], False, f"{incident_id}: {hit['headline']} {hit['evidence']}",
-                        f"Hypocenter: {hit['key']} ({hit['arm']}) caused {incident_id}", link)
+    title = f"Hypocenter: {hit['key']} ({hit['arm']}) caused {incident_id}"
+    last = g.read("""MATCH (h:HealthReport {incident: $id, key: $key}) RETURN h.health AS health ORDER BY h.at DESC LIMIT 1""",
+                  {"id": incident_id, "key": hit["key"]})
+    if last and last[0]["health"] == "unhealthy":    # a second look at the same incident: Flagsmith already knows
+        return {**hit, "reported": False, "reason": "already marked unhealthy for this incident"}
+    out = report_health(hit["key"], False, f"{incident_id}: {hit['headline']} {hit['evidence']}", title, link)
+    _note_health(g, hit["key"], "unhealthy", title, out.get("reported", False), incident_id)
     return {**hit, **out}
 
 
@@ -527,8 +559,11 @@ def after_recovery(g: Graph, verification: dict) -> dict | None:
         return None
     if a[0]["applied"] != "APPLIED":
         return {"reported": False, "reason": f"the fix never landed in Flagsmith ({a[0]['applied']}): not marking it healthy"}
-    return report_health(a[0]["key"], True, f"Fix {verification['action']} verified: the alerts cleared after "
-                                            f"the flag's guilty variant was stopped.", "Hypocenter: recovered")
+    out = report_health(a[0]["key"], True, f"Fix {verification['action']} verified: the alerts cleared after "
+                                           f"the flag's guilty variant was stopped.", "Hypocenter: recovered")
+    inc = g.read("MATCH (:Action {id: $id})-[:FOR]->(i:Incident) RETURN i.id AS id LIMIT 1", {"id": verification.get("action")})
+    _note_health(g, a[0]["key"], "healthy", "Hypocenter: recovered", out.get("reported", False), inc[0]["id"] if inc else None)
+    return out
 
 
 # --- out: a guarded rollout -------------------------------------------------------------------------------------
@@ -635,3 +670,62 @@ def rollout_status(tenant: str, flag: str) -> dict:
             "served": served(flag, sample=100, prefix="hypocenter-status")["served"],
             "verdicts": [v for v in verdicts if not exp or v["id"] == str(exp["id"])][:4],
             "watchdog": [x for x in watchdog.status["raised"] if x.get("flag") == flag][-3:]}
+
+
+# --- the case file's Flagsmith card -----------------------------------------------------------------------------
+
+def incident_card(g: Graph, incident_id: str) -> dict:
+    """Everything Flagsmith contributed to one incident, from the graph alone (no calls to Flagsmith): each flag
+    change among the suspects with its role in the verdict and its experiment's numbers, who caught it first (the
+    guardrail watchdog or monitoring), what Feature Health was told, and what users were served after the fix."""
+    from . import tools
+    c = cfg()
+    gate = tools.evidence_gate(g, incident_id)
+    role = {r["change"]: r for r in gate.get("sweep") or [] if r.get("change")}
+    rows = g.read("""
+        MATCH (ch:Change {kind: 'flag'})-[:CHANGED]->(s:Service) WHERE ch.id IN $ids
+        RETURN ch.id AS id, ch.key AS key, ch.summary AS summary, ch.at AS at, ch.source AS source, s.name AS service""",
+                  {"ids": list(role)})
+    flags = []
+    for r in sorted(rows, key=lambda r: role[r["id"]]["status"] != "leader"):
+        vs = experiment_verdicts(g, r["service"], r["key"])
+        meta = g.read("""MATCH (e:Experiment {key: $key, service: $svc}) RETURN e.split AS split, e.status AS status,
+                                e.started_at AS started, e.name AS name, e.id AS id ORDER BY e.as_of DESC LIMIT 1""",
+                      {"key": r["key"], "svc": r["service"]})
+        m = meta[0] if meta else {}
+        flags.append({"change": r["id"], "key": r["key"], "service": r["service"], "summary": r["summary"],
+                      "from_flagsmith": r["source"] == "flagsmith", "role": role[r["id"]]["status"],
+                      "failed": role[r["id"]]["failed"], "experiment": {k: m.get(k) for k in ("id", "name", "split", "status", "started")},
+                      "verdicts": [{k: v[k] for k in ("arm", "metric", "verdict", "arm_rate", "control_rate", "arm_n",
+                                                      "control_n", "lift", "ci_low", "ci_high", "chance_to_win", "source")}
+                                   for v in vs[:2]]})
+    alerts = g.read("""
+        MATCH (i:Incident {id: $id})-[:SYMPTOM_ON]->(sym:Service)
+        MATCH (a:Alert)-[:FIRED_ON]->(s:Service) WHERE a.at >= i.started - 600 AND a.at <= i.started + 3600
+              AND (s = sym OR (sym)-[:CALLS*1..5]->(s))
+        RETURN a.id AS id, s.name AS service, a.at AS at, coalesce(a.received_at, a.at) AS received, a.signal AS signal
+        ORDER BY received""", {"id": incident_id})
+    # Who caught it first is who reached Hypocenter first: a page's start time is when its condition began, about a
+    # minute before Alertmanager sends it, so start times would flatter monitoring.
+    guard = [a for a in alerts if (a["signal"] or "").startswith("Flagsmith guardrail")]
+    pages = [a for a in alerts if not (a["signal"] or "").startswith("Flagsmith guardrail")]
+    first = None
+    if guard or pages:
+        first = {"by": "watchdog" if guard and (not pages or guard[0]["received"] <= pages[0]["received"]) else "monitoring",
+                 "watchdog_at": guard[0]["received"] if guard else None,
+                 "monitoring_at": pages[0]["received"] if pages else None,
+                 "lead_s": (pages[0]["received"] - guard[0]["received"]) if guard and pages else None}
+    health = g.read("""MATCH (h:HealthReport {incident: $id}) RETURN h.key AS key, h.health AS health, h.title AS title,
+                              h.reported AS reported, h.at AS at ORDER BY h.at""", {"id": incident_id})
+    fixes = []
+    for a in g.read("""MATCH (a:Action {kind: 'disable_flag'})-[:FOR]->(:Incident {id: $id})
+                       RETURN a.id AS id, a.status AS status, a.flagsmith AS fs, a.applied AS applied,
+                              a.verified AS verified""", {"id": incident_id}):
+        fs = json.loads(a["fs"]) if a["fs"] else None
+        fixes.append({"action": a["id"], "status": a["status"], "applied": a["applied"], "verified": a["verified"],
+                      "how": (fs or {}).get("how"), "served": (fs or {}).get("served"), "sample": (fs or {}).get("sample")})
+    dash = None
+    if c["dashboard"] and c["project"] and c["environment"]:
+        dash = f"{c['dashboard']}/project/{c['project']}/environment/{c['environment']}/features"
+    return {"incident": incident_id, "linked": linked(g.tenant), "flags": flags, "caught": first, "health": health,
+            "fixes": fixes, "dashboard": dash}

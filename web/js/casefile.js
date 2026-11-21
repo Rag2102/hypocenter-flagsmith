@@ -130,6 +130,7 @@ function render(inc, out) {
         : `Read straight from the graph: ${out.graph?.queries ?? "?"} queries, ${out.graph?.ms ?? "?"} ms. The agents re-derive it and propose the fix.`}</span>
     </div>
 
+    <div id="fs-card"></div>
     ${gateHtml(out)}
     ${top ? section("Root cause", facts(r, top)) : ""}
     ${chainHtml(r, out)}
@@ -166,6 +167,54 @@ function render(inc, out) {
     openIncident(inc.id);
   }));
   renderActions(inc);
+  loadFlagsmithCard(inc.id);
+}
+
+/** The Flagsmith card: what Flagsmith contributed to this incident. Each flag among the suspects with its role in the
+ * verdict and its experiment drawn as two bars (the users who got the variant against the ones who didn't), who caught
+ * it first, what Feature Health was told, and what users were served after the fix. Shown only when a flag is involved. */
+const when = (ts) => ts ? hhmm(ts) : "";
+function bars(v) {
+  const top = Math.max(v.arm_rate || 0, v.control_rate || 0, 0.01);
+  const bar = (rate, cls) => `<span class="fs-bar ${cls}" style="width:${Math.max(2, Math.round(100 * (rate || 0) / top))}%"></span>`;
+  return `<div class="fs-bars">
+    <div class="fs-row"><span class="fs-arm">${esc(v.arm)}</span>${bar(v.arm_rate, v.verdict === "worse" ? "bad" : "")}<span class="num">${pct(v.arm_rate)}</span><span class="faint small">n ${v.arm_n}</span></div>
+    <div class="fs-row"><span class="fs-arm">without it</span>${bar(v.control_rate, "ctl")}<span class="num">${pct(v.control_rate)}</span><span class="faint small">n ${v.control_n}</span></div>
+  </div>`;
+}
+/** Flagsmith's lift as a person reads it: "43× as often (95% CI 14× to 72×)" when it's large, a percentage when not. */
+function liftText(v) {
+  const x = (l) => `${(1 + l).toFixed(1 + l >= 10 ? 0 : 1)}×`;
+  const p = (l) => `${l >= 0 ? "+" : "−"}${Math.abs(Math.round(l * 100))}%`;
+  return v.lift >= 1 ? `fail ${x(v.lift)} as often (95% CI ${x(v.ci_low)} to ${x(v.ci_high)})`
+    : `${p(v.lift)} (95% CI ${p(v.ci_low)} to ${p(v.ci_high)})`;
+}
+function flagRow(f) {
+  const v = f.verdicts[0];
+  const word = f.role === "leader" ? `<span class="label bad">guilty</span>` : f.role === "rejected" ? `<span class="label ok">cleared</span>` : `<span class="label warn">${esc(f.role)}</span>`;
+  const verdict = !v ? `<p class="faint small">No experiment on this flag: judged on timing and the call graph only.</p>`
+    : `${bars(v)}<p class="small">${v.verdict === "worse" ? "Its users fail more" : v.verdict === "no_difference" ? "No difference" : "Too few users to judge"}
+       on ${esc(v.metric)}${v.lift != null ? ` · ${liftText(v)}` : ""}
+       · chance it's better ${pct(v.chance_to_win)} <span class="faint">(${v.source === "flagsmith" ? "Flagsmith's Bayesian engine" : "simulated"})</span></p>`;
+  return `<div class="fs-flag">
+    <div class="fs-head"><b>${esc(f.key)}</b> ${word} <span class="faint small">${esc(f.change)} on ${esc(f.service)}${f.experiment?.split ? ` · ${esc(f.experiment.split)}` : ""}${f.failed?.length && f.role !== "leader" ? ` · fails ${esc(f.failed.join(", "))}` : ""}</span></div>
+    ${verdict}</div>`;
+}
+async function loadFlagsmithCard(id) {
+  const box = $("#fs-card");
+  if (!box) return;
+  let c;
+  try { c = await tapi(`/incidents/${encodeURIComponent(id)}/flagsmith`); } catch { return; }
+  if (!c.flags?.length || $("#fs-card") !== box) return;
+  const caught = c.caught && c.caught.by === "watchdog"
+    ? `<li>Caught by the <b>guardrail watchdog</b> from Flagsmith's numbers at ${when(c.caught.watchdog_at)}${c.caught.lead_s != null ? `, ${Math.round(c.caught.lead_s)} s before monitoring paged` : ", and monitoring never paged"}</li>`
+    : c.caught ? `<li>Paged by monitoring at ${when(c.caught.monitoring_at)}</li>` : "";
+  const health = (c.health || []).map((h) => `<li>Feature Health <span class="label ${h.health === "healthy" ? "ok" : "bad"}">${esc(h.health)}</span> at ${when(h.at)}: ${esc(h.title)}${h.reported ? "" : ' <span class="faint">(not delivered)</span>'}</li>`).join("");
+  const fixes = (c.fixes || []).filter((x) => x.status === "executed").map((x) => `<li>Fix ${esc(x.action)}: ${esc(x.how || "")}${x.served ? ` · users served now: ${Object.entries(x.served).map(([k, n]) => `${n} of ${x.sample} on ${esc(k)}`).join(", ")}` : ""}
+      · <span class="label ${x.applied === "APPLIED" ? "ok" : "bad"}">${esc((x.applied || "?").toLowerCase().replace("_", " "))}</span>${x.verified ? ' <span class="label ok">verified</span>' : ""}</li>`).join("");
+  box.innerHTML = section("Flagsmith · what the flags' own experiments say",
+    `${c.flags.map(flagRow).join("")}${caught || health || fixes ? `<ul class="fs-trail small">${caught}${health}${fixes}</ul>` : ""}`,
+    c.dashboard ? `<a class="link small" href="${esc(c.dashboard)}" target="_blank" rel="noopener">open in Flagsmith</a>` : "", "fs");
 }
 
 const GATE_CLS = { confirmed: "ok", not_confident: "warn", cannot_prove: "bad" };
@@ -477,6 +526,7 @@ export function renderActions(inc) {
     b.disabled = true;
     await tapi(`/actions/${b.dataset.a}`, { method: "POST", body: JSON.stringify({ approve: b.dataset.ok === "1", who: "you" }) });
     renderActions(await tapi(`/incidents/${inc.id}`));
+    loadFlagsmithCard(inc.id);
     act.refreshBoard?.();
     act.refreshMemory?.();
   }));
@@ -491,6 +541,7 @@ export function renderActions(inc) {
       cause_service: changeId ? null : (f?.root_cause_service || last?.top_service || null) };
     await tapi(`/incidents/${inc.id}/resolve`, { method: "POST", body: JSON.stringify(body) });
     renderActions(await tapi(`/incidents/${inc.id}`));
+    loadFlagsmithCard(inc.id);
     act.refreshBoard?.();
     act.refreshMemory?.();
   });

@@ -845,7 +845,12 @@ def investigate(tenant: str, incident_id: str) -> dict:
     run_id = tools.new_run_id()
     # A tenant linked to Flagsmith: read its experiments first, so G9 judges flags on Flagsmith's latest results.
     # (refresh=True: Flagsmith recomputes on request, so ask for results that include the traffic that just broke)
-    synced = flagsmith.sync(tenant, refresh=True) if flagsmith.linked(tenant) else None
+    synced = None
+    if flagsmith.linked(tenant):
+        try:
+            synced = flagsmith.sync(tenant, refresh=True)
+        except Exception as e:      # noqa: BLE001 - Flagsmith being down or odd must never stop an investigation
+            synced = {"synced": False, "reason": f"{type(e).__name__}: {e}"[:300]}
     if claude_available():
         try:
             out = investigate_claude(tenant, incident_id, run_id)
@@ -876,8 +881,11 @@ def investigate(tenant: str, incident_id: str) -> dict:
     out["gate"] = checked
     out["gate_written"] = tools.record_gate(g, out["investigation_id"], checked)
     if synced is not None:
-        out["flagsmith"] = {"sync": synced,
-                            "health": flagsmith.after_verdict(tenant, incident_id, checked, os.environ.get("FAULTLINE_PUBLIC_URL", ""))}
+        try:
+            health = flagsmith.after_verdict(tenant, incident_id, checked, os.environ.get("FAULTLINE_PUBLIC_URL", ""))
+        except Exception as e:      # noqa: BLE001 - the verdict stands even if Feature Health can't be told
+            health = {"reported": False, "reason": f"{type(e).__name__}: {e}"[:300]}
+        out["flagsmith"] = {"sync": synced, "health": health}
     # A standing approval that covers the proposed fix approves it here, inside its terms, or records why not.
     proposed = [a for a in tools.list_actions(g, incident_id) if a["status"] == "proposed"]
     if proposed:
