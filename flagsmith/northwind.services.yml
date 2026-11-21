@@ -1,0 +1,15 @@
+# Northwind Search: the second project `make northwind` connects (a made-up team, none of the demo's names).
+# No `flags:` section on purpose: search_v3 is mapped by its description, ranking_boost by its tag, dark_mode not at all.
+name: Northwind Search
+services:
+  - {name: web, team: frontend, tier: 1, exposed: true}
+  - {name: search-api, team: search, tier: 1}
+  - {name: ranking, team: search}
+  - {name: index-db, team: search, kind: datastore}
+calls:
+  - web -> search-api
+  - search-api -> ranking
+  - search-api -> index-db
+people:
+  - {handle: priya, name: Priya Raman, team: search, on_call: true}
+  - {handle: tomas, name: Tomás Ruiz, team: frontend, on_call: true}

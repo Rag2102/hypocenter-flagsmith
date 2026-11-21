@@ -49,7 +49,8 @@ def clock(g: Graph, incident_ids: list[str]) -> int:
         OPTIONAL MATCH (a:Alert) WHERE a.at >= i.started - 3600 AND a.at <= i.started + 7200
         RETURN max(i.started) AS started, max(a.at) AS last""", {"ids": incident_ids})
     latest = max([x for x in (r[0]["started"], r[0]["last"]) if x is not None], default=0) if r else 0
-    return max(now(), latest + 60 if latest > now() else 0)
+    # live: the decision happens now (real time), never before the alerts it answers
+    return max(now(), max(latest + 1, int(time.time())) if latest > now() else 0)
 
 
 # --- reading the graph -------------------------------------------------------------------------
@@ -145,9 +146,10 @@ def alerts_near(g: Graph, services: list[str], start: int, window_min: int = WIN
     return g.read("""
         MATCH (a:Alert)-[:FIRED_ON]->(s:Service)
         WHERE s.name IN $svcs AND a.at >= $from AND a.at <= $to
+              AND (a.cleared_at IS NULL OR a.cleared_at >= $start)   // one that cleared before is an earlier episode
         RETURN a.id AS id, s.name AS service, a.at AS at, a.severity AS severity, a.signal AS signal,
                a.cleared_at AS cleared_at, a.strength AS strength
-        ORDER BY a.at""", {"svcs": services, "from": start - window_min * 60, "to": start + 30 * 60})
+        ORDER BY a.at""", {"svcs": services, "from": start - window_min * 60, "to": start + 30 * 60, "start": start})
 
 
 def all_changes_near(g: Graph, start: int, window_min: int = WINDOW_MIN) -> list[dict]:
@@ -738,6 +740,17 @@ def rank_suspects(g: Graph, incident_id: str, limit: int = 6, depth: int = MAX_H
     hops = {sym: 0, **{d["service"]: d["hops"] for d in deps}}
     on_path = list(hops)
     changes = changes_near(g, on_path, start)
+    # A flag or config that was changed again before the incident started: what users got then is the later change,
+    # so the earlier one is superseded (a flag turned on, off, and on again is judged by its last change).
+    latest: dict = {}
+    for c in changes:                                   # newest first
+        if c["kind"] in ("flag", "config") and c["key"] and c["at"] <= start:
+            latest.setdefault((c["service"], c["key"]), c)
+    superseded = [{**c, "reason": f"superseded: {c['key']} was changed again by {latest[(c['service'], c['key'])]['id']} "
+                                  f"at {_hm(latest[(c['service'], c['key'])]['at'])}, before the incident started"}
+                  for c in changes if c["kind"] in ("flag", "config") and c["key"] and c["at"] <= start
+                  and latest[(c["service"], c["key"])]["id"] != c["id"]]
+    changes = [c for c in changes if c["id"] not in {x["id"] for x in superseded}]
     alerts = alerts_near(g, on_path, start)
     first_symptom_alert = min((a["at"] for a in alerts if a["service"] == sym), default=start)
     area, cache = set(on_path), {}
@@ -862,7 +875,7 @@ def rank_suspects(g: Graph, incident_id: str, limit: int = 6, depth: int = MAX_H
         {**c, "reason": f"{c['service']} is not on {sym}'s dependency path"
                         + (f" within {depth} hop{'s' if depth > 1 else ''}" if depth < MAX_HOPS else "")}
         for c in all_changes_near(g, start) if c["service"] not in path_set and c["id"] not in gap
-    ]
+    ] + superseded
     top = suspects[0] if suspects else None
     margin = round(top["score"] - suspects[1]["score"], 3) if len(suspects) > 1 else (top["score"] if top else 0)
     p_conf, confidence = confidence_from(top["score"] if top else 0.0, margin) if top else (0.0, "none")
@@ -1998,6 +2011,14 @@ def change_request(g: Graph, action_id: str) -> dict | None:
     return cr
 
 
+def _flag_in_flagsmith(g: Graph, service: str, key: str) -> bool:
+    """Is this flag one Flagsmith reports on (a linked tenant, and its changes came from Flagsmith)?"""
+    from . import flagsmith
+    return flagsmith.linked(g.tenant) and bool(g.read(
+        "MATCH (c:Change {kind: 'flag', key: $key, source: 'flagsmith'})-[:CHANGED]->(:Service {name: $svc}) RETURN c.id LIMIT 1",
+        {"key": key, "svc": service}))
+
+
 def verify_applied(g: Graph, action_id: str) -> dict:
     """The second channel. Alerts clearing says whether the fix worked; this says whether it landed at all: the
     deployer's own report of what is running on the service, compared with what the change request asked for.
@@ -2009,6 +2030,8 @@ def verify_applied(g: Graph, action_id: str) -> dict:
         WITH cr, r ORDER BY r.at DESC
         RETURN cr.id AS cr, cr.service AS service, cr.key AS key, cr.to AS want, collect(r)[0] AS report""", {"id": action_id})
     who = "Flagsmith" if rows and rows[0]["report"] is not None and rows[0]["report"].properties.get("source") == "flagsmith" else "the deployer"
+    if rows and rows[0]["report"] is None and str(rows[0]["key"] or "") and _flag_in_flagsmith(g, rows[0]["service"], rows[0]["key"]):
+        who = "Flagsmith"
     if not rows:
         return {"action": action_id, "state": "UNKNOWN", "detail": "no change request: nothing was deployed"}
     r = rows[0]
@@ -2017,7 +2040,7 @@ def verify_applied(g: Graph, action_id: str) -> dict:
     state = "UNKNOWN" if rep is None else "APPLIED" if got == r["want"] else "NOT_APPLIED"
     detail = {"APPLIED": f"{who} reports {r['service']} {r['key']} = {got}, as {r['cr']} asked",
               "NOT_APPLIED": f"{who} reports {r['service']} {r['key']} = {got}, not {r['want']}",
-              "UNKNOWN": f"no report from the deployer on {r['service']} since approval"}[state]
+              "UNKNOWN": f"no report from {who} on {r['service']} {r['key']} since approval"}[state]
     g.write("MATCH (a:Action {id: $id}) SET a.applied = $state, a.applied_detail = $detail",
             {"id": action_id, "state": state, "detail": detail})
     g.write("MATCH (cr:ChangeRequest {id: $cr}) SET cr.status = $s", {"cr": r["cr"], "s": state.lower()})

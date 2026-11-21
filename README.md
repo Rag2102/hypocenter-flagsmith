@@ -13,7 +13,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-274%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-286%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 <img src="docs/img/toggle-wars-case.png" width="450" align="right" alt="Hypocenter's case file for a live incident. The stamp reads FLAG GUILTY: TURN IT OFF. The Flagsmith card below it shows new_payment_flow guilty (v2 shoppers 32% failing against 0.6% without it) and checkout_copy_v2 cleared (5.8% against 7.2%), then Feature Health unhealthy and healthy, and the fix: 200 of 200 users served v1">
@@ -53,7 +53,8 @@ The script does what a person would do, the rollout and the approval, and otherw
 - Flagsmith at **http://localhost:8000** (the login is in `flagsmith/local-credentials.env`);
 - Prometheus at **:9090**.
 
-`make flagsmith-down` stops it all.
+`make flagsmith-down` stops it all. To run it on **your own Flagsmith and services**, see
+[On your own Flagsmith](#on-your-own-flagsmith).
 
 ## The story in three beats
 
@@ -89,13 +90,14 @@ Hypocenter's **guardrail watchdog** reads it. It takes a first look about 45 s i
 as Flagsmith allows. When a guardrail says a variant is losing, it raises an alert. That alert goes through the same
 investigation and human approval as a page. The watchdog never changes a flag itself.
 
-| `make flagsmith-canary`, 21 Nov 2026 | |
+| `make flagsmith-canary`, 22 Nov 2026 | |
 |---|---|
-| Monitoring | peaked at **2.4%** errors. **No page** |
-| Watchdog | "v2 shoppers fail **21.5% vs 0.5%** without it (n 79 and 1,244)" |
+| Monitoring | peaked at **3.4%** errors. **No page** |
+| Watchdog | "v2 shoppers fail **32% vs 0.5%** without it (n 63 and 1,093)", about 55 s in |
 | Hypocenter | confirmed, 9 of 9 checks; Flagsmith Feature Health **Unhealthy** |
 | After approval | v2 at 0%, 200 of 200 shoppers on v1, the watchdog's alert resolved, **Healthy** |
-| Rollout to verified recovery | **145 s**, while the canary was still at 5% |
+| Rollout to approved fix | **114 s**, 59 s of it a person reading the case. Verified recovery about 20 s later |
+| What it cost | **63 shoppers got v2, and 20 of them failed.** With everyone on v2 over the same window: about **367** failures |
 
 If monitoring pages as well, it stays one incident. When checkout pages after payments, the incident climbs up to
 what users see, and Hypocenter looks again.
@@ -133,6 +135,66 @@ Hypocenter pauses the experiment and sets the guilty variant to 0%. Then it **as
 actually served**, and calls the fix applied only when none of them get v2. Flagsmith hears "healthy" only after the
 fix landed **and** the alerts cleared.
 
+## What it's worth to a team
+
+- **Fewer users hurt.** In the canary run, a bad variant failed **20** checkouts before it was stopped. With everyone
+  on it over the same window it would have been about **367**, from the experiment's own rates. The case file shows
+  this for every guilty flag.
+- **Minutes, not a page.** From the rollout to an approved fix took **under 2 minutes**, and monitoring never paged.
+  Most of that was a person reading the case.
+- **The right flag.** When two flags change together, Hypocenter turns off only the one Flagsmith's numbers convict.
+  The other stays on.
+- **Usable tomorrow.** One command connects it to your own Flagsmith, cloud or self-hosted, with or without
+  experiments, and read-only if you'd rather start that way. Below.
+
+<a id="on-your-own-flagsmith"></a>
+## On your own Flagsmith
+
+```bash
+cp services.example.yml services.yml       # your services and who calls whom: a few lines
+make connect FLAGSMITH_URL=https://api.flagsmith.com FLAGSMITH_API_KEY=<organisation API key>
+make connect-up                            # Hypocenter on http://localhost:8090, linked to your Flagsmith
+```
+
+`make connect` finds your project and environment, asking when there's more than one. Then it:
+- **maps each flag to a service.** It reads `service: <name>` in the flag's description, a `service:<name>` tag, or
+  `flags:` in services.yml. Otherwise it asks once and remembers the answer;
+- **picks how it hears about flag changes.** It sets up a signed webhook when Flagsmith can reach Hypocenter
+  (`PUBLIC_URL=...`). Otherwise it **reads the flags every 15 s**, which works behind a firewall;
+- **works without experiments.** A flag is then judged on timing and the call graph, and the stamp says so. An
+  experiment adds Flagsmith's numbers, and `guarded_rollout` starts one;
+- **offers read-only mode** with `READ_ONLY=1`. Hypocenter never writes to Flagsmith. It tells you exactly what to
+  change, sees you change it, and checks the fix landed;
+- **prints what it found.** Point Alertmanager at the address it gives.
+
+**Checked on a project it had never seen.** `make northwind` sets up a second Flagsmith organisation with none of the
+demo's names: Northwind Search, with flags `search_v3`, `ranking_boost` and `dark_mode`. Then it connects it and runs
+an incident:
+
+```
+  flags        3 found, 2 mapped to services
+                 dark_mode      not mapped: add it under flags: in services.yml, or 'service: <name>' to its description
+                 ranking_boost  → ranking  (tag)
+                 search_v3      → search-api  (description)
+  changes      polling the flags every 15 s (no public URL needed)
+  experiments  none yet: verdicts use timing and the call path. An experiment adds Flagsmith's own numbers; ...
+```
+
+| Northwind Search, 22 Nov 2026 | read-write | read-only (`READ_ONLY=1`) |
+|---|---|---|
+| A person turns `search_v3` on in Flagsmith | seen by polling 15 s later | seen 15 s later |
+| Alerts on search-api, then web | `search_v3` guilty, **9 of 9** checks, no experiment | the same |
+| A person approves | Hypocenter turns it off; **200 of 200** users served off | Hypocenter writes **nothing** and says what to change |
+| The fix lands | Flagsmith reports it off | the person turns it off; Hypocenter sees it 9 s later |
+| Alerts resolve | verified | verified |
+
+Only the alerts were posted by hand, since there's no Northwind workload. Running it five times on the same project
+found two bugs real use would hit:
+- the same flag turned on, off and on again left its earlier changes in as rival suspects;
+- the last incident's cleared alerts made the service look like it was already failing.
+
+Both are fixed and tested.
+
 ## What we found in Flagsmith
 
 Building on Flagsmith for real turned up two problems that could leave a broken variant in front of users:
@@ -153,7 +215,7 @@ Take Flagsmith away and the flag verdict, the early warning, the report and the 
 | Step | Flagsmith feature | In Hypocenter |
 |---|---|---|
 | A rollout | **Experiments API** | `guarded_rollout` starts it with a guardrail metric |
-| A flag changes | **`FLAG_UPDATED` webhook**, HMAC-signed | a change in the graph, with the old and new state |
+| A flag changes | **`FLAG_UPDATED` webhook**, HMAC-signed, or the **Admin API's flag states**, read every 15 s | a change in the graph, with the old and new state |
 | Early warning | **Experimentation results** on guardrail metrics | the watchdog's alert, even at 5% |
 | The evidence | **Experimentation results**: lift, credible interval, chance to beat control | gate check **G9** |
 | The verdict | **Feature Health** | the flag marked *Unhealthy*, with the evidence and a link to the case |
@@ -182,7 +244,8 @@ The case file shows all of it in its **Flagsmith card** (on the right, above).
 |---|---|
 | An agent that works with Flagsmith for you | It starts guarded rollouts, watches their experiments, judges flags in an outage, reports to Feature Health, and stops the bad variant |
 | Flagsmith CLI, API or MCP server | Flagsmith's Admin, Experiments, Flags, webhook and Feature Health APIs, driven from Hypocenter's MCP tools |
-| Saves real time | It catches a bad canary at 5%, before anyone pages. A page becomes a verdict with evidence and a proposed fix in one investigation |
+| Saves real time | A bad canary caught at 5% and fixed in under 2 minutes, before anyone pages: 20 failed checkouts instead of about 367 |
+| Works on your Flagsmith | `make connect`: cloud or self-hosted, any project, a webhook or polling, with or without experiments, read-only if you like |
 | A human approves changes | Every fix, and the rollout tool itself |
 | Clear output | One stamp, Flagsmith's numbers under it, and each check with the query behind it |
 
@@ -202,7 +265,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->274<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->286<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 ```
 
@@ -213,7 +276,11 @@ real runs (`tests/test_flagsmith.py`).
 
 - **Two parts are stand-ins.** The shoppers are a load generator, and the payment provider is a stub with a realistic
   latency spread. Everything they touch is real.
-- **G9 needs an experiment.** A flag rolled out without one is judged on timing and the call graph only.
+- **Without an experiment there's no G9 evidence.** A flag is then judged on timing and the call graph, and the
+  stamp says so.
+- **Polling doesn't know who made a change.** Flagsmith's flag states don't say; the webhook does.
+- **Read-only is Hypocenter's promise, not the key's.** Flagsmith's organisation API keys can write. Hypocenter
+  refuses every write itself, at the one place it calls Flagsmith.
 - **Flagsmith allows one results refresh every 5 minutes** per experiment. A variant that only starts failing later
   can be seen up to 5 minutes late.
 - **Flagsmith's Release Pipelines** (closed beta) aren't used: their API isn't in open-source Flagsmith.

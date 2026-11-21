@@ -200,6 +200,17 @@ function flagRow(f) {
     <div class="fs-head"><b>${esc(f.key)}</b> ${word} <span class="faint small">${esc(f.change)} on ${esc(f.service)}${f.experiment?.split ? ` · ${esc(f.experiment.split)}` : ""}${f.failed?.length && f.role !== "leader" ? ` · fails ${esc(f.failed.join(", "))}` : ""}</span></div>
     ${verdict}</div>`;
 }
+/** What the guilty variant cost before it was stopped, in users, from its own experiment. */
+function costHtml(k) {
+  if (!k) return "";
+  const mins = (s) => s < 90 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+  return `<div class="fs-cost">
+    <p><b>${k.exposed.toLocaleString()}</b> users got ${esc(k.arm)} (${pct(k.share)} of ${k.users.toLocaleString()} in the experiment);
+      <b>${k.failed.toLocaleString()}</b> of them failed on ${esc(k.metric)}, <b>${k.added.toLocaleString()}</b> more than without it.</p>
+    <p class="small faint">With everyone on ${esc(k.arm)} over the same window: about ${k.if_everyone.toLocaleString()} failures instead of
+      ${k.failed_all.toLocaleString()}.${k.rollout_to_fix_s != null ? ` Rollout to approved fix: ${mins(k.rollout_to_fix_s)}.` : ""}
+      ${k.source === "flagsmith" ? "Flagsmith's counts at its last refresh." : "Simulated experiment."}</p></div>`;
+}
 async function loadFlagsmithCard(id) {
   const box = $("#fs-card");
   if (!box) return;
@@ -213,7 +224,7 @@ async function loadFlagsmithCard(id) {
   const fixes = (c.fixes || []).filter((x) => x.status === "executed").map((x) => `<li>Fix ${esc(x.action)}: ${esc(x.how || "")}${x.served ? ` · users served now: ${Object.entries(x.served).map(([k, n]) => `${n} of ${x.sample} on ${esc(k)}`).join(", ")}` : ""}
       · <span class="label ${x.applied === "APPLIED" ? "ok" : "bad"}">${esc((x.applied || "?").toLowerCase().replace("_", " "))}</span>${x.verified ? ' <span class="label ok">verified</span>' : ""}</li>`).join("");
   box.innerHTML = section("Flagsmith · what the flags' own experiments say",
-    `${c.flags.map(flagRow).join("")}${caught || health || fixes ? `<ul class="fs-trail small">${caught}${health}${fixes}</ul>` : ""}`,
+    `${c.flags.map(flagRow).join("")}${costHtml(c.cost)}${caught || health || fixes ? `<ul class="fs-trail small">${caught}${health}${fixes}</ul>` : ""}`,
     c.dashboard ? `<a class="link small" href="${esc(c.dashboard)}" target="_blank" rel="noopener">open in Flagsmith</a>` : "", "fs");
 }
 
@@ -498,6 +509,16 @@ function actionsShell() {
   return `<div id="actions"></div>`;
 }
 
+function approveNote(a) {
+  const fs = state.health?.flagsmith;
+  if (a.kind === "disable_flag" && fs?.linked && fs.tenant === state.tenant) {
+    return fs.read_only
+      ? "Read-only: approving changes nothing. Hypocenter tells you exactly what to change in Flagsmith, sees the change when you make it, and checks it landed and worked (the alerts)."
+      : "Approving changes the flag in Flagsmith (only the guilty variant, when an experiment serves it), then checks what users are served and whether the alerts clear. Two people approving at once still run it once.";
+  }
+  return "Approving opens it as a change request in the simulated system only, then checks it twice from the graph: did it land (the deployer's report) and did it work (the alerts). Two people approving at once still run it once.";
+}
+
 export function renderActions(inc) {
   const box = $("#actions");
   if (!box) return;
@@ -510,7 +531,7 @@ export function renderActions(inc) {
         <div class="ak label">${esc(a.id)} · ${esc(a.kind)} · ${esc(a.target)}${(a.covers || []).length > 1 ? ` · covers ${a.covers.map(esc).join(", ")}` : ""}</div>
         <div class="s">${esc(a.summary)}</div>${a.status === "proposed" ? recordFor(a) : ""}${proofHtml(a)}
         ${a.status === "proposed" ? `<div class="btns"><button class="btn solid hot" data-a="${esc(a.id)}" data-ok="1">Approve fix</button><button class="btn quiet" data-a="${esc(a.id)}" data-ok="0">Reject</button></div>
-            <p class="faint small">Approving opens it as a change request in the simulated system only, then checks it twice from the graph: did it land (the deployer's report) and did it work (the alerts). Two people approving at once still run it once.</p>`
+            <p class="faint small">${approveNote(a)}</p>`
           : `<div class="done">${esc(a.status)} by ${esc(a.decided_by || "?")}${a.status === "executed" ? " · applied to the simulated system" : ""}</div>
             ${a.standing ? `<div class="small ok">Approved under standing approval ${esc(a.standing)}: the owner was told, nobody was paged.</div>` : ""}
             ${crHtml(a.change_request)}

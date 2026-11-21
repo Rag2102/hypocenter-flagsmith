@@ -17,7 +17,9 @@ Flagsmith gotcha, are in [`flagsmith/FINDINGS.md`](../flagsmith/FINDINGS.md). Th
 | The watchdog | `faultline/watchdog.py` | below |
 | Guarded rollout | MCP `guarded_rollout`, `POST /api/{tenant}/flagsmith/rollouts` | below |
 | Status | MCP `rollout_status`, `GET /api/{tenant}/flagsmith/rollouts/{flag}` | the experiment, what 100 identities are served now, Flagsmith's latest verdict, the watchdog's alerts |
-| Case-file card | `GET /api/{tenant}/incidents/{id}/flagsmith` | everything above for one incident, read from the graph alone |
+| Case-file card | `GET /api/{tenant}/incidents/{id}/flagsmith` | everything above for one incident, read from the graph alone, and what the guilty flag cost (below) |
+| Polling | `flagsmith.poll_changes`, every watchdog tick | without a webhook: the environment's flag states, compared with the last look; a change is recorded exactly as a webhook's would be |
+| Connect | `make connect` (`faultline/connect.py`) | your Flagsmith and your services: below |
 
 ## G9: the flag's own experiment
 
@@ -105,6 +107,58 @@ is when its condition began, about a minute before Alertmanager sends it.
 With `FAULTLINE_PUBLIC=1` the tools that write aren't registered. The HTTP routes that change things, and the
 watchdog tick, need `X-Hypocenter-Token`.
 
+## What a guilty flag cost
+
+The card turns the guilty flag's experiment into users: how many got the variant, how many of them failed, and how
+many of those failures the variant added. It also shows what it would have been with everyone on the variant over the
+same window, which is the variant's failure rate applied to every user in the experiment. These are Flagsmith's counts
+at its last refresh. `flagsmith.cost` computes them; the card shows them only when Flagsmith says the variant is
+losing.
+
+## Connect your own Flagsmith
+
+`make connect` runs `python -m faultline.connect` in the app container and writes `connect.env`; `make connect-up`
+starts Hypocenter with it. Both files it reads and writes are gitignored.
+
+| Input | |
+|---|---|
+| `FLAGSMITH_URL` | `https://api.flagsmith.com` (cloud) or your self-hosted address. `localhost` is rewritten to the host from inside the container |
+| `FLAGSMITH_API_KEY` | an organisation API key |
+| `SERVICES` | services.yml (`services.example.yml`): services (team, tier, exposed, kind), calls `a -> b`, optional people on call and `flags:` |
+| `PUBLIC_URL` | where Flagsmith can reach Hypocenter: a signed webhook. Without it, polling |
+| `READ_ONLY=1` | Hypocenter never writes to Flagsmith |
+| `FLAGSMITH_PROJECT_NAME`, `FLAGSMITH_ENVIRONMENT_NAME` | when the key sees more than one |
+
+What it does, in order:
+1. **Builds a tenant** from services.yml, `my_<name>`. Running it again updates the graph and keeps incidents,
+   changes and memory. A service dropped from the file stays and is listed. If no service is marked `exposed`, the
+   ones nothing calls are taken as where users come in, because the opening rule needs a tier-1 or exposed service.
+2. **Picks the project and environment.** It uses the only one there is, the one named, or asks.
+3. **Maps flags to services**, first match wins: `flags:` in services.yml, then `service: <name>` in the flag's
+   description, then a tag `service:<name>` or a tag named after a service, then an answer you gave before (kept in
+   connect.env), then it asks. Unmapped flags are listed, and their changes are reported but not recorded.
+4. **Changes:** a webhook with a fresh secret if `PUBLIC_URL` is set (and not read-only), otherwise
+   `FLAGSMITH_CHANGES=poll`.
+5. **Experiments:** counted, with the lower-is-better metrics. None is fine.
+
+**Without experiments.** Flag changes, ranking, the gate, the stamp (*Flag guilty*, "timing and path evidence only")
+and the fix all work. The fix turns the flag off for everyone, then checks what 200 identities are served. With an
+experiment, G9 and Feature Health join in, and the fix stops only the guilty variant. Flagsmith's pricing page has
+been reported to list experiment limits on every plan, Free included (October 2026); check yours.
+
+**Read-only.** `FLAGSMITH_READ_ONLY=1` makes `flagsmith._call` refuse every request except GETs and the two results
+refreshes. Those refreshes recompute an experiment's numbers and change nothing users are served. So read-only means:
+- no flag changes, no experiments, no Feature Health, no webhook;
+- no sampling of what identities are served, since evaluating an identity creates it in Flagsmith.
+
+An approved fix becomes an exact instruction instead: *turn search_v3 off*, or with an experiment, *set v2 to 0% in
+experiment 25* (turning the flag off wouldn't stop it). The person makes the change in Flagsmith. Hypocenter sees it
+by webhook or polling, or through the watchdog when an experiment's variant stops being served, and marks the fix
+landed. Flagsmith's organisation API keys can write, so this guard is the promise.
+
+**Checked live:** `make northwind` (and `make northwind READ_ONLY=1`) on a second organisation, after `make flagsmith-up`.
+See [`flagsmith/second_project.py`](../flagsmith/second_project.py) and FINDINGS.md.
+
 ## What Hypocenter keeps in the graph
 
 | Node | From | Used by |
@@ -114,6 +168,7 @@ watchdog tick, need `X-Hypocenter-Token`.
 | `Rollout {source: 'flagsmith'}` | what Flagsmith serves after a fix | `verify_applied` |
 | `HealthReport` | each Feature Health report Hypocenter made | the card |
 | `Alert.received_at` | when an alert reached Hypocenter | "who caught it first" |
+| `FlagState {env, feature, state}` | polling: each flag's last seen state | the next poll's comparison |
 
 ## Configuration
 
@@ -127,6 +182,8 @@ watchdog tick, need `X-Hypocenter-Token`.
 | `FLAGSMITH_WEBHOOK_SECRET` | the environment webhook's secret |
 | `FLAGSMITH_SERVICES` | which service each flag belongs to (`new_payment_flow=payments,...`); otherwise `service: <name>` in the flag's description |
 | `FLAGSMITH_DASHBOARD_URL` | where the case file's "open in Flagsmith" link points |
+| `FLAGSMITH_CHANGES` | `webhook` (the default with a webhook secret) or `poll` |
+| `FLAGSMITH_READ_ONLY` | `1`: never write to Flagsmith |
 | `HYPOCENTER_FOCUS` | focus mode: `flagsmith` on, `off` off; by default on whenever Flagsmith is linked. The front door is then the incident room, with only the linked tenant's live incidents (the full landing page stays at `/hypocenter`). A viewer can leave it with `/app?focus=off` and come back with `/app?focus=on`. |
 
 ## Tests
@@ -145,3 +202,13 @@ watchdog tick, need `X-Hypocenter-Token`.
 - an investigation surviving a Flagsmith failure.
 
 `tests/test_live.py` covers a failure that climbs, and joins the open incident.
+
+`tests/test_connect.py` runs a stateful stub Flagsmith with none of the demo's names (Northwind Search). It covers:
+- reading services.yml;
+- finding the project, and mapping flags by description, tag, services.yml and a remembered answer;
+- the webhook, and polling that records changes like a webhook;
+- a verdict and a fix with no experiment;
+- read-only end to end, with no writes;
+- a flag turned on, off and on again;
+- cleared alerts from an earlier incident;
+- the cost.

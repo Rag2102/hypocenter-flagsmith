@@ -1,0 +1,30 @@
+# Your services, for `make connect`. Copy to services.yml and edit.
+name: Northwind Search            # the tenant becomes my_northwind_search
+
+services:                         # a name, or an object: team, tier (1 = most important), exposed (users hit it), kind
+  - name: web
+    team: frontend
+    tier: 1
+    exposed: true
+  - name: search-api
+    team: search
+    tier: 1
+  - name: ranking
+    team: search
+  - name: index-db
+    team: search
+    kind: datastore               # service, datastore or external
+
+calls:                            # who calls whom: a failure is traced down these
+  - web -> search-api
+  - search-api -> ranking
+  - search-api -> index-db
+
+people:                           # optional: who is on call for each team
+  - handle: priya
+    name: Priya Raman
+    team: search
+    on_call: true
+
+flags:                            # optional: which service reads each flag. Otherwise `service: <name>` in the flag's
+  search_v3: search-api           # description, or a tag `service:<name>`, or `make connect` asks you once

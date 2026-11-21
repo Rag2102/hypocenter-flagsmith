@@ -576,3 +576,5 @@ details.builtin summary { cursor: pointer; list-style: none; padding: 6px 0; }
 details.builtin summary::-webkit-details-marker { display: none; }
 details.builtin summary::before { content: "▸ "; color: var(--dim); }
 details.builtin[open] summary::before { content: "▾ "; }
+.fs-cost { margin: 8px 0 2px; padding: 8px 10px; border-left: 2px solid var(--accent-line); background: var(--accent-soft); }
+.fs-cost p { margin: 0 0 4px; font-size: 13px; } .fs-cost p:last-child { margin: 0; }

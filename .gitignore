@@ -4,3 +4,7 @@ __pycache__/
 .env
 .pytest_cache/
 data/
+
+# make connect: your Flagsmith key and your services (local only)
+connect.env
+services.yml

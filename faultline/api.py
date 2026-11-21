@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import agent, bench, flagsmith, ingest, learn, watchdog, paging, postmortem, preflight, public_postmortems, reasoning, results, seed, site, tools, upload, world
+from . import agent, bench, connect, flagsmith, ingest, learn, paging, postmortem, preflight, public_postmortems, reasoning, results, seed, site, tools, upload, watchdog, world
 from .db import Graph, ensure_reader, list_tenants
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -97,7 +97,8 @@ async def revalidate_static(request, call_next):
 
 
 def _g(tenant: str) -> Graph:
-    if tenant not in seed.TENANTS and not (tenant.startswith(upload.PREFIX) and upload.is_upload(tenant)):
+    if tenant not in seed.TENANTS and not (tenant.startswith(upload.PREFIX) and upload.is_upload(tenant)) \
+            and not connect.is_connected(tenant):
         raise HTTPException(404, f"unknown tenant {tenant}")
     ensure_reader(tenant)        # this request's reads go through the tenant's own read-only database user
     return Graph(tenant)
@@ -159,7 +160,7 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 274, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 286, "planted": "94.5–96.8%", "real": "292/360"}
 
 
 def focus() -> str | None:
@@ -179,7 +180,8 @@ def health():
     c = flagsmith.cfg()
     return {"ok": True, "graphs": list_tenants(), "claude": agent.claude_available(), "model": agent.MODEL,
             "now": tools.now(), "proof": PROOF, "public": PUBLIC, "focus": focus(),
-            "flagsmith": {"tenant": c["tenant"], "linked": flagsmith.linked(c["tenant"]), "dashboard": c["dashboard"]}}
+            "flagsmith": {"tenant": c["tenant"], "linked": flagsmith.linked(c["tenant"]), "dashboard": c["dashboard"],
+                          "read_only": c["read_only"], "changes": c["changes"]}}
 
 
 # What each company's data is, said plainly in the UI next to its name.
@@ -193,7 +195,10 @@ def tenants():
              for t, title in seed.TENANTS.items()]
     mine = [{"id": o["id"], "title": o["title"], "kind": "uploaded", "data": f"your upload · {o['format']}",
              **tools.stats(Graph(o["id"]))} for o in upload.uploaded()]
-    return built + mine
+    yours = [{"id": o["id"], "title": o["title"], "kind": "connected",
+              "data": "your services · " + ("linked to Flagsmith" if flagsmith.linked(o["id"]) else "not linked"),
+              **tools.stats(Graph(o["id"]))} for o in connect.connected()]
+    return yours + built + mine
 
 
 @app.post("/api/upload")
@@ -557,8 +562,8 @@ def decide(tenant: str, action_id: str, body: Decision):
                              count(i) AS live""", {"id": action_id})[0]
         if a["live"]:
             # A real incident: only monitoring can say whether it worked. The next resolved alert verifies it.
-            g.write("MATCH (a:Action {id: $id}) SET a.verification = 'waiting for monitoring to report recovery'",
-                    {"id": action_id})
+            wait = (fs or {}).get("how") if (fs or {}).get("read_only") else "waiting for monitoring to report recovery"
+            g.write("MATCH (a:Action {id: $id}) SET a.verification = $w", {"id": action_id, "w": wait})
             out["verification"] = {"action": action_id, "verified": None, "summary": "waiting for monitoring"}
         else:
             out |= _apply_and_verify(g, tenant, action_id)

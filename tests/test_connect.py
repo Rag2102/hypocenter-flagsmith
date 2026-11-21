@@ -1,0 +1,292 @@
+"""Bring your own Flagsmith: `make connect` on a project that isn't the demo (none of Kestrel's names), changes by
+polling, a verdict without any experiment, read-only mode, and what a guilty flag cost."""
+import os
+import time
+from datetime import datetime, timezone
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from fastapi.testclient import TestClient
+
+from faultline import connect, flagsmith, tools
+from faultline.db import Graph
+
+SERVICES = """
+name: Northwind Search
+services:
+  - {name: web, team: frontend, tier: 1, exposed: true}
+  - {name: search-api, team: search, tier: 1}
+  - {name: ranking, team: search}
+  - {name: index-db, team: search, kind: datastore}
+calls:
+  - web -> search-api
+  - search-api -> ranking
+  - [search-api, index-db]
+people:
+  - {handle: priya, name: Priya Raman, team: search, on_call: true}
+flags:
+  legacy_cache: index-db
+"""
+TENANT = "my_northwind_search"
+
+
+def _iso(t=None):
+    return datetime.fromtimestamp(t or time.time(), timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+class FakeFlagsmith:
+    """A small stateful Flagsmith: two projects, two environments, four flags, no experiments."""
+
+    def __init__(self):
+        self.calls = []
+        self.hooks = []
+        self.features = {
+            101: {"id": 101, "name": "search_v3", "description": "new query planner. service: search-api", "tags": []},
+            102: {"id": 102, "name": "ranking_boost", "description": "", "tags": [5]},
+            103: {"id": 103, "name": "dark_mode", "description": "UI theme", "tags": []},
+            104: {"id": 104, "name": "legacy_cache", "description": "", "tags": []},
+        }
+        self.states = {fid: {"id": 900 + fid, "feature": fid, "enabled": False, "feature_state_value": "",
+                             "identity": None, "feature_segment": None, "multivariate_feature_state_values": [],
+                             "updated_at": _iso(time.time() - 3600)} for fid in self.features}
+
+    def flip(self, name, enabled, at=None):
+        fid = next(f for f, x in self.features.items() if x["name"] == name)
+        self.states[fid].update(enabled=enabled, updated_at=_iso(at))
+
+    def __call__(self, method, path, body=None, auth=True, url=None, headers=None):
+        u = urlparse(url or path)
+        p, q = u.path, parse_qs(u.query)
+        self.calls.append((method, p, body))
+        if method == "GET" and p == "/api/v1/projects/":
+            return 200, [{"id": 7, "name": "Northwind Search"}, {"id": 8, "name": "Sandbox"}]
+        if method == "GET" and p == "/api/v1/environments/":
+            return 200, {"results": [{"id": 70, "name": "prod", "api_key": "nw-prod"},
+                                     {"id": 71, "name": "staging", "api_key": "nw-stg"}]}
+        if method == "GET" and p == "/api/v1/projects/7/features/":
+            rows = list(self.features.values())
+            if q.get("search"):
+                rows = [f for f in rows if f["name"] == q["search"][0]]
+            return 200, {"count": len(rows), "next": None, "results": rows}
+        if method == "GET" and p.startswith("/api/v1/projects/7/features/"):
+            fid = int(p.split("/")[6])
+            return (200, {"results": []}) if p.endswith("/mv-options/") else (200, self.features[fid])
+        if method == "GET" and p == "/api/v1/projects/7/tags/":
+            return 200, {"results": [{"id": 5, "label": "service:ranking"}]}
+        if p == "/api/v1/environments/nw-prod/webhooks/":
+            if method == "POST":
+                self.hooks.append(body)
+                return 201, {"id": len(self.hooks), **body}
+            return 200, {"results": self.hooks}
+        if method == "GET" and p.endswith(("/experiments/", "/experiment-metrics/")):
+            return 200, {"results": []}
+        if method == "GET" and p == "/api/v1/environments/nw-prod/featurestates/":
+            rows = list(self.states.values())
+            if q.get("feature"):
+                rows = [r for r in rows if r["feature"] == int(q["feature"][0])]
+            return 200, {"count": len(rows), "next": None, "results": rows}
+        if method == "PATCH" and p.startswith("/api/v1/environments/nw-prod/featurestates/"):
+            row = next(r for r in self.states.values() if r["id"] == int(p.rstrip("/").split("/")[-1]))
+            row.update(body, updated_at=_iso())
+            return 200, row
+        if method == "GET" and p == "/api/v1/identities/":
+            return 200, {"flags": [{"feature": {"name": self.features[fid]["name"]}, "enabled": r["enabled"],
+                                    "feature_state_value": r["feature_state_value"]} for fid, r in self.states.items()]}
+        return 404, {}
+
+    def writes(self):
+        return [c for c in self.calls if c[0] != "GET"]
+
+
+@pytest.fixture()
+def fake(monkeypatch, tmp_path):
+    monkeypatch.setattr(os, "environ", dict(os.environ))      # connect() sets FLAGSMITH_*: keep it to this test
+    for k in [k for k in os.environ if k.startswith("FLAGSMITH_")]:
+        del os.environ[k]
+    f = FakeFlagsmith()
+    monkeypatch.setattr(flagsmith, "_http", f)
+    Graph(TENANT).drop()
+    yield f
+    Graph(TENANT).drop()
+
+
+def _connect(tmp_path, **kw):
+    return connect.connect("https://flagsmith.example", "org-key", SERVICES, project="Northwind Search",
+                           environment="prod", out=tmp_path / "connect.env", **kw)
+
+
+def test_services_yml_is_read_and_checked():
+    spec = connect.load_services(SERVICES)
+    assert [s["name"] for s in spec["services"]] == ["web", "search-api", "ranking", "index-db"]
+    assert ("search-api", "index-db") in spec["calls"] and spec["flags"] == {"legacy_cache": "index-db"}
+    with pytest.raises(ValueError, match="between listed services"):
+        connect.load_services("services: [a, b]\ncalls: [a -> c]")
+    with pytest.raises(ValueError, match="isn't a listed service"):
+        connect.load_services("services: [a]\nflags: {x: nowhere}")
+    # nothing marked exposed: the services nothing calls are where users come in (else no incident could open)
+    assert [s["exposed"] for s in connect.load_services("services: [a, b]\ncalls: [a -> b]")["services"]] == [True, False]
+
+
+def test_connect_finds_the_project_maps_every_flag_and_builds_the_tenant(fake, tmp_path):
+    r = _connect(tmp_path)
+    assert r["project"] == {"id": 7, "name": "Northwind Search"} and r["environment"]["key"] == "nw-prod"
+    assert r["flags"] == {"search_v3": {"service": "search-api", "how": "description"},
+                          "ranking_boost": {"service": "ranking", "how": "tag"},
+                          "legacy_cache": {"service": "index-db", "how": "services.yml"}, "dark_mode": None}
+    assert r["tenant"]["tenant"] == TENANT and r["tenant"]["services"] == 4 and r["tenant"]["on_call"] == 1
+    assert r["changes"]["mode"] == "poll" and not fake.writes()          # no public URL: polling, nothing written
+    env = (tmp_path / "connect.env").read_text()
+    assert f"FLAGSMITH_TENANT={TENANT}" in env and "FLAGSMITH_CHANGES=poll" in env
+    assert "FLAGSMITH_SERVICES=legacy_cache=index-db,ranking_boost=ranking,search_v3=search-api" in env
+    text = connect.render(r)
+    assert "4 found, 3 mapped" in text and "dark_mode" in text and "polling the flags every 15 s" in text
+    assert "none yet: verdicts use timing and the call path" in text
+    # again: the graph is updated, not rebuilt, and an answer given once is remembered
+    r2 = connect.connect("https://flagsmith.example", "org-key", SERVICES, project="Northwind Search", environment="prod",
+                         out=tmp_path / "connect.env", ask=lambda q: "web" if "dark_mode" in q else "")
+    assert r2["tenant"]["created"] is False and r2["flags"]["dark_mode"] == {"service": "web", "how": "your answer"}
+    r3 = _connect(tmp_path)
+    assert r3["flags"]["dark_mode"] == {"service": "web", "how": "your answer"}
+
+
+def test_with_a_public_url_flagsmith_gets_a_signed_webhook(fake, tmp_path):
+    r = _connect(tmp_path, public_url="https://hypocenter.example")
+    assert r["changes"]["mode"] == "webhook" and fake.hooks[0]["url"] == "https://hypocenter.example/api/flagsmith/webhook"
+    assert len(fake.hooks[0]["secret"]) == 48 and f"FLAGSMITH_WEBHOOK_SECRET={fake.hooks[0]['secret']}" in (tmp_path / "connect.env").read_text()
+
+
+def test_more_than_one_environment_without_a_choice_is_a_clear_error(fake, tmp_path):
+    with pytest.raises(SystemExit, match="more than one environment: pass --environment with one of: prod"):
+        connect.connect("https://flagsmith.example", "k", SERVICES, project="7", out=tmp_path / "c.env")
+
+
+def test_polling_records_flag_changes_like_a_webhook(fake, tmp_path):
+    _connect(tmp_path)
+    first = flagsmith.poll_changes()
+    assert first["baseline"] and first["flags"] == 4 and not first["changes"]
+    fake.flip("search_v3", True)
+    fake.flip("dark_mode", True)            # not mapped: reported, not recorded
+    out = flagsmith.poll_changes()
+    assert [c["change"]["key"] for c in out["changes"]] == ["search_v3"] and out["unmapped"] == ["dark_mode"]
+    ch = Graph(TENANT).read("MATCH (c:Change {kind: 'flag'})-[:CHANGED]->(s) RETURN c.summary AS s, c.source AS src, c.via AS via, s.name AS svc")
+    assert ch == [{"s": "search_v3: off → on", "src": "flagsmith", "via": "poll", "svc": "search-api"}]
+    assert not flagsmith.poll_changes()["changes"]           # nothing new
+
+
+def test_read_only_never_writes_to_flagsmith(fake, monkeypatch):
+    monkeypatch.setitem(os.environ, "FLAGSMITH_READ_ONLY", "1")
+    assert flagsmith._call("PATCH", "/api/v1/environments/x/featurestates/1/", {"enabled": False})[0] == 403
+    assert flagsmith._call("POST", "/api/v1/environments/x/experiments/3/results/refresh/")[0] == 404   # allowed: reached the fake
+    assert flagsmith.report_health("search_v3", False, "x", "t")["reported"] is False
+    assert [c[1] for c in fake.writes()] == ["/api/v1/environments/x/experiments/3/results/refresh/"]
+
+
+def _incident(client, tenant):
+    """A real cascade, as Alertmanager posts it: search-api first, then web, which users hit."""
+    now = time.time()
+    for svc, dt, fp in (("search-api", -40, "sa"), ("web", -20, "w")):
+        r = client.post(f"/api/{tenant}/alerts/alertmanager", json={"alerts": [
+            {"labels": {"alertname": "Errors", "service": svc, "severity": "critical"},
+             "annotations": {"summary": f"{svc} 5xx above 5%"}, "startsAt": _iso(now + dt), "fingerprint": fp}]})
+        assert r.status_code == 200, r.text
+    return tools.list_incidents(Graph(tenant), None)[0]["id"]
+
+
+def _approve(client, tenant, iid):
+    g = Graph(tenant)
+    a = g.read("MATCH (a:Action {kind: 'disable_flag'})-[:FOR]->(:Incident {id: $id}) RETURN a.id AS id", {"id": iid})
+    assert a, "the responder proposes turning the flag off"
+    r = client.post(f"/api/{tenant}/actions/{a[0]['id']}", json={"approve": True, "who": "priya"})
+    assert r.status_code == 200, r.text
+    return a[0]["id"], r.json()
+
+
+def test_on_any_project_a_flag_is_blamed_and_turned_off_without_any_experiment(fake, tmp_path):
+    from faultline import api
+    _connect(tmp_path)
+    flagsmith.poll_changes()                                  # baseline
+    fake.flip("search_v3", True, at=time.time() - 90)         # someone turns it on; a minute later errors start
+    assert flagsmith.poll_changes()["changes"]
+    client = TestClient(api.app)
+    iid = _incident(client, TENANT)
+    gate = tools.evidence_gate(Graph(TENANT), iid)
+    lead = next(s for s in gate["sweep"] if s["status"] == "leader")
+    assert lead["service"] == "search-api" and lead["change"].startswith("F-")
+    g9 = next(c for c in gate["checks"] if c["id"] == "G9")
+    assert g9["passed"] and "timing and path evidence only" in g9["detail"]
+    aid, out = _approve(client, TENANT, iid)
+    assert out["flagsmith"]["how"] == "turned the flag off for everyone" and out["flagsmith"]["applied"] is True
+    assert ("PATCH", "/api/v1/environments/nw-prod/featurestates/1001/", {"enabled": False}) in fake.calls
+    assert out["applied"]["state"] == "APPLIED" and "Flagsmith reports" in out["applied"]["detail"]
+
+
+def test_read_only_the_person_makes_the_change_and_hypocenter_checks_it_landed(fake, tmp_path):
+    from faultline import api
+    _connect(tmp_path, read_only=True)
+    assert "read-only" in connect.render(_connect(tmp_path, read_only=True))
+    flagsmith.poll_changes()
+    fake.flip("search_v3", True, at=time.time() - 90)
+    flagsmith.poll_changes()
+    client = TestClient(api.app)
+    iid = _incident(client, TENANT)
+    aid, out = _approve(client, TENANT, iid)
+    assert out["flagsmith"]["read_only"] and "in Flagsmith, turn search_v3 off" in out["flagsmith"]["how"]
+    assert out["applied"]["state"] == "UNKNOWN" and not fake.writes()
+    assert flagsmith.guarded_rollout(TENANT, "search_v3", 5)["reason"].startswith("read-only")
+    fake.flip("search_v3", False)                             # the person does it in Flagsmith
+    seen = flagsmith.poll_changes()["changes"]
+    assert seen[0]["landed"][0]["state"] == "APPLIED"
+    assert Graph(TENANT).read("MATCH (a:Action {id: $id}) RETURN a.applied AS s", {"id": aid}) == [{"s": "APPLIED"}]
+    assert not fake.writes()
+
+
+def test_the_cost_of_a_guilty_variant_from_its_own_experiment():
+    flags = [{"role": "leader", "key": "search_v3", "change": "F-1", "verdicts": [
+        {"verdict": "worse", "arm": "v2", "metric": "search_error", "arm_n": 80, "control_n": 1520, "arm_rate": 0.25,
+         "control_rate": 0.01, "source": "flagsmith"}]}]
+    k = flagsmith.cost(flags, [{"id": "F-1", "at": 1000}], [{"status": "executed", "at": 1150}])
+    assert (k["exposed"], k["users"], k["share"], k["failed"], k["added"]) == (80, 1600, 0.05, 20, 19)
+    assert (k["failed_all"], k["if_everyone"], k["rollout_to_fix_s"]) == (35, 400, 150)
+    assert flagsmith.cost([{"role": "leader", "key": "x", "change": "F-1", "verdicts": []}], [], []) is None
+
+
+def test_a_connected_tenant_is_listed_and_served(fake, tmp_path):
+    from faultline import api
+    _connect(tmp_path)
+    c = TestClient(api.app)
+    row = next(t for t in c.get("/api/tenants").json() if t["id"] == TENANT)
+    assert row["kind"] == "connected" and row["title"] == "Northwind Search" and row["data"].endswith("linked to Flagsmith")
+    assert c.get(f"/api/{TENANT}/board").status_code == 200 and c.get("/api/my_nobody/board").status_code == 404
+
+
+def test_a_flag_turned_on_off_and_on_again_is_judged_by_its_last_change(fake, tmp_path):
+    """Seen live on Northwind: the earlier on and off of the same flag survived as rivals and cost G6."""
+    from faultline import api
+    _connect(tmp_path)
+    flagsmith.poll_changes()
+    for on, ago in ((True, 600), (False, 400), (True, 90)):
+        fake.flip("search_v3", on, at=time.time() - ago)
+        flagsmith.poll_changes()
+    iid = _incident(TestClient(api.app), TENANT)
+    gate = tools.evidence_gate(Graph(TENANT), iid)
+    assert gate["verdict"] == "confirmed", gate["headline"]
+    gone = [s for s in gate["sweep"] if s["detail"].startswith("superseded")]
+    assert len(gone) == 2 and all("search_v3 was changed again by" in s["detail"] for s in gone)
+
+
+def test_alerts_that_cleared_before_an_incident_are_not_part_of_it(fake, tmp_path):
+    """Seen live on Northwind: the last incident's cleared search-api alerts made search-api look like it was failing
+    before the flag changed, and "search-api, no change" survived as a rival."""
+    from faultline import api
+    client = TestClient(api.app)
+    _connect(tmp_path)
+    flagsmith.poll_changes()
+    now = time.time()
+    client.post(f"/api/{TENANT}/alerts/alertmanager", json={"status": "resolved", "alerts": [
+        {"status": "resolved", "labels": {"alertname": "Errors", "service": "search-api", "severity": "critical"},
+         "annotations": {"summary": "earlier"}, "startsAt": _iso(now - 900), "endsAt": _iso(now - 600), "fingerprint": "old"}]})
+    fake.flip("search_v3", True, at=now - 90)
+    flagsmith.poll_changes()
+    iid = _incident(client, TENANT)
+    gate = tools.evidence_gate(Graph(TENANT), iid)
+    assert gate["verdict"] == "confirmed", gate["headline"]

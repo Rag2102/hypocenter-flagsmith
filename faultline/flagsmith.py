@@ -23,6 +23,12 @@ Configuration (all optional; without FLAGSMITH_URL nothing here talks to a netwo
   FLAGSMITH_WEBHOOK_SECRET  secret of the environment webhook; required to accept FLAG_UPDATED
   FLAGSMITH_HEALTH_WEBHOOK  the Feature Health webhook URL (created by `ensure_health_provider` if unset)
   FLAGSMITH_SERVICES        which service each flag belongs to: "new_payment_flow=payments,profile_v2_reads=users"
+  FLAGSMITH_CHANGES         how flag changes arrive: "webhook" (default with a webhook secret) or "poll" (read the
+                            environment's flag states every watchdog tick: works behind a firewall, no public URL)
+  FLAGSMITH_READ_ONLY       1: Hypocenter never writes to Flagsmith. It reads, judges and proposes; a person makes the
+                            change in Flagsmith, and Hypocenter sees it and checks it (see _call)
+
+`python -m faultline.connect` writes all of these for your own Flagsmith (cloud or self-hosted).
 """
 from __future__ import annotations
 
@@ -57,7 +63,9 @@ def cfg() -> dict:
             "environment": e("FLAGSMITH_ENVIRONMENT") or "", "project": e("FLAGSMITH_PROJECT") or "",
             "tenant": e("FLAGSMITH_TENANT") or "kestrel", "secret": e("FLAGSMITH_WEBHOOK_SECRET") or "",
             "health_webhook": e("FLAGSMITH_HEALTH_WEBHOOK") or "", "services": services,
-            "dashboard": (e("FLAGSMITH_DASHBOARD_URL") or "").rstrip("/")}
+            "dashboard": (e("FLAGSMITH_DASHBOARD_URL") or "").rstrip("/"),
+            "read_only": (e("FLAGSMITH_READ_ONLY") or "").strip().lower() in ("1", "true", "yes"),
+            "changes": (e("FLAGSMITH_CHANGES") or ("webhook" if e("FLAGSMITH_WEBHOOK_SECRET") else "poll")).strip().lower()}
 
 
 def linked(tenant: str) -> bool:
@@ -66,7 +74,19 @@ def linked(tenant: str) -> bool:
     return bool(c["url"] and c["api_key"] and c["environment"] and tenant == c["tenant"])
 
 
+# Read-only mode still asks Flagsmith to recompute an experiment's results: that changes nothing anyone is served.
+READ_ONLY_ALLOWED = ("/results/refresh/", "/exposures/refresh/")
+
+
 def _call(method: str, path: str, body=None, auth: bool = True, url: str | None = None,
+          headers: dict | None = None) -> tuple[int, object]:
+    c = cfg()
+    if c["read_only"] and method != "GET" and not (path or "").endswith(READ_ONLY_ALLOWED):
+        return 403, {"detail": "Hypocenter is read-only on this Flagsmith (FLAGSMITH_READ_ONLY=1): it doesn't write"}
+    return _http(method, path, body, auth, url, headers)
+
+
+def _http(method: str, path: str, body=None, auth: bool = True, url: str | None = None,
           headers: dict | None = None) -> tuple[int, object]:
     c = cfg()
     full = url or f"{c['url']}{path}"
@@ -85,6 +105,8 @@ def _call(method: str, path: str, body=None, auth: bool = True, url: str | None 
             return e.code, json.loads(txt)
         except ValueError:
             return e.code, txt[:300]
+    except (urllib.error.URLError, OSError) as e:      # unreachable, refused, timed out: say so, don't raise
+        return 0, f"{type(e).__name__}: {getattr(e, 'reason', e)}"
 
 
 def _rows(r) -> list:
@@ -183,12 +205,99 @@ def ingest_webhook(body: bytes, signature: str | None) -> dict:
         return {"recorded": False, "reason": "not an environment-wide flag change"}
     if not ch["service"]:
         return {"recorded": False, "reason": f"no service mapped for flag {ch['key']} (FLAGSMITH_SERVICES)"}
-    g = Graph(c["tenant"])
+    return record_flag_change(Graph(c["tenant"]), ch, via="webhook")
+
+
+def record_flag_change(g: Graph, ch: dict, via: str) -> dict:
+    """A flag change seen in Flagsmith (webhook or polling): a Change suspects are drawn from, and Flagsmith's report
+    of what the flag now is. When a person made the approved fix themselves (read-only mode), this is what lands it."""
+    from . import ingest
     rec = ingest.record_change(g, "flag", ch["service"], ch["summary"], ch["at"], ch["author"], None, ch["key"],
                                ch["old"], ch["new"], ch["risk"])
-    g.write("MATCH (c:Change {id: $id}) SET c.source = 'flagsmith'", {"id": rec["id"]})
+    g.write("MATCH (c:Change {id: $id}) SET c.source = 'flagsmith', c.via = $via", {"id": rec["id"], "via": via})
     report_rollout(g, ch["service"], ch["key"], ch["new"], ch["at"])
-    return {"recorded": True, **rec, "change": ch}
+    return {"recorded": True, **rec, "change": ch, "landed": reland(g, ch["service"], ch["key"])}
+
+
+def reland(g: Graph, service: str, key: str) -> list[dict]:
+    """Re-check every approved fix on this flag that hasn't landed yet, against Flagsmith's latest report."""
+    from . import tools
+    return [tools.verify_applied(g, a["id"]) for a in g.read(
+        """MATCH (cr:ChangeRequest {service: $svc, key: $key})-[:FOR]->(a:Action {status: 'executed'})
+           WHERE coalesce(a.applied, 'UNKNOWN') <> 'APPLIED' RETURN a.id AS id""", {"svc": service, "key": key})]
+
+
+# --- in: polling, when Flagsmith can't reach Hypocenter ----------------------------------------------------------
+
+def _all(path: str) -> tuple[int, list]:
+    """Every row of a list endpoint, following `next` (paginated or not)."""
+    st, r = _call("GET", path)
+    if st != 200:
+        return st, []
+    out = list(_rows(r))
+    pages = 0
+    while isinstance(r, dict) and r.get("next") and pages < 50:
+        st, r = _call("GET", "", url=r["next"])
+        if st != 200:
+            break
+        out += _rows(r)
+        pages += 1
+    return 200, out
+
+
+def describe_row(row: dict, feature: dict | None) -> str:
+    """An environment flag state from the admin API, said the way describe_state says a webhook's."""
+    if not row.get("enabled"):
+        return "off"
+    v = row.get("feature_state_value")
+    out = "on" + (f": {v}" if v not in (None, "") else "")
+    opts = (feature or {}).get("mv") or {}
+    splits = []
+    for m in row.get("multivariate_feature_state_values") or []:
+        if (m.get("percentage_allocation") or 0) > 0:
+            o = opts.get(m.get("multivariate_feature_option")) or {}
+            splits.append(f"{o.get('string_value') or o.get('key') or m.get('multivariate_feature_option')} for {m['percentage_allocation']:g}%")
+    return out + (", " + ", ".join(splits) if splits else "")
+
+
+def poll_changes(tenant: str | None = None) -> dict:
+    """Read every environment-wide flag state and record what changed since the last look, as a webhook would.
+    The first look only takes a baseline. Who made a change isn't in the flag state, so polled changes have no author."""
+    c = cfg()
+    tenant = tenant or c["tenant"]
+    if not linked(tenant):
+        return {"polled": False, "reason": "tenant not linked to Flagsmith"}
+    st, states = _all(f"/api/v1/environments/{c['environment']}/featurestates/")
+    if st != 200:
+        return {"polled": False, "reason": f"featurestates: HTTP {st}"}
+    g = Graph(tenant)
+    prev = {r["fid"]: r["state"] for r in g.read("MATCH (s:FlagState {env: $env}) RETURN s.feature AS fid, s.state AS state",
+                                                  {"env": c["environment"]})}
+    baseline = not prev
+    out = {"polled": True, "flags": 0, "baseline": baseline, "changes": [], "unmapped": []}
+    for row in states:
+        if row.get("identity") is not None or row.get("feature_segment") is not None or row.get("feature") is None:
+            continue
+        fid = _fid(row["feature"])
+        feature = _feature(fid)
+        if not feature:
+            continue
+        out["flags"] += 1
+        now = describe_row(row, feature)
+        before = prev.get(fid)
+        if before is not None and before != now:
+            svc = service_of(feature["name"], feature.get("description"), c["services"])
+            if not svc:
+                out["unmapped"].append(feature["name"])
+            else:
+                ch = {"kind": "flag", "service": svc, "key": feature["name"], "old": before, "new": now,
+                      "at": _ts(row.get("updated_at")), "author": None, "summary": f"{feature['name']}: {before} → {now}"[:300],
+                      "risk": "high" if before == "off" or "%" in now else "medium"}
+                out["changes"].append(record_flag_change(g, ch, via="poll"))
+        if before != now:
+            g.write("""MERGE (s:FlagState {env: $env, feature: $fid}) SET s.key = $key, s.state = $state, s.seen = $t""",
+                    {"env": c["environment"], "fid": fid, "key": feature["name"], "state": now, "t": int(time.time())})
+    return out
 
 
 def report_rollout(g: Graph, service: str, key: str, state: str, at: int) -> None:
@@ -395,6 +504,8 @@ def _note_health(g: Graph, key: str, health: str, title: str, reported: bool, in
 
 def report_health(feature: str, healthy: bool, text: str, title: str, link: str | None = None) -> dict:
     """Mark a flag healthy or unhealthy in Flagsmith (Feature Health), with Hypocenter's evidence as the reason."""
+    if cfg()["read_only"]:
+        return {"reported": False, "reason": "read-only: Hypocenter doesn't write to Flagsmith"}
     url = ensure_health_provider()
     if not url:
         return {"reported": False, "reason": "no Feature Health provider"}
@@ -421,6 +532,8 @@ def served(feature: str, sample: int = 200, prefix: str = "hypocenter-verify") -
     """What users are actually served now: evaluate the flag for a sample of identities through the same flags API
     the services use. The strongest check that a fix landed: not a setting read back, the value people get."""
     env = cfg()["environment"]
+    if cfg()["read_only"]:
+        return {"ok": False, "status": 403, "reason": "read-only: evaluating identities would create them in Flagsmith"}
     counts: dict[str, int] = {}
     for i in range(sample):
         st, r = _call("GET", f"/api/v1/identities/?identifier={prefix}-{i}", auth=False, headers={"X-Environment-Key": env})
@@ -486,6 +599,23 @@ def disable_flag(feature: str, arm: str | None = None) -> dict:
             "state": "off" if control == "off" else f"everyone on {control}"}
 
 
+def manual_fix(feature: str, arm: str | None = None) -> dict:
+    """Read-only mode: what the person should change in Flagsmith, said exactly. Hypocenter sees the change (webhook or
+    polling) and checks it landed; with an experiment, the watchdog sees the variant stop being served."""
+    c = cfg()
+    st, feats = _call("GET", f"/api/v1/projects/{c['project']}/features/?search={feature}")
+    f = next((x for x in _rows(feats) if x.get("name") == feature), None) if st == 200 else None
+    exp = _experiment_on(f["id"]) if f else None
+    where = f" ({c['dashboard']}/project/{c['project']}/environment/{c['environment']}/features)" if c["dashboard"] else ""
+    if exp:
+        how = (f"read-only: in Flagsmith, set {arm or 'the variant'} to 0% in experiment {exp['id']} on {feature}{where}. "
+               f"Turning the flag off doesn't stop an experiment's variant. Hypocenter checks it when the variant stops being served")
+    else:
+        how = f"read-only: in Flagsmith, turn {feature} off{where}. Hypocenter sees the change and checks it landed"
+    return {"applied": False, "read_only": True, "feature": feature, "how": how,
+            "experiment": exp["id"] if exp else None}
+
+
 # --- the incident loop: verdict, fix, recovery ---------------------------------------------------------------
 
 def guilty_flag(g: Graph, gate: dict) -> dict | None:
@@ -540,6 +670,11 @@ def apply_disable(g: Graph, action_id: str) -> dict | None:
         return None
     svc, key = a[0]["service"], a[0]["key"]
     worse = [v for v in experiment_verdicts(g, svc, key) if v["verdict"] == "worse"]
+    if cfg()["read_only"]:
+        res = manual_fix(key, worse[0]["arm"] if worse else None)
+        g.write("MATCH (a:Action {id: $id}) SET a.flagsmith = $r, a.verification = $how",
+                {"id": action_id, "r": json.dumps(res, default=str), "how": res["how"]})
+        return res
     res = disable_flag(key, worse[0]["arm"] if worse else None)
     if res.get("reason", "").startswith("no flag"):
         return None
@@ -592,6 +727,8 @@ def guarded_rollout(tenant: str, flag: str, percent: float, metric: str = "check
     from . import preflight as pf
     if not linked(tenant):
         return {"started": False, "reason": "tenant not linked to Flagsmith"}
+    if cfg()["read_only"]:
+        return {"started": False, "reason": "read-only: Hypocenter doesn't start rollouts (FLAGSMITH_READ_ONLY=1)"}
     if not 0 < percent <= MAX_CANARY_PCT:
         return {"started": False, "reason": f"percent must be above 0 and at most {MAX_CANARY_PCT}: a guarded rollout starts small"}
     c, env = cfg(), cfg()["environment"]
@@ -667,7 +804,7 @@ def rollout_status(tenant: str, flag: str) -> dict:
     verdicts = experiment_verdicts(Graph(tenant), svc, flag) if svc else []
     return {"linked": True, "flag": flag, "service": svc,
             "experiment": {k: (exp or {}).get(k) for k in ("id", "name", "status", "started_at")} if exp else None,
-            "served": served(flag, sample=100, prefix="hypocenter-status")["served"],
+            "served": served(flag, sample=100, prefix="hypocenter-status").get("served"),
             "verdicts": [v for v in verdicts if not exp or v["id"] == str(exp["id"])][:4],
             "watchdog": [x for x in watchdog.status["raised"] if x.get("flag") == flag][-3:]}
 
@@ -720,12 +857,31 @@ def incident_card(g: Graph, incident_id: str) -> dict:
     fixes = []
     for a in g.read("""MATCH (a:Action {kind: 'disable_flag'})-[:FOR]->(:Incident {id: $id})
                        RETURN a.id AS id, a.status AS status, a.flagsmith AS fs, a.applied AS applied,
-                              a.verified AS verified""", {"id": incident_id}):
+                              a.verified AS verified, a.decided_at AS at""", {"id": incident_id}):
         fs = json.loads(a["fs"]) if a["fs"] else None
         fixes.append({"action": a["id"], "status": a["status"], "applied": a["applied"], "verified": a["verified"],
-                      "how": (fs or {}).get("how"), "served": (fs or {}).get("served"), "sample": (fs or {}).get("sample")})
+                      "how": (fs or {}).get("how"), "served": (fs or {}).get("served"), "sample": (fs or {}).get("sample"),
+                      "read_only": bool((fs or {}).get("read_only")), "at": a["at"]})
     dash = None
     if c["dashboard"] and c["project"] and c["environment"]:
         dash = f"{c['dashboard']}/project/{c['project']}/environment/{c['environment']}/features"
     return {"incident": incident_id, "linked": linked(g.tenant), "flags": flags, "caught": first, "health": health,
-            "fixes": fixes, "dashboard": dash}
+            "fixes": fixes, "dashboard": dash, "cost": cost(flags, rows, fixes)}
+
+
+def cost(flags: list[dict], changes: list[dict], fixes: list[dict]) -> dict | None:
+    """What the guilty flag cost before it was stopped, from its own experiment: how many users got the variant, how
+    many of them failed and how many of those failures the variant added, and what it would have been with everyone on
+    the variant over the same window (the arm's rate applied to every user in the experiment). Plus rollout → fix."""
+    lead = next((f for f in flags if f["role"] == "leader"), None)
+    v = next((v for v in (lead or {}).get("verdicts") or [] if v["verdict"] == "worse"), None)
+    if not v or not v.get("arm_n") or v.get("arm_rate") is None or v.get("control_rate") is None:
+        return None
+    arm_n, ctl_n, ar, cr = v["arm_n"], v["control_n"] or 0, v["arm_rate"], v["control_rate"]
+    at = next((c["at"] for c in changes if c["id"] == lead["change"]), None)
+    fix = min((x["at"] for x in fixes if x["status"] == "executed" and x.get("at")), default=None)
+    return {"flag": lead["key"], "arm": v["arm"], "metric": v["metric"], "exposed": arm_n, "users": arm_n + ctl_n,
+            "share": round(arm_n / (arm_n + ctl_n), 3) if arm_n + ctl_n else None,
+            "failed": round(arm_n * ar), "added": max(0, round(arm_n * (ar - cr))),
+            "failed_all": round(arm_n * ar + ctl_n * cr), "if_everyone": round((arm_n + ctl_n) * ar),
+            "rollout_to_fix_s": (fix - at) if fix and at else None, "source": v.get("source")}

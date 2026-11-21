@@ -1,0 +1,8 @@
+# Hypocenter linked to your own Flagsmith (cloud or self-hosted). connect.env is written by `make connect`.
+#   make connect FLAGSMITH_URL=https://api.flagsmith.com FLAGSMITH_API_KEY=... SERVICES=services.yml
+#   make connect-up
+services:
+  app:
+    env_file: [connect.env]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # a self-hosted Flagsmith on this machine, from inside the container

@@ -79,6 +79,14 @@ def tick(tenant: str | None = None) -> dict:
         return {"watching": False, "reason": "tenant not linked to Flagsmith"}
     with _lock:
         env, now = c["environment"], time.time()
+        if c["changes"] == "poll":
+            # no webhook (Flagsmith can't reach Hypocenter): read the flag states instead, every tick
+            try:
+                p = flagsmith.poll_changes(tenant)
+                status["poll"] = {**{k: v for k, v in p.items() if k != "changes"}, "changes": len(p.get("changes") or []),
+                                  "at": round(now)}
+            except Exception as e:      # noqa: BLE001 - a failed look must not stop the experiments below
+                status["errors"] = (status["errors"] + [f"poll: {type(e).__name__}: {e}"[:300]])[-10:]
         st, exps = flagsmith._call("GET", f"/api/v1/environments/{env}/experiments/")
         if st != 200:
             return {"watching": False, "reason": f"experiments: HTTP {st}"}
@@ -97,6 +105,11 @@ def tick(tenant: str | None = None) -> dict:
             # recovery first: an alert raised for an arm nobody is served any more is resolved
             for fp, a in list(_raised.items()):
                 if a["experiment"] == e["id"] and not _serving(e, a["arm"], options):
+                    if c["read_only"] and svc:
+                        # a person stopped the variant in Flagsmith: that is Flagsmith's report the fix landed
+                        g = Graph(tenant)
+                        flagsmith.report_rollout(g, svc, feature["name"], "off", int(now))
+                        flagsmith.reland(g, svc, feature["name"])
                     out = _ingest(tenant, {"status": "resolved", "alerts": [{**a["alert"], "status": "resolved", "endsAt": _iso(now)}]})
                     row = {"fingerprint": fp, "flag": a["flag"], "arm": a["arm"], "at": round(now),
                            "reverified": out.get("reverified")}

@@ -21,7 +21,7 @@ APP     = docker compose run --rm app
 SUITES  = --suites re2,re3 --systems ob,ss,tt
 BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/baselines:/b:ro" faultline-baselines
 
-.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-canary flagsmith-down
+.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-canary flagsmith-down connect connect-up connect-down northwind
 
 eval: up data signals faultline baselines compare
 
@@ -102,6 +102,39 @@ flagsmith-down:
 	$(SHOP) down
 	$(LINKED) down
 	$(FS_COMPOSE) down
+
+# --- your own Flagsmith ----------------------------------------------------------------------------------------
+#   make connect FLAGSMITH_URL=https://api.flagsmith.com FLAGSMITH_API_KEY=<organisation key> SERVICES=services.yml
+#   optional: PUBLIC_URL=https://hypocenter.example.com (a webhook; else polling)  READ_ONLY=1  TENANT=name
+#             FLAGSMITH_PROJECT_NAME=...  FLAGSMITH_ENVIRONMENT_NAME=...  (when the key sees more than one)
+SERVICES ?= services.yml
+CONNECT   = docker compose -f docker-compose.yml -f docker-compose.connect.yml
+
+connect:   ## link Hypocenter to your Flagsmith and your services; writes connect.env
+	test -f $(SERVICES) || (echo "no $(SERVICES): cp services.example.yml services.yml and list your services" && exit 1)
+	touch connect.env
+	docker compose up -d falkordb
+	docker compose build -q app
+	docker compose run --rm -v "$(PWD)/$(SERVICES):/app/services.yml:ro" -v "$(PWD)/connect.env:/app/connect.env" \
+	  -e FLAGSMITH_URL -e FLAGSMITH_API_KEY -e PUBLIC_URL -e READ_ONLY -e TENANT -e FLAGSMITH_PROJECT_NAME \
+	  -e FLAGSMITH_ENVIRONMENT_NAME app python -m faultline.connect --services /app/services.yml --out /app/connect.env
+
+connect-up:   ## Hypocenter with connect.env: http://localhost:8090
+	$(CONNECT) up -d --build
+	bash scripts/wait-for.sh http://localhost:8090/api/health
+
+connect-down:
+	$(CONNECT) down
+
+# Checks bring-your-own live: a second project Hypocenter has never seen, on the self-hosted Flagsmith (after
+# flagsmith-up), connected with `make connect` and run through one incident. READ_ONLY=1 for the read-only path.
+northwind:
+	cd flagsmith && .venv/bin/python second_project.py setup
+	$(MAKE) connect FLAGSMITH_API_KEY=$$(python3 -c 'import json; print(json.load(open("flagsmith/northwind.json.cache"))["admin_api_key"])') \
+	  FLAGSMITH_URL=http://localhost:8000 SERVICES=flagsmith/northwind.services.yml \
+	  FLAGSMITH_PROJECT_NAME="Northwind Search" FLAGSMITH_ENVIRONMENT_NAME=prod READ_ONLY=$(READ_ONLY)
+	$(MAKE) connect-up
+	cd flagsmith && .venv/bin/python second_project.py run
 
 INC ?= INC-302
 live-run:   ## the four agents played by Claude on one incident; needs ANTHROPIC_API_KEY, spends tokens

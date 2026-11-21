@@ -218,3 +218,52 @@ the flag's service, refuses unsafe or meaningless setups, then starts the experi
 - **The preflight counted Kestrel's built-in incidents** (INC-301, INC-304, on the seed's frozen clock) as open
   failures on payments and said *hold*. A real rollout now uses `live_only`: only incidents opened from real alerts
   count. Test: `test_a_live_incident_on_the_service_holds_a_guarded_rollout`.
+
+
+## Bring your own Flagsmith: a second project (22 Nov 2026)
+
+`make connect` on a project Hypocenter had never seen. It ran against the same self-hosted Flagsmith, in a second
+organisation, **Northwind**, with project *Northwind Search* (environments prod and staging). The flags were
+`search_v3` (`service: search-api` in its description), `ranking_boost` (tagged `service:ranking`) and `dark_mode`
+(no service). Hypocenter had no public URL, so it polled. `flagsmith/second_project.py` plays the people. The alerts
+were posted by hand in Alertmanager's format, since there's no Northwind workload.
+
+- **Self-hosted Flagsmith allows one project per organisation** on the free plan: creating a second project in
+  "Hypocenter Demo" was refused (403, for the dashboard login and an admin API key alike). A new organisation with
+  its own API key was allowed. That's closer to the real case anyway: another team.
+- **Connect:** 3 flags, 2 mapped (description and tag), `dark_mode` listed as unmapped. Polling every 15 s; no
+  experiments, so verdicts rest on timing and the call path.
+- **Run 1, read-write:** the flag was turned on, and polling saw it 15 s later. The incident was confirmed 9 of 9,
+  with G9 reading "no experiment on search_v3: timing and path evidence only". After approval, Hypocenter turned
+  it off; 200 of 200 identities were served off; it landed APPLIED (Flagsmith's report) and was verified.
+- **A bug in the script, not the product:** it posted the second alert with a start time 20 s in the future. The
+  decision is stamped after the last alert, so the resolved alerts looked earlier than the fix. The verification
+  then read "Not what the graph copy predicted … cleared ()". After fixing the times: "As predicted on the graph
+  copy".
+- **Runs 2 to 4 found two real bugs.** Both scored 8 of 9 (G6, a rival survives):
+  - **The same flag changed again.** The earlier runs' `search_v3` on and off survived as rivals. Now a flag or
+    config change superseded by a later change to the same key, before the incident started, is ruled out with
+    the reason. Test: `test_a_flag_turned_on_off_and_on_again_is_judged_by_its_last_change`.
+  - **Cleared alerts from the last incident.** They counted as this one's first alert, so "search-api, no change"
+    looked like it was failing before the flag changed. An alert that cleared before an incident started is now
+    left out of it. Test: `test_alerts_that_cleared_before_an_incident_are_not_part_of_it`.
+
+  The planted-fault eval was rerun on the three held-out seeds after both fixes, and is unchanged: 94.5%, 96.8% and
+  96.5%. The RCAEval runs were not rerun.
+- **The decision clock:** a live decision is now stamped at the real time (and after the alerts it answers).
+  Before, it was the last alert plus 60 s, which could be in the future, so a person's change made right after
+  approving looked older than the approval.
+- **Run 5, read-write:** 9 of 9 on the fifth incident in the same tenant. Flag on to approved fix: 21 s.
+- **Read-only (`make northwind READ_ONLY=1`):** after approval, Flagsmith still had the flag on. Hypocenter wrote
+  nothing and said "turn search_v3 off" with the link. The person turned it off; polling saw it 9 s later; it landed
+  APPLIED, and the resolved alerts verified it.
+
+## The canary again, with its cost (22 Nov 2026)
+
+`make flagsmith-canary`:
+- Monitoring peaked at 3.4% and never paged.
+- The watchdog raised "v2 shoppers fail 31.7% vs 0.5% (n 63 and 1,093)" about 55 s into the 5% experiment.
+  Confirmed 9 of 9; Unhealthy.
+- After a 59 s read, approved: experiment paused, v2 at 0%, 200 of 200 on v1, APPLIED. Verified; Healthy.
+- The new cost line: 63 shoppers got v2 and 20 failed, all 20 because of it. With everyone on v2 over the same
+  window: about 367 failures instead of 26. Rollout to approved fix: 114 s.
