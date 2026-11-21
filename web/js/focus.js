@@ -1,0 +1,84 @@
+// Focus mode (Toggle Wars): one room. The nav shows only the incidents, the board shows the live incidents of the
+// tenant linked to Flagsmith (the built-in history folded away), and the start panel tells one story: a flag rollout
+// caught from Flagsmith's own numbers. The server turns it on when Flagsmith is linked (HYPOCENTER_FOCUS); a viewer
+// can leave it with /app?focus=off and come back with /app?focus=on.
+import { $, act, esc, state, tapi } from "./util.js";
+
+const KEY = "faultline.focus";
+
+// Decide focus from the server's setting and the viewer's choice, then dress the header for it.
+export function applyFocus() {
+  const q = new URLSearchParams(location.search).get("focus");
+  if (q === "on" || q === "off") { try { localStorage.setItem(KEY, q); } catch {} }
+  let pref = q;
+  if (!pref) { try { pref = localStorage.getItem(KEY); } catch {} }
+  const server = state.health?.focus || null;
+  state.focus = pref === "off" ? null : server || (pref === "on" ? "flagsmith" : null);
+  document.body.classList.toggle("focus", !!state.focus);
+  const nav = $(".sitenav");
+  if (state.focus) {
+    $(".brand").insertAdjacentHTML("beforeend", `<span class="focus-tag mono">× Flagsmith</span>`);
+    nav.insertAdjacentHTML("beforeend", `<a href="/app?focus=off" class="focus-out" title="Replays, the benchmark on real outages, the company graph, on-call">Everything else</a>`);
+    if (state.health?.flagsmith?.tenant) state.tenant = state.health.flagsmith.tenant;
+  } else if (server) {
+    nav.insertAdjacentHTML("afterbegin", `<a href="/app?focus=on" class="focus-in">Flagsmith view</a>`);
+  }
+  return state.focus;
+}
+
+export const isLive = (i) => i.source === "alertmanager";
+
+export function focusStart() {
+  $("#case").innerHTML = `<div class="start fade-in focus-start">
+    <span class="label">Hypocenter × Flagsmith</span>
+    <h1 class="serif">Checkout just broke. Two flags changed in the last minute. Which one did it, and is it safe to turn off?</h1>
+    <p>Hypocenter is an on-call agent. It reads Flagsmith's own experiment results as evidence, names the flag that hurts
+      users, and asks a person before turning it off. Then it checks what Flagsmith really serves.</p>
+    <div id="fs-live" class="fs-live"></div>
+    <section class="sec"><div class="label-row"><h3 class="label">The story in three beats</h3></div>
+      <ol class="loop">
+        <li><b>Roll out from a prompt.</b> Ask Claude Code to ship a flag to 5% of users. <span class="mono">guarded_rollout</span>
+          checks the service first, then starts a Flagsmith experiment with an error metric that must not go up.</li>
+        <li><b>Caught at 5%, before anyone pages.</b> Too small for monitoring to notice. The watchdog reads Flagsmith's
+          verdict on that metric and raises the alert itself.</li>
+        <li><b>Two flags, one guilty.</b> Timing can't tell them apart; each flag's experiment can. The fix turns off only
+          the guilty variant, and Hypocenter checks what users are served afterwards.</li>
+      </ol></section>
+    <section class="sec"><div class="label-row"><h3 class="label">Run it</h3></div>
+      <pre class="run mono">make flagsmith-demo     # two flags, one guilty
+make flagsmith-canary   # a 5% canary, caught from Flagsmith's numbers</pre>
+      <p class="small faint">Docker only: self-hosted Flagsmith, a small real shop with a real bug behind a flag, Prometheus
+        and Alertmanager. New incidents appear on the left by themselves.</p></section>
+    <p class="small faint">The rest of Hypocenter (replays, the benchmark on real outages, the company graph) is under
+      <a class="link" href="/app?focus=off">Everything else</a>.</p>
+  </div>`;
+  return live();
+}
+
+// The live strip: is Flagsmith linked, what the watchdog is watching, its last alert, the latest live incident.
+export async function live() {
+  const el = $("#fs-live");
+  if (!el) return;
+  const fs = state.health?.flagsmith || {};
+  if (!fs.linked || fs.tenant !== state.tenant) {
+    el.innerHTML = `<div class="fl-status"><div class="fl-row"><i class="dot"></i><b>Flagsmith isn't linked yet.</b></div>
+      <p class="small faint"><span class="mono">make flagsmith-up</span> starts a self-hosted Flagsmith and links it;
+      <span class="mono">make flagsmith-demo</span> runs the whole story.</p></div>`;
+    return;
+  }
+  let w = null;
+  try { w = await tapi("/flagsmith/watchdog"); } catch {}
+  if (!$("#fs-live")) return;       // a case opened meanwhile
+  const latest = state.board.filter(isLive).sort((a, b) => b.started - a.started)[0];
+  const last = w?.raised?.at(-1);
+  const watching = w?.watching || [];
+  el.innerHTML = `<div class="fl-status">
+    <div class="fl-row"><i class="dot ok"></i><b>Flagsmith linked</b>${fs.dashboard ? ` <a class="link" href="${esc(fs.dashboard)}" target="_blank" rel="noopener">open Flagsmith ↗</a>` : ""}</div>
+    <div class="fl-row"><i class="dot ${w?.running && watching.length ? "on" : ""}"></i><b>Watchdog</b>
+      <span>${!w?.running ? "off" : watching.length ? `watching ${watching.map((x) => `<span class="mono">${esc(x.flag)}</span>`).join(", ")}` : "no experiment is serving a variant right now"}</span></div>
+    ${last ? `<div class="fl-row"><i class="dot hot"></i><b>Last guardrail alert</b> <span class="small">${esc(last.summary)}</span></div>` : ""}
+    ${latest ? `<button class="btn solid" id="fs-latest">Open the latest live incident · ${esc(latest.id)}</button>`
+      : `<p class="small faint">No live incident yet.</p>`}
+  </div>`;
+  $("#fs-latest")?.addEventListener("click", () => act.openIncident(latest.id));
+}

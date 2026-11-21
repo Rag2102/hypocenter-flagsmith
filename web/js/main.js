@@ -7,6 +7,7 @@ import { loadCompany, showService, wireCompany } from "./company.js";
 import { openIncident, runAgents } from "./casefile.js";
 import { dismiss, run, samples } from "./ask.js";
 import { play } from "./tour.js";
+import { applyFocus, focusStart, live } from "./focus.js";
 
 const TABS = ["board", "memory", "company"];
 
@@ -95,6 +96,7 @@ async function switchTenant(t) {
 
 /* ---------- right panel when no case is open ---------- */
 function start() {
+  if (state.focus) { focusStart(); graph.showSystem(); return; }
   const box = $("#case");
   const cur = state.tenants.find((t) => t.id === state.tenant);
   const blurb = {
@@ -221,8 +223,17 @@ function wire() {
   if (q.get("tenant")) state.tenant = q.get("tenant");
   await health();
   setInterval(health, 5000);
+  applyFocus();                                   // may pin the tenant to the one linked to Flagsmith
   try { await switchTenant(state.tenant); } catch { await switchTenant("kestrel"); }
   if (q.get("incident")) await act.openIncident(q.get("incident")).catch(() => {});
+  if (state.focus) {
+    // live incidents arrive from Flagsmith and monitoring while the room is open: keep the board current
+    setInterval(async () => {
+      if (document.hidden) return;
+      try { await loadBoard({ quiet: true }); if (!state.selected) live(); } catch {}
+    }, 8000);
+    return;
+  }
   if (["memory", "company"].includes(q.get("tab"))) setTab(q.get("tab"));
   if (q.get("demo") === "1") setTimeout(play, 1200);
 })();

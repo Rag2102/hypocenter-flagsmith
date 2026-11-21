@@ -556,3 +556,23 @@ details.hyp > summary::-webkit-details-marker { display: none; }
 .fs-bar.bad { background: var(--accent); } .fs-bar.ctl { background: var(--line-2); }
 .fs-trail { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
 .fs-trail li { margin: 3px 0; }
+
+/* focus mode (Toggle Wars): one room. Only the incidents in the nav, no tenant picker, no other tabs, no tour. */
+body.focus .sitenav a:not([href="/app"]):not(.focus-out), body.focus .tsel, body.focus #tour-btn, body.focus .left .tabs { display: none; }
+.focus-tag { align-self: center; padding: 2px 7px; border: 1px solid var(--accent-line); border-radius: 999px; color: var(--accent); font-size: 11px; letter-spacing: 0; }
+.sitenav a.focus-out { color: var(--dim); }
+.sitenav a.focus-in { color: var(--accent); }
+.fl-status { display: grid; gap: 8px; margin: 14px 0 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.fl-status .btn.solid { justify-self: start; margin-top: 4px; }
+.fl-status p { margin: 0; }
+.fl-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; font-size: 13.5px; }
+.fl-row .dot { flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
+.fl-row .dot.ok, .fl-row .dot.on { background: var(--green); }
+.fl-row .dot.on { box-shadow: 0 0 0 3px var(--green-soft); }
+.fl-row .dot.hot { background: var(--accent); }
+pre.run { margin: 4px 0 8px; padding: 10px 12px; background: var(--sunk); border-left: 2px solid var(--accent-line); font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+details.builtin { margin-top: 18px; }
+details.builtin summary { cursor: pointer; list-style: none; padding: 6px 0; }
+details.builtin summary::-webkit-details-marker { display: none; }
+details.builtin summary::before { content: "▸ "; color: var(--dim); }
+details.builtin[open] summary::before { content: "▾ "; }

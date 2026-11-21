@@ -13,7 +13,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-271%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-274%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 <img src="docs/img/toggle-wars-case.png" width="450" align="right" alt="Hypocenter's case file for a live incident. The stamp reads FLAG GUILTY: TURN IT OFF. The Flagsmith card below it shows new_payment_flow guilty (v2 shoppers 32% failing against 0.6% without it) and checkout_copy_v2 cleared (5.8% against 7.2%), then Feature Health unhealthy and healthy, and the fix: 200 of 200 users served v1">
@@ -48,7 +48,8 @@ You need Docker and nothing else: no Flagsmith account, no API keys. It starts:
 - **Hypocenter**.
 
 The script does what a person would do, the rollout and the approval, and otherwise only watches. You can watch too:
-- the incident room at **http://localhost:8090/app**;
+- the incident room at **http://localhost:8090** (it opens in focus mode: only the live incidents, the Flagsmith
+  story beside them; *Everything else* in the nav shows the rest of Hypocenter);
 - Flagsmith at **http://localhost:8000** (the login is in `flagsmith/local-credentials.env`);
 - Prometheus at **:9090**.
 
@@ -201,7 +202,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->271<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->274<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 ```
 

@@ -12,8 +12,8 @@ from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -159,13 +159,27 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 271, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 274, "planted": "94.5–96.8%", "real": "292/360"}
+
+
+def focus() -> str | None:
+    """Focus mode (Toggle Wars): the app shows one room, the incidents of the tenant linked to Flagsmith, and hides
+    everything else Hypocenter does. HYPOCENTER_FOCUS=flagsmith turns it on, =off turns it off; by default it is on
+    whenever Flagsmith is linked. A viewer can still leave it (/app?focus=off)."""
+    v = os.environ.get("HYPOCENTER_FOCUS", "auto").strip().lower()
+    if v in ("off", "0", "no", "none"):
+        return None
+    if v == "flagsmith" or flagsmith.linked(flagsmith.cfg()["tenant"]):
+        return "flagsmith"
+    return None
 
 
 @app.get("/api/health")
 def health():
+    c = flagsmith.cfg()
     return {"ok": True, "graphs": list_tenants(), "claude": agent.claude_available(), "model": agent.MODEL,
-            "now": tools.now(), "proof": PROOF, "public": PUBLIC}
+            "now": tools.now(), "proof": PROOF, "public": PUBLIC, "focus": focus(),
+            "flagsmith": {"tenant": c["tenant"], "linked": flagsmith.linked(c["tenant"]), "dashboard": c["dashboard"]}}
 
 
 # What each company's data is, said plainly in the UI next to its name.
@@ -761,8 +775,16 @@ def run_proofs():
     return site.prove_fixes(_g("kestrel"))
 
 
+@app.get("/", include_in_schema=False)
+def home(focus_: str | None = Query(None, alias="focus")):
+    """In focus mode the front door is the incident room; the full landing page stays at /hypocenter."""
+    if focus() and focus_ != "off":
+        return RedirectResponse("/app", status_code=307)
+    return FileResponse(WEB / "landing.html")
+
+
 # path -> page; every page but the incident room is a static file around the same API
-PAGES = {"/": "landing.html", "/app": "index.html", "/oncall": "oncall.html", "/explore": "explore.html",
+PAGES = {"/hypocenter": "landing.html", "/app": "index.html", "/oncall": "oncall.html", "/explore": "explore.html",
          "/break": "break.html", "/replay": "replay.html", "/results": "results.html", "/preflight": "preflight.html"}
 
 

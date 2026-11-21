@@ -127,6 +127,7 @@ watchdog tick, need `X-Hypocenter-Token`.
 | `FLAGSMITH_WEBHOOK_SECRET` | the environment webhook's secret |
 | `FLAGSMITH_SERVICES` | which service each flag belongs to (`new_payment_flow=payments,...`); otherwise `service: <name>` in the flag's description |
 | `FLAGSMITH_DASHBOARD_URL` | where the case file's "open in Flagsmith" link points |
+| `HYPOCENTER_FOCUS` | focus mode: `flagsmith` on, `off` off; by default on whenever Flagsmith is linked. The front door is then the incident room, with only the linked tenant's live incidents (the full landing page stays at `/hypocenter`). A viewer can leave it with `/app?focus=off` and come back with `/app?focus=on`. |
 
 ## Tests
 

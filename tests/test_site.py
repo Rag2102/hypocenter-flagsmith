@@ -35,7 +35,7 @@ def _tt(method: str) -> tuple[float, float]:
     return float(ac1_ours if ac1_ours != "–" else ac1_pub), float(avg_ours if avg_ours != "–" else avg_pub)
 
 
-PAGES = {"/": "landing.js", "/app": "main.js", "/oncall": "oncall.js", "/explore": "explore.js", "/break": "break.js",
+PAGES = {"/": "landing.js", "/hypocenter": "landing.js", "/app": "main.js", "/oncall": "oncall.js", "/explore": "explore.js", "/break": "break.js",
          "/replay": "replay.js", "/results": "results.js", "/preflight": "preflight.js"}
 
 
@@ -69,3 +69,37 @@ def test_the_headline_numbers_match_the_eval():
     from faultline.api import PROOF
     hit, n = (int(x) for x in PROOF["real"].split("/"))
     assert n == 360 and round(hit / n, 2) == ac1          # the header badge in the app says the same thing
+
+
+LINKED = {"FLAGSMITH_URL": "http://flagsmith.internal:8000", "FLAGSMITH_API_KEY": "k", "FLAGSMITH_ENVIRONMENT": "e",
+          "FLAGSMITH_TENANT": "kestrel"}
+
+
+def test_focus_mode_is_off_until_flagsmith_is_linked(monkeypatch):
+    for k in (*LINKED, "HYPOCENTER_FOCUS"):
+        monkeypatch.delenv(k, raising=False)
+    with _client() as c:
+        assert c.get("/api/health").json()["focus"] is None
+        assert "/static/js/landing.js" in c.get("/", follow_redirects=False).text
+        for k, v in LINKED.items():
+            monkeypatch.setenv(k, v)
+        h = c.get("/api/health").json()
+        assert h["focus"] == "flagsmith" and h["flagsmith"] == {"tenant": "kestrel", "linked": True, "dashboard": ""}
+
+
+def test_in_focus_mode_the_front_door_is_the_incident_room_and_the_full_site_stays_reachable(monkeypatch):
+    monkeypatch.setenv("HYPOCENTER_FOCUS", "flagsmith")
+    with _client() as c:
+        r = c.get("/", follow_redirects=False)
+        assert r.status_code == 307 and r.headers["location"] == "/app"
+        assert "/static/js/landing.js" in c.get("/?focus=off").text
+        assert "/static/js/landing.js" in c.get("/hypocenter").text
+
+
+def test_focus_mode_can_be_turned_off_even_when_linked(monkeypatch):
+    for k, v in LINKED.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv("HYPOCENTER_FOCUS", "off")
+    with _client() as c:
+        assert c.get("/api/health").json()["focus"] is None
+        assert c.get("/", follow_redirects=False).status_code == 200

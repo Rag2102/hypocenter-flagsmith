@@ -25,7 +25,9 @@ export const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many
 
 export const hhmm = (ts) => new Date(ts * 1000).toISOString().slice(11, 16) + " UTC";
 export function ago(ts) {
-  const m = Math.round(((state.health?.now ?? ts) - ts) / 60);
+  // the built-in world runs on the seed's frozen clock; anything after it (live alerts) is measured in real time
+  const frozen = state.health?.now ?? ts;
+  const m = Math.round(((ts > frozen ? Date.now() / 1000 : frozen) - ts) / 60);
   if (m < 90) return `${Math.max(m, 0)} min ago`;
   if (m < 60 * 36) return `${Math.round(m / 60)} h ago`;
   return `${Math.round(m / 1440)} days ago`;
