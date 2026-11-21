@@ -1593,7 +1593,11 @@ def evidence_gate(g: Graph, incident_id: str, ranking: dict | None = None, findi
         checks.append({**_check("G9", False, f"The experiment on {', '.join(harmful)} says it hurts its users, but the verdict "
                                              f"blames {_label(lead)}: look at the flag", flag_q), "harmful": harmful})
     elif mine:
-        checks.append({**mine, "queries": flag_q})
+        rivals = [k for k in cleared_keys if k != lead_key]
+        checks.append({**mine, "queries": flag_q, "cleared": rivals,
+                       "detail": mine["detail"] + (f". The other flag{'s' if len(rivals) > 1 else ''} changed then, {', '.join(rivals)}, "
+                                                  f"{'are' if len(rivals) > 1 else 'is'} cleared by {'their' if len(rivals) > 1 else 'its'} own experiment"
+                                                  if rivals and mine["passed"] else "")})
     elif lead:
         checks.append({**_check("G9", True, ("no experiment on " + lead["change"]["key"] + ": timing and path evidence only")
                              if lead_flag else ("not a flag" + (f"; the experiments clear {', '.join(cleared)}" if cleared

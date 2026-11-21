@@ -17,10 +17,10 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 ![Hypocenter's case file for INC-501: the stamp reads FLAG GUILTY: TURN IT OFF, with Flagsmith's numbers underneath](docs/img/toggle-wars-stamp.png)
 
-*The case file for a real incident (`make flagsmith-demo`): a real bug behind the flag, real Prometheus alerts. The
-stamp's numbers come from Flagsmith's experiment on 1,944 shoppers: 33% of v2 shoppers failed checkout against 0.6%
-of shoppers without it, and Flagsmith puts the chance that v2 is better at 0.1%. Your run's numbers will differ a
-little.*
+*The case file for a real incident (`make flagsmith-demo`): a real bug behind one flag, a harmless second flag changed
+in the same minute, real Prometheus alerts. The stamp's numbers come from Flagsmith's experiment on 1,977 shoppers: 28%
+of v2 shoppers failed checkout against 0.3% without it, and Flagsmith puts the chance that v2 is better at 1.5%. The
+other flag, `checkout_copy_v2`, is cleared by its own experiment. Your run's numbers will differ a little.*
 
 ## Try it
 
@@ -44,10 +44,11 @@ Then it does the two things a person would do, the rollout and the approval, and
 | Step | What happens | Who does it |
 |---|---|---|
 | 1 | Flagsmith starts an experiment: `new_payment_flow` v2 goes to 20% of shoppers | a person (the script) |
+| 1b | 5 s later, a second experiment starts: `checkout_copy_v2`, a new pay-button label on checkout, 50/50. It is harmless, and it's the decoy | a person (the script) |
 | 2 | v2 shoppers start failing: every provider call slower than 0.3 s times out | the bug |
 | 3 | Prometheus sees the error ratio climb. Alertmanager pages for payments, then checkout | monitoring |
-| 4 | Hypocenter opens an incident, refreshes **Flagsmith's experiment results**, and investigates | Hypocenter |
-| 5 | The verdict is **confirmed, 9 of 9 checks**: the flag did it. Flagsmith's dashboard shows `new_payment_flow` as **Unhealthy**, with the evidence and a link to the case | Hypocenter → Flagsmith |
+| 4 | Hypocenter opens an incident, refreshes **Flagsmith's results for both experiments**, and investigates | Hypocenter |
+| 5 | The verdict is **confirmed, 9 of 9 checks**: `new_payment_flow` did it, and `checkout_copy_v2` is cleared (next section). Flagsmith's dashboard shows `new_payment_flow` as **Unhealthy**, with the evidence and a link to the case | Hypocenter → Flagsmith |
 | 6 | A person approves the fix. Hypocenter stops v2 inside Flagsmith, then asks Flagsmith what 200 users are served now: **all of them get v1** | a person, then Hypocenter |
 | 7 | The errors stop. Prometheus resolves the alerts, Alertmanager sends the recovery, Hypocenter verifies the fix, and Flagsmith marks the flag **Healthy** again | monitoring → Hypocenter → Flagsmith |
 
@@ -112,11 +113,31 @@ alert, no rival survives, every claim checks out, and nothing failing is unlinke
 - **The verdict blames something else:** but an experiment says a flag hurts its users, so G9 fails and the stamp
   says **Caution: look at the flag**.
 
-**The decoy that G9 clears.** In INC-302 (mobile logins failing), the flag `profile_v2_reads` went to 10% of users
-63 minutes before the outage, so on timing alone it looks guilty. Its experiment says otherwise: 2.0% of users with
-it hit login errors, against 2.1% of users without it. G9 clears it, and the verdict stays on the real cause, an auth
-deploy. *This incident is from Kestrel Pay, the built-in synthetic company, so its experiment is labelled
-"simulated". The live incident above uses real Flagsmith results.*
+### Two flags, one guilty (the live demo)
+
+Two experiments start in the same minute, and checkout starts failing:
+
+| | `checkout_copy_v2` | `new_payment_flow` |
+|---|---|---|
+| What it changes | the pay button's label, on **checkout** | the payment provider client, on **payments** |
+| When | the **newest** change: 5 s after the other, just before the outage | 5 s earlier |
+| Where | on the very service that's failing | one hop down |
+| On timing alone | looks guiltier | looks less likely |
+| What the call graph says | the failure started below it, in payments, before checkout alerted | the alerts climb from it: payments, then checkout |
+| What Flagsmith's experiment says | **no difference**: 6.2% of its shoppers failed vs 5.4% without it (95% CI −27% to +60%) | **worse**: 28% of its shoppers failed vs 0.3% without it (chance it's better 1.5%) |
+| Verdict | **cleared** (fails G3, G4, G5 and G9) | **guilty**, all 9 checks |
+
+*From the run on 21 Nov 2026 (`make flagsmith-demo`): 1,803 shoppers in the label test, 1,977 in the payment
+experiment. Your numbers will differ a little.*
+
+The two kinds of evidence come from different places and agree. The call graph and the alert order are Hypocenter's;
+the experiment is a random split, so it is Flagsmith's own proof that the label didn't hurt anyone. When they agree,
+the verdict is as strong as it gets. When they don't, G9 fails and the stamp says *Caution*.
+
+**The same check on the built-in data.** In Kestrel Pay's INC-302 (mobile logins failing), the flag
+`profile_v2_reads` went to 10% of users 63 minutes before the outage. Its experiment shows no difference (2.0% vs
+2.1%), so G9 clears it and the verdict stays on an auth deploy. Kestrel is synthetic, so that experiment is labelled
+"simulated".
 
 Every verdict goes through <!-- claim:gate.checks -->9<!-- /claim --> named checks, each with the query that decided
 it, before it is called proven. The stamp sums them up:

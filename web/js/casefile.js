@@ -192,7 +192,8 @@ function stampHtml(out, top) {
     [cls, word, sub] = ["warn", "Caution: leading, not proven", esc(gt.headline)];
   } else if (kind === "flag") {
     [cls, word, sub] = ["bad", x?.verdict === "worse" ? "Flag guilty: turn it off" : "Flag guilty",
-      x?.verdict === "worse" ? `${esc(x.key)}: ${evidence}` : `${esc(top.change.key || top.change.id)}: no experiment, timing and path evidence only`];
+      (x?.verdict === "worse" ? `${esc(x.key)}: ${evidence}` : `${esc(top.change.key || top.change.id)}: no experiment, timing and path evidence only`)
+      + (g9?.cleared?.length ? ` · ${esc(g9.cleared.join(", "))} cleared by its experiment` : "")];
   } else if (kind) {
     [cls, word, sub] = ["bad", `${kind === "deploy" ? "Deploy" : kind === "config" ? "Config change" : "Change"} guilty`,
       `${esc(top.change.id)} passes all ${gt.total} checks` + (g9?.cleared?.length ? ` · flag ${esc(g9.cleared.join(", "))} cleared by its experiment` : "")];

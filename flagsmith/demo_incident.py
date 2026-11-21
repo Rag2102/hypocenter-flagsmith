@@ -89,9 +89,10 @@ def open_incidents():
 say(0, "the shop is running: shoppers check out through checkout -> payments -> provider")
 wait("shop traffic", lambda: prom("sum(rate(checkout_requests_total[20s]))") > 1, every=3)
 print(f"    {prom('sum(rate(checkout_requests_total[20s]))'):.1f} checkouts/s, error rates {error_rates()}, firing {firing()}")
+FLAGS = {fid: "new_payment_flow", s["copy_feature"]: "checkout_copy_v2"}
 st, exps = fs.get(f"/api/v1/environments/{ek}/experiments/")
 for e in exps.get("results", exps):
-    if (e["feature"]["id"] if isinstance(e["feature"], dict) else e["feature"]) == fid and e["status"] in ("running", "paused", "created"):
+    if (e["feature"]["id"] if isinstance(e["feature"], dict) else e["feature"]) in FLAGS and e["status"] in ("running", "paused", "created"):
         # Zero the rollout before completing: Flagsmith keeps a completed experiment's variants live and then refuses
         # to change them (flagsmith/FINDINGS.md, "completing an experiment strands its variant").
         full = fs.get(f"/api/v1/environments/{ek}/experiments/{e['id']}/")[1]
@@ -111,17 +112,29 @@ wait("a quiet baseline (nothing firing, errors under 2%)",
 post(f"{HYPO}/api/reset", {})
 before = {i["id"] for i in open_incidents()}
 
-# 1. the rollout (a person) ----------------------------------------------------------------------------------------
-say(1, "Flagsmith: an experiment puts new_payment_flow v2 in front of 20% of shoppers")
-st, exp = fs.post(f"/api/v1/environments/{ek}/experiments/", {
-    "feature": fid, "name": f"new_payment_flow v2 at 20% ({time.strftime('%H:%M')})",
-    "hypothesis": "The v2 payment flow does not increase checkout errors.",
-    "metrics": [{"metric": str(s["metric"]), "expected_direction": "not_increase"}],
-    "experiment_rollout": {"enabled": True, "rollout_percentage": 100, "feature_state_value": {"type": "string", "value": "v1"},
-                           "multivariate_feature_state_values": [{"multivariate_feature_option": s["mv_v2"], "percentage_allocation": 20}]}})
-assert st == 201, (st, exp)
-st, started = fs.post(f"/api/v1/environments/{ek}/experiments/{exp['id']}/start/")
-print(f"    experiment {exp['id']} {started.get('status')} at {started.get('started_at')}")
+# 1. two rollouts (a person) ----------------------------------------------------------------------------------------
+
+
+def experiment(feature, option, control, pct, name, hypothesis):
+    st, exp = fs.post(f"/api/v1/environments/{ek}/experiments/", {
+        "feature": feature, "name": f"{name} ({time.strftime('%H:%M')})", "hypothesis": hypothesis,
+        "metrics": [{"metric": str(s["metric"]), "expected_direction": "not_increase"}],
+        "experiment_rollout": {"enabled": True, "rollout_percentage": 100,
+                               "feature_state_value": {"type": "string", "value": control},
+                               "multivariate_feature_state_values": [{"multivariate_feature_option": option, "percentage_allocation": pct}]}})
+    assert st == 201, (st, exp)
+    st, started = fs.post(f"/api/v1/environments/{ek}/experiments/{exp['id']}/start/")
+    print(f"    experiment {exp['id']} {started.get('status')} at {started.get('started_at')}")
+    return exp, started
+
+
+say(1, "Flagsmith: payments' new_payment_flow v2 goes to 20% of shoppers")
+exp, started = experiment(fid, s["mv_v2"], "v1", 20, "new_payment_flow v2 at 20%",
+                          "The v2 payment flow does not increase checkout errors.")
+time.sleep(5)
+say(1, "Flagsmith: 5 s later, checkout's pay-button label test starts, 50/50 (the newest change, on the failing service)")
+copy_exp, _ = experiment(s["copy_feature"], s["copy_mv_v2"], "Pay now", 50, "checkout_copy_v2 label test",
+                         "The new pay-button label does not increase checkout errors.")
 
 # 2. monitoring pages, Hypocenter investigates (nobody touches anything) ------------------------------------------
 say(2, "watching: Prometheus sees it, Alertmanager pages Hypocenter, Hypocenter investigates")
@@ -135,6 +148,11 @@ wait("the investigation", lambda: (get(f"{HYPO}/api/{TENANT}/incidents/{inc}").g
 gate = get(f"{HYPO}/api/{TENANT}/incidents/{inc}/gate")
 print(f"    verdict: {gate['verdict']} | leader {gate['leader']} | {gate['passed']}/{gate['total']}")
 print("    G9:", next((c["detail"] for c in gate["checks"] if c["id"] == "G9"), None))
+for row in gate.get("sweep") or []:
+    print(f"    suspect {row['label']:<44} {row['status']:<10} {'fails ' + ', '.join(row['failed']) if row['failed'] else ''}")
+decoy = next((r for r in gate.get("sweep") or [] if "checkout_copy_v2" in (r.get("detail") or "")), None)
+if decoy:
+    print("    the decoy:", decoy["detail"][:400])
 
 # 3. Feature Health -------------------------------------------------------------------------------------------------
 say(3, "Flagsmith Feature Health for new_payment_flow")

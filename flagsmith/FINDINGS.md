@@ -171,3 +171,20 @@ Only deleting the `FeatureSegment` in the Django shell cleared it (300 of 300 ba
 - `demo_incident.py` zeroes a rollout before it completes an experiment.
 
 The draft issue in `upstream-issue-kill-switch.md` covers this too.
+
+## Two flags, one guilty (21 Nov 2026, `make flagsmith-demo`)
+
+Two experiments 5 s apart:
+- `new_payment_flow`: v2 at 20%, the broken provider client.
+- `checkout_copy_v2`: a pay-button label on checkout, 50/50, harmless. Checkout evaluates it with
+  `get_experiment_flag`, so its exposures are recorded.
+
+The label test is the newest change, and it's on the failing service.
+
+| Suspect | Gate | Flagsmith's experiment on `checkout_error` |
+|---|---|---|
+| F-7000008 `new_payment_flow` | **leader, 9 of 9** | v2 28% vs 0.3% (n 379 and 1,598), chance to beat control 1.5% |
+| F-7000009 `checkout_copy_v2` | **rejected**: G3 (something below it was failing first), G4 (alert chain 0.5), G5 (doesn't explain payments), G9 | v2 6.2% vs 5.4% (n 850 and 953), 95% CI −27% to +60%: no difference |
+
+Rollout to verified recovery: 210 s. The judge's confidence was medium (77%), lower than with one flag, because two
+flags changed in the same minute. The gate still confirmed, since the alert path and both experiments agree.

@@ -5,7 +5,8 @@
   - an organisation API key named "hypocenter" (Hypocenter's changes show up as made by it)
   - event storage in Flagsmith's own Postgres (warehouse connection postgres/flagsmith_database: without it events
     are refused; the "flagsmith" type routes results to ClickHouse, which a plain self-host doesn't have)
-  - flag `new_payment_flow` (multivariate, control v1, variant key v2; exposures carry the variant key)
+  - flag `new_payment_flow` (multivariate, control v1, variant key v2; exposures carry the variant key): the broken one
+  - flag `checkout_copy_v2` (pay-button label A/B test on checkout): the innocent one
   - metric `checkout_error` (occurrence, lower is better)
   - the environment webhook to Hypocenter (http://hypocenter.internal:8090/api/flagsmith/webhook) with a fresh secret
   - link.env for docker-compose.link.yml, shop.env for docker-compose.shop.yml, state.json.cache for demo_incident.py
@@ -89,21 +90,30 @@ if not any((c.get("config") or {}).get("source") == "flagsmith_database" for c i
     if st not in (200, 201):
         raise SystemExit(f"event storage failed {st}: {c}")
 
-st, feats = fs.get(f"/api/v1/projects/{proj['id']}/features/?search=new_payment_flow")
-feat = next((f for f in rows(feats) if f["name"] == "new_payment_flow"), None)
-if not feat:
-    st, feat = fs.post(f"/api/v1/projects/{proj['id']}/features/", {
-        "name": "new_payment_flow", "description": "checkout: new payment provider flow. service: payments",
-        "default_enabled": True, "initial_value": "v1",
-        "multivariate_options": [{"type": "unicode", "string_value": "v2", "key": "v2", "default_percentage_allocation": 0}]})
-    if st not in (200, 201):
-        raise SystemExit(f"flag failed {st}: {feat}")
-st, mv = fs.get(f"/api/v1/projects/{proj['id']}/features/{feat['id']}/mv-options/")
-v2 = next(o for o in rows(mv) if o.get("string_value") == "v2")
-if not v2.get("key"):   # whole-object PUT: a partial PATCH of an option is a 500 (Flagsmith #8306)
-    fs.put(f"/api/v1/projects/{proj['id']}/features/{feat['id']}/mv-options/{v2['id']}/",
-           {"type": "unicode", "string_value": "v2", "key": "v2", "feature": feat["id"],
-            "default_percentage_allocation": v2["default_percentage_allocation"]})
+def ensure_flag(name: str, description: str, control: str, variant: str) -> tuple[dict, dict]:
+    """A multivariate flag with a control value and one variant keyed `v2` (exposures carry the variant key)."""
+    st, feats = fs.get(f"/api/v1/projects/{proj['id']}/features/?search={name}")
+    feat = next((f for f in rows(feats) if f["name"] == name), None)
+    if not feat:
+        st, feat = fs.post(f"/api/v1/projects/{proj['id']}/features/", {
+            "name": name, "description": description, "default_enabled": True, "initial_value": control,
+            "multivariate_options": [{"type": "unicode", "string_value": variant, "key": "v2", "default_percentage_allocation": 0}]})
+        if st not in (200, 201):
+            raise SystemExit(f"flag {name} failed {st}: {feat}")
+    st, mv = fs.get(f"/api/v1/projects/{proj['id']}/features/{feat['id']}/mv-options/")
+    opt = next(o for o in rows(mv) if o.get("string_value") == variant)
+    if not opt.get("key"):   # whole-object PUT: a partial PATCH of an option is a 500 (Flagsmith #8306)
+        fs.put(f"/api/v1/projects/{proj['id']}/features/{feat['id']}/mv-options/{opt['id']}/",
+               {"type": "unicode", "string_value": variant, "key": "v2", "feature": feat["id"],
+                "default_percentage_allocation": opt["default_percentage_allocation"]})
+    return feat, opt
+
+
+# the broken one: payments' new provider client (its timeout has a units typo)
+feat, v2 = ensure_flag("new_payment_flow", "checkout: new payment provider flow. service: payments", "v1", "v2")
+# the innocent one: a new label on checkout's pay button, A/B tested at the same time
+copy, copy_v2 = ensure_flag("checkout_copy_v2", "checkout: pay button label test. service: checkout",
+                            "Pay now", "Complete secure checkout")
 
 metric = ensure(f"/api/v1/environments/{ek}/experiment-metrics/", f"/api/v1/environments/{ek}/experiment-metrics/",
                 {"name": "checkout_error", "description": "a checkout request failed", "aggregation": "occurrence",
@@ -119,13 +129,14 @@ if st not in (200, 201):
     raise SystemExit(f"webhook failed {st}: {r}")
 
 state = {"org": org["id"], "project": proj["id"], "env": env["id"], "env_key": ek, "feature": feat["id"],
-         "mv_v2": v2["id"], "metric": metric["id"], "admin_api_key": key}
+         "mv_v2": v2["id"], "metric": metric["id"], "admin_api_key": key,
+         "copy_feature": copy["id"], "copy_mv_v2": copy_v2["id"]}
 json.dump(state, open(HERE / "state.json.cache", "w"), indent=1)
 link = {"FLAGSMITH_URL": "http://flagsmith.internal:8000", "FLAGSMITH_API_KEY": key, "FLAGSMITH_ENVIRONMENT": ek,
         "FLAGSMITH_PROJECT": str(proj["id"]), "FLAGSMITH_TENANT": "kestrel", "FLAGSMITH_WEBHOOK_SECRET": secret,
-        "FLAGSMITH_SERVICES": "new_payment_flow=payments", "FAULTLINE_PUBLIC_URL": "http://localhost:8090"}
+        "FLAGSMITH_SERVICES": "new_payment_flow=payments,checkout_copy_v2=checkout", "FAULTLINE_PUBLIC_URL": "http://localhost:8090"}
 (HERE / "link.env").write_text("# written by flagsmith/bootstrap.py (local only)\n" + "".join(f"{k}={v}\n" for k, v in link.items()))
 (HERE / "shop.env").write_text("# written by flagsmith/bootstrap.py (local only)\n"
                                f"FLAGSMITH_ENVIRONMENT_KEY={ek}\nFLAGSMITH_API_URL=http://flagsmith.internal:8000/api/v1/\n")
-print(f"Flagsmith ready: project {proj['id']}, environment {ek}, flag new_payment_flow, metric checkout_error, "
+print(f"Flagsmith ready: project {proj['id']}, environment {ek}, flags new_payment_flow and checkout_copy_v2, metric checkout_error, "
       f"webhook -> {HOOK}. Dashboard: http://localhost:8000 ({json.dumps(CRED.name)} has the local login)")

@@ -105,9 +105,12 @@ class Handler(BaseHTTPRequestHandler):
 
 def checkout(body: dict) -> tuple[int, dict]:
     user = body["user"]
+    # The pay button's label is A/B tested (checkout_copy_v2). It changes what the shopper reads, nothing else.
+    copy = flagsmith().get_experiment_flag("checkout_copy_v2", identifier=user)
+    label = copy.value if copy.enabled and copy.value else "Pay now"
     try:
         paid = post(f"{PAYMENTS}/pay", body, timeout=10)
-        return 200, {"ok": True, "order_id": body["order_id"], "payment": paid}
+        return 200, {"ok": True, "order_id": body["order_id"], "button": label, "payment": paid}
     except urllib.error.HTTPError as e:
         why = json.loads(e.read() or b"{}").get("error", str(e))
     except Exception as e:                           # noqa: BLE001
