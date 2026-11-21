@@ -12,14 +12,15 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-258%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-260%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 ![Hypocenter's case file for INC-501: the stamp reads FLAG GUILTY: TURN IT OFF, with Flagsmith's numbers underneath](docs/img/toggle-wars-stamp.png)
 
-*The case file for a live incident (`make flagsmith-demo`). The stamp's numbers come from Flagsmith: 37% of v2 users
-failed checkout against 3.8% of users without it, and Flagsmith puts the chance that v2 is better under 0.1%. The
-simulated shoppers are random, so your run's numbers will differ a little.*
+*The case file for a real incident (`make flagsmith-demo`): a real bug behind the flag, real Prometheus alerts. The
+stamp's numbers come from Flagsmith's experiment on 1,944 shoppers: 33% of v2 shoppers failed checkout against 0.6%
+of shoppers without it, and Flagsmith puts the chance that v2 is better at 0.1%. Your run's numbers will differ a
+little.*
 
 ## Try it
 
@@ -27,25 +28,36 @@ simulated shoppers are random, so your run's numbers will differ a little.*
 make flagsmith-demo
 ```
 
-This needs Docker and nothing else: no Flagsmith account, no API keys. It runs these steps:
+This needs Docker and nothing else: no Flagsmith account, no API keys. It starts:
 
-1. Starts **self-hosted open-source Flagsmith** with Experimentation on.
-2. Sets it up from nothing (`flagsmith/bootstrap.py`).
-3. Starts Hypocenter linked to it.
-4. Plays one incident from start to finish:
+- **self-hosted open-source Flagsmith**, with Experimentation on, set up from nothing by `flagsmith/bootstrap.py`;
+- **a small real shop**, `checkout → payments → provider`, matching the call graph Hypocenter knows. `payments`
+  reads `new_payment_flow` through the **official Flagsmith SDK**, and its v2 code path has a **real bug**: a units
+  typo in the new payment client's timeout (`PROVIDER_TIMEOUT_MS / 10000`, 0.3 s instead of 3 s;
+  `flagsmith/shop/app.py`);
+- **shoppers** checking out all the time, about 25 a second. They are the only simulated part;
+- **Prometheus** scraping both services, and **Alertmanager** paging Hypocenter and sending recoveries;
+- **Hypocenter**, linked to Flagsmith.
 
-| Step | What happens |
-|---|---|
-| 1 | Flagsmith starts an experiment: `new_payment_flow` v2 goes to 20% of users |
-| 2 | 800 simulated shoppers check out through the **official Flagsmith Python SDK**. v2 breaks checkout for about 30% of its users |
-| 3 | **Flagsmith's Bayesian engine** judges the `checkout_error` metric |
-| 4 | Monitoring pages: payments first, then checkout. Hypocenter opens an incident and investigates it |
-| 5 | The verdict is **confirmed, 9 of 9 checks**: the flag did it. Flagsmith's dashboard shows `new_payment_flow` as **Unhealthy**, with Hypocenter's evidence and a link to the case |
-| 6 | A person approves the fix. Hypocenter stops v2 inside Flagsmith, then asks Flagsmith what 200 users are served now: **200 of 200 get v1** |
-| 7 | Monitoring reports recovery. The fix is verified, and Flagsmith marks the flag **Healthy** again |
+Then it does the two things a person would do, the rollout and the approval, and otherwise only watches:
 
-Then open the incident room at **http://localhost:8090/app** (incident INC-501) and the Flagsmith dashboard at
-**http://localhost:8000**. The local login is in `flagsmith/local-credentials.env`. `make flagsmith-down` stops both.
+| Step | What happens | Who does it |
+|---|---|---|
+| 1 | Flagsmith starts an experiment: `new_payment_flow` v2 goes to 20% of shoppers | a person (the script) |
+| 2 | v2 shoppers start failing: every provider call slower than 0.3 s times out | the bug |
+| 3 | Prometheus sees the error ratio climb. Alertmanager pages for payments, then checkout | monitoring |
+| 4 | Hypocenter opens an incident, refreshes **Flagsmith's experiment results**, and investigates | Hypocenter |
+| 5 | The verdict is **confirmed, 9 of 9 checks**: the flag did it. Flagsmith's dashboard shows `new_payment_flow` as **Unhealthy**, with the evidence and a link to the case | Hypocenter → Flagsmith |
+| 6 | A person approves the fix. Hypocenter stops v2 inside Flagsmith, then asks Flagsmith what 200 users are served now: **all of them get v1** | a person, then Hypocenter |
+| 7 | The errors stop. Prometheus resolves the alerts, Alertmanager sends the recovery, Hypocenter verifies the fix, and Flagsmith marks the flag **Healthy** again | monitoring → Hypocenter → Flagsmith |
+
+While it runs you can watch it in four places:
+- the incident room at **http://localhost:8090/app**;
+- the Flagsmith dashboard at **http://localhost:8000** (the local login is in `flagsmith/local-credentials.env`);
+- Prometheus at **http://localhost:9090**;
+- Alertmanager at **http://localhost:9093**.
+
+`make flagsmith-down` stops it all.
 
 ## The surprise: the kill switch that doesn't kill
 
@@ -165,7 +177,7 @@ of the public RCAEval benchmark. That write-up, with every measured number, is i
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->258<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->260<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks, in about two minutes
 ```
 
@@ -179,9 +191,11 @@ make judge-check   # build, start, every test, then the product's own checks, in
 
 ## Limits
 
-- **The traffic in the demo is simulated.** The 800 shoppers run through the real Flagsmith SDK against a real
-  Flagsmith, and Flagsmith's numbers are real, but the error rates are set by the demo script. The alerts are posted in
-  Alertmanager's format rather than coming from a live Prometheus.
+- **The shoppers and the payment provider are stand-ins.**
+  - The shoppers are a load generator. Everything they touch is real: the services, the bug, the Flagsmith SDK and
+    experiment, Prometheus and Alertmanager.
+  - The provider is a stub with a realistic latency spread. The bug is real code, but how often it bites depends on
+    that spread.
 - **G9 needs an experiment.** A flag rolled out without an experiment is judged on timing and the call graph only, and
   G9 says so.
 - **Flagsmith lets you refresh results at most every 5 minutes** per experiment, so a verdict can lag a fresh split by

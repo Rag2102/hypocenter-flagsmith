@@ -1,0 +1,45 @@
+# Kestrel's checkout path, for real: checkout -> payments -> provider, shoppers, Prometheus and Alertmanager.
+#   docker compose -f flagsmith/docker-compose.shop.yml -p hypo-shop up -d --build
+# Needs flagsmith/shop.env (written by flagsmith/bootstrap.py) and the hypocenter-flagsmith network.
+x-shop: &shop
+  build: ./shop
+  env_file: [shop.env]
+  networks: [default, hypocenter-flagsmith]
+  restart: unless-stopped
+
+services:
+  provider:
+    <<: *shop
+    environment: {ROLE: provider}
+  payments:
+    <<: *shop
+    environment: {ROLE: payments}
+    depends_on: [provider]
+  checkout:
+    <<: *shop
+    environment: {ROLE: checkout}
+    depends_on: [payments]
+    ports: ["127.0.0.1:8081:8080"]
+  shopper:
+    <<: *shop
+    command: ["python", "shopper.py"]
+    environment: {CONCURRENCY: "8"}
+    depends_on: [checkout]
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["127.0.0.1:9090:9090"]
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports: ["127.0.0.1:9093:9093"]
+    networks: [default, hypocenter-flagsmith]   # it pages Hypocenter at hypocenter.internal
+
+networks:
+  hypocenter-flagsmith:
+    external: true
+    name: hypocenter-flagsmith

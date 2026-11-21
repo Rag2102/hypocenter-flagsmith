@@ -69,9 +69,10 @@ def record_change(g: Graph, kind: str, service: str, summary: str, at, author: s
 # --- alerts from Alertmanager / Grafana ---------------------------------------------------------------------
 
 def _alert_id(a: dict) -> str:
-    # Alertmanager's fingerprint identifies the alert across firing and resolved posts; without one, the labels
-    # and start time do. Hashed to 8 characters so it reads like the other ids (A-1F3C09B2).
-    key = a.get("fingerprint") or repr(sorted((a.get("labels") or {}).items())) + str(a.get("startsAt"))
+    # One id per occurrence. Alertmanager's fingerprint is a hash of the labels, so it is the same every time that
+    # alert fires (CheckoutErrors today and next week); with the start time it names this occurrence, and the
+    # resolved post carries the same start time as the firing one. Hashed to 8 characters (A-1F3C09B2).
+    key = (a.get("fingerprint") or repr(sorted((a.get("labels") or {}).items()))) + str(a.get("startsAt"))
     return "A-" + hashlib.sha1(key.encode()).hexdigest()[:8].upper()
 
 

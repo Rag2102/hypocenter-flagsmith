@@ -1,60 +1,118 @@
-"""The Toggle Wars story, live, against the local self-hosted Flagsmith and the running Hypocenter (kestrel tenant).
+"""The Toggle Wars story, live, with nothing scripted but the shoppers.
 
-  1. Flagsmith: a fresh experiment puts new_payment_flow v2 in front of 20% of users
-  2. users: 800 through the official SDK; v2 breaks checkout for ~30% of its users, v1 for ~4%
-  3. Flagsmith computes its verdict on the checkout_error metric
-  4. monitoring: payments, then checkout, start paging (Alertmanager format) -> Hypocenter opens an incident and
-     investigates it: the flag change comes from Flagsmith, G9 reads Flagsmith's verdict
-  5. Hypocenter marks the flag unhealthy in Flagsmith (Feature Health) and proposes disable_flag
-  6. a person approves -> Hypocenter stops v2 in Flagsmith and checks what users are served
-  7. monitoring reports recovery -> the fix is verified and the flag is marked healthy again
+Running (docker-compose.shop.yml): checkout -> payments -> provider, shoppers checking out all the time, Prometheus
+scraping both services, Alertmanager paging Hypocenter. payments reads `new_payment_flow` through the Flagsmith SDK;
+its v2 path has a real bug (a units typo in the new provider client's timeout).
+
+This script does two things a person would do and otherwise only watches:
+  1. starts the Flagsmith experiment that puts v2 in front of 20% of shoppers
+  2. approves the fix Hypocenter proposes (after a minute, the time a person takes to read the case)
+Everything else happens on its own: Prometheus sees errors, Alertmanager pages, Hypocenter investigates (refreshing
+Flagsmith's results), marks the flag unhealthy, the fix stops v2 in Flagsmith, the errors stop, Prometheus resolves,
+Alertmanager sends the recovery, Hypocenter verifies it and marks the flag healthy.
 
     flagsmith/.venv/bin/python flagsmith/demo_incident.py
 """
 from __future__ import annotations
 
 import json
-import random
 import sys
 import time
+import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
 
-from fs import BASE, FS, login
+from fs import login
 
-HYPO = "http://localhost:8090"
+HYPO, PROM, AM = "http://localhost:8090", "http://localhost:9090", "http://localhost:9093"
 TENANT = "kestrel"
-USERS = int(sys.argv[1]) if len(sys.argv) > 1 else 800
+LIMIT_S = int(sys.argv[1]) if len(sys.argv) > 1 else 600
 s = json.load(open("state.json.cache"))
 ek, pid, fid = s["env_key"], s["project"], s["feature"]
 fs = login()
+t0 = time.time()
 
 
 def say(step, text):
-    print(f"\n[{step}] {text}")
+    print(f"\n[{step}] {time.time() - t0:5.0f}s  {text}", flush=True)
 
 
-def hypo(method, path, body=None):
-    req = urllib.request.Request(HYPO + path, data=json.dumps(body).encode() if body is not None else None, method=method,
-                                 headers={"Content-Type": "application/json"})
+def get(url):
+    try:
+        with urllib.request.urlopen(url, timeout=30) as r:
+            return json.loads(r.read() or b"null")
+    except Exception as e:                         # noqa: BLE001
+        return {"error": str(e)}
+
+
+def post(url, body):
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST", headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=120) as r:
-            return r.status, json.loads(r.read() or b"null")
+            return json.loads(r.read() or b"null")
     except urllib.error.HTTPError as e:
-        return e.code, e.read().decode()[:500]
+        return {"error": e.code, "body": e.read().decode()[:400]}
 
 
-iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat().replace("+00:00", "Z")  # noqa: E731
+def prom(q):
+    r = get(f"{PROM}/api/v1/query?query={urllib.parse.quote(q)}")
+    res = (r.get("data") or {}).get("result") or [] if isinstance(r, dict) else []
+    return float(res[0]["value"][1]) if res else 0.0
 
-# 1. a fresh experiment --------------------------------------------------------------------------------------
-say(1, "Flagsmith: new_payment_flow v2 goes to 20% of users, as an experiment on checkout_error")
+
+def error_rates():
+    return {svc: round(prom(f'sum(rate({svc}_requests_total{{outcome="error"}}[20s])) / sum(rate({svc}_requests_total[20s]))'), 3)
+            for svc in ("payments", "checkout")}
+
+
+def firing():
+    alerts = get(f"{AM}/api/v2/alerts?active=true")
+    return sorted(a["labels"].get("alertname") for a in alerts if isinstance(a, dict)) if isinstance(alerts, list) else []
+
+
+def wait(what, cond, limit=LIMIT_S, every=5, show=None):
+    while time.time() - t0 < limit:
+        out = cond()
+        if out:
+            return out
+        if show:
+            print("   ", show(), flush=True)
+        time.sleep(every)
+    raise SystemExit(f"gave up waiting for {what}")
+
+
+def open_incidents():
+    r = get(f"{HYPO}/api/{TENANT}/incidents?status=open")
+    return r if isinstance(r, list) else []
+
+
+# 0. a healthy baseline -------------------------------------------------------------------------------------------
+say(0, "the shop is running: shoppers check out through checkout -> payments -> provider")
+wait("shop traffic", lambda: prom("sum(rate(checkout_requests_total[20s]))") > 1, every=3)
+print(f"    {prom('sum(rate(checkout_requests_total[20s]))'):.1f} checkouts/s, error rates {error_rates()}, firing {firing()}")
 st, exps = fs.get(f"/api/v1/environments/{ek}/experiments/")
 for e in exps.get("results", exps):
     if (e["feature"]["id"] if isinstance(e["feature"], dict) else e["feature"]) == fid and e["status"] in ("running", "paused", "created"):
-        print("  end earlier experiment", e["id"], e["status"], fs.post(f"/api/v1/environments/{ek}/experiments/{e['id']}/complete/")[0])
-st, rows = fs.get(f"/api/v1/environments/{ek}/featurestates/?feature={fid}")
-row = next(r for r in rows["results"] if r.get("identity") is None and r.get("feature_segment") is None)
-FS(api_key=s["admin_api_key"]).patch(f"/api/v1/environments/{ek}/featurestates/{row['id']}/", {"enabled": True})
+        # Zero the rollout before completing: Flagsmith keeps a completed experiment's variants live and then refuses
+        # to change them (flagsmith/FINDINGS.md, "completing an experiment strands its variant").
+        full = fs.get(f"/api/v1/environments/{ek}/experiments/{e['id']}/")[1]
+        roll = full.get("experiment_rollout")
+        if roll:
+            fs.patch(f"/api/v1/environments/{ek}/experiments/{e['id']}/rollout/", {
+                "enabled": roll["enabled"], "rollout_percentage": roll["rollout_percentage"],
+                "feature_state_value": roll["feature_state_value"],
+                "multivariate_feature_state_values": [{"multivariate_feature_option": m["multivariate_feature_option"],
+                                                       "percentage_allocation": 0} for m in roll["multivariate_feature_state_values"]]})
+        fs.post(f"/api/v1/environments/{ek}/experiments/{e['id']}/complete/")
+wait("a quiet baseline (nothing firing, errors under 2%)",
+     lambda: not firing() and max(error_rates().values()) < 0.02, every=5,
+     show=lambda: f"{time.time() - t0:4.0f}s settling: error rates {error_rates()}, firing {firing()}")
+# A clean incident list: alerts left over from an earlier run would otherwise open (or already have opened) an
+# incident that this run's alerts attach to. POST /api/reset rebuilds the demo graphs (the Kestrel seed).
+post(f"{HYPO}/api/reset", {})
+before = {i["id"] for i in open_incidents()}
+
+# 1. the rollout (a person) ----------------------------------------------------------------------------------------
+say(1, "Flagsmith: an experiment puts new_payment_flow v2 in front of 20% of shoppers")
 st, exp = fs.post(f"/api/v1/environments/{ek}/experiments/", {
     "feature": fid, "name": f"new_payment_flow v2 at 20% ({time.strftime('%H:%M')})",
     "hypothesis": "The v2 payment flow does not increase checkout errors.",
@@ -63,97 +121,65 @@ st, exp = fs.post(f"/api/v1/environments/{ek}/experiments/", {
                            "multivariate_feature_state_values": [{"multivariate_feature_option": s["mv_v2"], "percentage_allocation": 20}]}})
 assert st == 201, (st, exp)
 st, started = fs.post(f"/api/v1/environments/{ek}/experiments/{exp['id']}/start/")
-t_start = time.time()
-print("  experiment", exp["id"], started.get("status"), "at", started.get("started_at"))
+print(f"    experiment {exp['id']} {started.get('status')} at {started.get('started_at')}")
 
-# 2. users -----------------------------------------------------------------------------------------------------
-say(2, f"{USERS} users check out through the Flagsmith SDK")
-from flagsmith import EventProcessorConfig, Flagsmith  # noqa: E402
+# 2. monitoring pages, Hypocenter investigates (nobody touches anything) ------------------------------------------
+say(2, "watching: Prometheus sees it, Alertmanager pages Hypocenter, Hypocenter investigates")
+new = wait("an incident in Hypocenter", lambda: next((i for i in open_incidents() if i["id"] not in before), None),
+           show=lambda: f"{time.time() - t0:4.0f}s error rates {error_rates()}, firing {firing()}")
+inc = new["id"]
+print(f"    {inc} opened: {new['title']}")
+# The incident exists before its investigation ends (Hypocenter opens it, then investigates in the same request):
+# wait for the investigation to be saved, or the gate would be read before Flagsmith's results are in.
+wait("the investigation", lambda: (get(f"{HYPO}/api/{TENANT}/incidents/{inc}").get("investigations") or None), every=2)
+gate = get(f"{HYPO}/api/{TENANT}/incidents/{inc}/gate")
+print(f"    verdict: {gate['verdict']} | leader {gate['leader']} | {gate['passed']}/{gate['total']}")
+print("    G9:", next((c["detail"] for c in gate["checks"] if c["id"] == "G9"), None))
 
-sdk = Flagsmith(environment_key=ek, api_url=f"{BASE}/api/v1/", enable_events=True,
-                event_processor_config=EventProcessorConfig(events_api_url=f"{BASE}/api/", flush_interval_seconds=2))
-rng, tally = random.Random(int(t_start)), {}
-for i in range(USERS):
-    uid = f"shopper-{exp['id']}-{i:04d}"
-    v = sdk.get_experiment_flag("new_payment_flow", identifier=uid).value
-    failed = rng.random() < (0.30 if v == "v2" else 0.04)
-    n, x = tally.get(v, (0, 0))
-    tally[v] = (n + 1, x + failed)
-    if failed:
-        sdk.track_event("checkout_error", identifier=uid)
-sdk.flush_events()
-print("  users, errors:", tally)
+# 3. Feature Health -------------------------------------------------------------------------------------------------
+say(3, "Flagsmith Feature Health for new_payment_flow")
+started_iso = started.get("started_at") or ""
 
-# 3. Flagsmith's verdict -----------------------------------------------------------------------------------------
-say(3, "Flagsmith computes its verdict")
-base = f"/api/v1/environments/{ek}/experiments/{exp['id']}"
-time.sleep(3)
-print("  refresh", fs.post(base + "/exposures/refresh/")[0], fs.post(base + "/results/refresh/")[0])
-for _ in range(60):
-    st, res = fs.get(base + "/results/")
-    r = res["results"]
-    if r.get("payload") and r.get("as_of", "") >= r.get("refresh_requested_at", ""):
-        break
-    time.sleep(2)
-m = (r.get("payload") or {}).get("metrics", [{}])[0]
-print("  ", json.dumps({"variants": m.get("variants"), "inference": m.get("inference")}))
 
-# 4. monitoring pages --------------------------------------------------------------------------------------------
-say(4, "monitoring: payments then checkout start paging; Hypocenter opens an incident and investigates")
-now = time.time()
-t_pay = t_start + 0.5 * (now - t_start)     # the errors start after v2 reached users: payments first, then checkout
-t_chk = t_start + 0.75 * (now - t_start)
-alerts = [
-    {"labels": {"alertname": "PaymentsErrors", "service": "payments", "severity": "critical"},
-     "annotations": {"summary": "payments 5xx 27% on the v2 provider path"}, "startsAt": iso(t_pay), "fingerprint": f"tw-pay-{exp['id']}"},
-    {"labels": {"alertname": "CheckoutErrors", "service": "checkout", "severity": "critical"},
-     "annotations": {"summary": "checkout failures 6% (SLO 1%)"}, "startsAt": iso(t_chk), "fingerprint": f"tw-chk-{exp['id']}"},
-]
-st, out = hypo("POST", f"/api/{TENANT}/alerts/alertmanager", {"status": "firing", "alerts": alerts})
-print("  ", st, json.dumps({k: out.get(k) for k in ("opened", "investigations")} if isinstance(out, dict) else out)[:700])
-inc = out["opened"][0]
+def health_since():
+    st, ev = fs.get(f"/api/v1/projects/{pid}/feature-health/events/")
+    evs = [e for e in (ev.get("results", ev) if isinstance(ev, dict) else ev) if e["created_at"] > started_iso]
+    return sorted(evs, key=lambda e: e["created_at"], reverse=True)
 
-st, gate = hypo("GET", f"/api/{TENANT}/incidents/{inc}/gate")
-print(f"  verdict: {gate['verdict']} | leader {gate['leader']} | {gate['passed']}/{gate['total']}")
-print("   G9:", next(c["detail"] for c in gate["checks"] if c["id"] == "G9"))
 
-# 5. Feature Health ------------------------------------------------------------------------------------------------
-say(5, "Flagsmith Feature Health for new_payment_flow")
-st, ev = fs.get(f"/api/v1/projects/{pid}/feature-health/events/")
-last = max((ev.get("results", ev) if isinstance(ev, dict) else ev), key=lambda e: e["created_at"])
-print("  ", last["type"], "|", last["reason"]["text_blocks"][0]["title"], "|", last["reason"]["text_blocks"][0]["text"][:300])
-st, acts = hypo("GET", f"/api/{TENANT}/incidents/{inc}")
-actions = [a for a in (acts.get("actions") or []) if a["status"] == "proposed"] if isinstance(acts, dict) else []
-if not actions:
-    st, acts = hypo("GET", f"/api/{TENANT}/incidents/{inc}/case")
-    actions = [a for a in (acts.get("actions") or []) if a.get("status") == "proposed"] if isinstance(acts, dict) else []
-print("  proposed:", [(a["id"], a["kind"], a.get("summary")) for a in actions])
+evs = wait("Feature Health", health_since, every=2, limit=time.time() - t0 + 30)
+print("   ", evs[0]["type"], "|", evs[0]["reason"]["text_blocks"][0]["title"])
 
-# 6. approval ------------------------------------------------------------------------------------------------------
-say(6, "a person approves; Hypocenter stops v2 in Flagsmith and checks what users are served")
+# 4. a person approves -----------------------------------------------------------------------------------------------
+say(4, "the on-call engineer reads the case and approves the fix")
+case = get(f"{HYPO}/api/{TENANT}/incidents/{inc}")
+actions = [a for a in (case.get("actions") or []) if a.get("status") == "proposed"]
 aid = next(a["id"] for a in actions if a["kind"] == "disable_flag")
-wait = t_chk + 65 - time.time()     # Hypocenter stamps a decision at least a minute after the last alert
-if wait > 0:
-    print(f"  (the on-call engineer reads the case file: {wait:.0f} s)")
-    time.sleep(wait)
-st, dec = hypo("POST", f"/api/{TENANT}/actions/{aid}", {"approve": True, "who": "priya"})
-print("  ", st, json.dumps({k: dec.get(k) for k in ("status", "flagsmith", "applied")} if isinstance(dec, dict) else dec)[:900])
+last_alert = max([a["at"] for a in case.get("alerts") or []] or [time.time()])
+pause = last_alert + 65 - time.time()          # Hypocenter stamps a decision at least a minute after the last alert
+if pause > 0:
+    print(f"    (reading the case file: {pause:.0f} s)")
+    time.sleep(pause)
+dec = post(f"{HYPO}/api/{TENANT}/actions/{aid}", {"approve": True, "who": "ade"})
+fsr = dec.get("flagsmith") or {}
+print(f"    {aid}: {dec.get('status')} | Flagsmith: {fsr.get('how')} | served now {fsr.get('served')} | "
+      f"{(dec.get('applied') or {}).get('state')}: {(dec.get('applied') or {}).get('detail')}")
 
-# 7. recovery: monitoring sees what users get now, not what Hypocenter says it did ----------------------------------
-say(7, "300 more users check out; monitoring reports recovery only if checkout really recovered")
-after = {}
-for i in range(300):
-    v = sdk.get_identity_flags(f"after-fix-{exp['id']}-{i:04d}").get_flag("new_payment_flow").value
-    after[v] = after.get(v, 0) + 1
-print("  users now served:", after)
-if after.get("v2"):
-    print("  v2 is still served: checkout is still failing, so monitoring reports nothing. Stopping here.")
-    raise SystemExit(1)
-end = time.time()
-st, rec = hypo("POST", f"/api/{TENANT}/alerts/alertmanager", {"status": "resolved", "alerts": [
-    {**a, "status": "resolved", "endsAt": iso(end)} for a in alerts]})
-print("  ", st, json.dumps({k: rec.get(k) for k in ("reverified", "flagsmith_health")} if isinstance(rec, dict) else rec)[:900])
+# 5. recovery, as monitoring sees it ---------------------------------------------------------------------------------
+say(5, "watching: the errors stop, Prometheus resolves, Alertmanager reports recovery, Hypocenter verifies")
+
+
+def verified():
+    a = next((x for x in get(f"{HYPO}/api/{TENANT}/incidents/{inc}").get("actions") or [] if x["id"] == aid), {})
+    return a if a.get("verified") is True else None
+
+
+done = wait("the fix to be verified", verified, every=5,
+            show=lambda: f"{time.time() - t0:4.0f}s error rates {error_rates()}, firing {firing()}")
+print(f"    {aid} verified: {done.get('verification')}")
+time.sleep(2)
 st, ev = fs.get(f"/api/v1/projects/{pid}/feature-health/events/")
 evs = sorted((ev.get("results", ev) if isinstance(ev, dict) else ev), key=lambda e: e["created_at"], reverse=True)
-print("  Feature Health, newest first:", [(e["type"], e["reason"]["text_blocks"][0]["title"]) for e in evs[:2]])
-json.dump({"incident": inc, "gate": gate, "decision": dec, "recovery": rec}, open("demo_run.json.cache", "w"), indent=1, default=str)
+print("    Feature Health, newest first:", [(e["type"], e["reason"]["text_blocks"][0]["title"]) for e in evs[:2]])
+say("done", f"{inc}: from the rollout to a verified recovery; only the shoppers, the rollout and the approval came from outside")
+json.dump({"incident": inc, "gate": gate, "decision": dec, "verified": done}, open("demo_run.json.cache", "w"), indent=1, default=str)

@@ -1,0 +1,20 @@
+# Error-ratio pages for Kestrel's checkout path. payments looks at a shorter window than checkout (its SLO alert),
+# so when payments breaks, payments pages first and checkout follows, the way a failure climbs. keep_firing_for stops
+# one quiet scrape from resolving an alert and re-firing it a moment later (flapping scrambles the order).
+groups:
+  - name: kestrel-shop
+    rules:
+      - alert: PaymentsErrors
+        expr: sum(rate(payments_requests_total{outcome="error"}[30s])) / sum(rate(payments_requests_total[30s])) > 0.04
+        for: 10s
+        keep_firing_for: 30s
+        labels: {service: payments, severity: critical}
+        annotations:
+          summary: 'payments failing {{ $value | humanizePercentage }} of charges'
+      - alert: CheckoutErrors
+        expr: sum(rate(checkout_requests_total{outcome="error"}[1m])) / sum(rate(checkout_requests_total[1m])) > 0.03
+        for: 20s
+        keep_firing_for: 30s
+        labels: {service: checkout, severity: critical}
+        annotations:
+          summary: 'checkout failures {{ $value | humanizePercentage }} (SLO 1%)'

@@ -844,7 +844,8 @@ def preview(tenant: str, incident_id: str) -> dict:
 def investigate(tenant: str, incident_id: str) -> dict:
     run_id = tools.new_run_id()
     # A tenant linked to Flagsmith: read its experiments first, so G9 judges flags on Flagsmith's latest results.
-    synced = flagsmith.sync(tenant) if flagsmith.linked(tenant) else None
+    # (refresh=True: Flagsmith recomputes on request, so ask for results that include the traffic that just broke)
+    synced = flagsmith.sync(tenant, refresh=True) if flagsmith.linked(tenant) else None
     if claude_available():
         try:
             out = investigate_claude(tenant, incident_id, run_id)

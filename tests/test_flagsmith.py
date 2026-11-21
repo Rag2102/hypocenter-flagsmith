@@ -159,3 +159,22 @@ def test_a_fix_that_never_landed_is_not_called_healthy(fresh, monkeypatch):
                    CREATE (:Action {id: 'ACT-T1', kind: 'disable_flag', status: 'executed', applied: 'NOT_APPLIED'})-[:REVERTS]->(c)""")
     out = flagsmith.after_recovery(fresh, {"action": "ACT-T1", "verified": True})
     assert out == {"reported": False, "reason": "the fix never landed in Flagsmith (NOT_APPLIED): not marking it healthy"}
+
+
+def test_a_completed_experiment_with_a_variant_still_allocated_is_still_serving():
+    roll = lambda pct: {"enabled": True, "rollout_percentage": 100,  # noqa: E731
+                        "multivariate_feature_state_values": [{"multivariate_feature_option": 1, "percentage_allocation": pct}]}
+    assert flagsmith.still_serving({"status": "running", "experiment_rollout": roll(0)})
+    assert flagsmith.still_serving({"status": "completed", "experiment_rollout": roll(20)})   # Flagsmith keeps it live
+    assert not flagsmith.still_serving({"status": "completed", "experiment_rollout": roll(0)})
+    assert not flagsmith.still_serving({"status": "completed", "experiment_rollout": None})
+
+
+def test_an_alert_that_fires_again_later_is_a_new_occurrence():
+    """Alertmanager's fingerprint hashes the labels: the same alert firing next week has the same one."""
+    from faultline import ingest
+    first = {"fingerprint": "abc123", "startsAt": "2026-11-21T09:00:00Z", "labels": {"alertname": "CheckoutErrors"}}
+    again = {**first, "startsAt": "2026-11-28T09:00:00Z"}
+    resolved = {**first, "status": "resolved", "endsAt": "2026-11-21T09:10:00Z"}
+    assert ingest._alert_id(first) != ingest._alert_id(again)
+    assert ingest._alert_id(first) == ingest._alert_id(resolved)      # the recovery still finds its firing alert

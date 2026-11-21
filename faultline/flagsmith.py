@@ -96,6 +96,18 @@ def _experiment(eid) -> dict | None:
     return e if st == 200 and isinstance(e, dict) else None
 
 
+def still_serving(exp: dict) -> bool:
+    """Does this experiment still decide what someone is served? Running and paused ones do. A completed one does too
+    when it was completed with a variant still allocated: Flagsmith keeps its rollout (a system segment override)
+    live, refuses to change it ("Cannot change the rollout of a completed experiment"), and keeps it even after the
+    experiment is deleted (checked on self-hosted Flagsmith, 21 Nov 2026)."""
+    if exp.get("status") in ("running", "paused"):
+        return True
+    roll = exp.get("experiment_rollout") or {}
+    return exp.get("status") == "completed" and bool(roll.get("enabled")) and any(
+        (m.get("percentage_allocation") or 0) > 0 for m in roll.get("multivariate_feature_state_values") or [])
+
+
 def _fid(x) -> int | None:
     """An experiment's `feature` is a nested object in list responses and an id in others."""
     return x.get("id") if isinstance(x, dict) else x
@@ -242,7 +254,22 @@ def experiment_verdicts(g: Graph, service: str, key: str | None = None) -> list[
         ORDER BY e.as_of DESC""", {"svc": service, "key": key})
 
 
-def sync(tenant: str | None = None, refresh: bool = False) -> dict:
+def _fresh_results(base: str, wait_s: float) -> tuple[int, object]:
+    """Ask Flagsmith to recompute an experiment's results and wait (up to wait_s) for the new ones. Flagsmith allows
+    one refresh per experiment every 5 minutes; when it refuses (429), the latest results it has are used."""
+    _call("POST", base + "/exposures/refresh/")
+    st, _ = _call("POST", base + "/results/refresh/")
+    deadline = time.time() + (wait_s if st in (200, 202) else 0)
+    while True:
+        st, res = _call("GET", base + "/results/")
+        r = (res or {}).get("results") or {} if st == 200 else {}
+        done = r.get("as_of") and r.get("as_of") >= (r.get("refresh_requested_at") or "")
+        if done or r.get("last_error_at") and r["last_error_at"] >= (r.get("refresh_requested_at") or "") or time.time() >= deadline:
+            return st, res
+        time.sleep(1.5)
+
+
+def sync(tenant: str | None = None, refresh: bool = False, wait_s: float = 30) -> dict:
     """Read every experiment in the linked environment: record when its split started (a flag change: the moment
     some users began getting the new version) and Flagsmith's current results on lower-is-better metrics."""
     from . import ingest
@@ -259,9 +286,11 @@ def sync(tenant: str | None = None, refresh: bool = False) -> dict:
     metrics = {m["id"]: m for m in _rows(mets)} if st == 200 else {}
     out = {"synced": True, "experiments": [], "changes": [], "verdicts": 0}
     for listed in _rows(exps):
-        if listed.get("status") not in ("running", "paused"):
-            continue          # an ended experiment no longer decides what anyone is served
+        if listed.get("status") not in ("running", "paused", "completed"):
+            continue
         e = _experiment(listed["id"]) or listed
+        if not still_serving(e):
+            continue          # nobody is served anything by it any more
         feature = _feature(_fid(e["feature"]))
         svc = service_of(feature["name"], feature.get("description"), c["services"]) if feature else None
         if not feature or not svc:
@@ -278,10 +307,7 @@ def sync(tenant: str | None = None, refresh: bool = False) -> dict:
             g.write("MATCH (c:Change {id: $id}) SET c.source = 'flagsmith', c.experiment = $e", {"id": cid, "e": str(e["id"])})
             out["changes"].append(rec["id"])
         base = f"/api/v1/environments/{env}/experiments/{e['id']}"
-        if refresh:
-            _call("POST", base + "/exposures/refresh/")
-            _call("POST", base + "/results/refresh/")
-        st, res = _call("GET", base + "/results/")
+        st, res = _fresh_results(base, wait_s) if refresh else _call("GET", base + "/results/")
         payload = ((res or {}).get("results") or {}).get("payload") if st == 200 else None
         as_of = _ts(((res or {}).get("results") or {}).get("as_of")) if payload else None
         for mr in (payload or {}).get("metrics") or []:
@@ -357,8 +383,11 @@ def report_health(feature: str, healthy: bool, text: str, title: str, link: str 
 
 def _experiment_on(feature_id: int) -> dict | None:
     st, exps = _call("GET", f"/api/v1/environments/{cfg()['environment']}/experiments/")
-    live = [e for e in _rows(exps) if _fid(e.get("feature")) == feature_id and e.get("status") in ("running", "paused")] if st == 200 else []
-    return (_experiment(live[0]["id"]) or live[0]) if live else None
+    mine = [_experiment(e["id"]) or e for e in _rows(exps) if _fid(e.get("feature")) == feature_id
+            and e.get("status") in ("running", "paused", "completed")] if st == 200 else []
+    live = [e for e in mine if still_serving(e)]
+    live.sort(key=lambda e: e.get("status") == "completed")      # a running or paused one first
+    return live[0] if live else None
 
 
 def served(feature: str, sample: int = 200, prefix: str = "hypocenter-verify") -> dict:
@@ -390,6 +419,13 @@ def disable_flag(feature: str, arm: str | None = None) -> dict:
     if not f:
         return {"applied": False, "reason": f"no flag {feature} in Flagsmith"}
     exp = _experiment_on(f["id"])
+    if exp and exp.get("status") == "completed":
+        now = served(feature)
+        return {"applied": False, "status": 409, "feature": feature, "served": now.get("served"), "sample": now.get("sample"),
+                "how": f"nothing: experiment {exp['id']} is completed with a variant still allocated, and Flagsmith "
+                       f"refuses to change a completed experiment's rollout or its override. Escalate to the Flagsmith admin",
+                "still_bad": {k: n for k, n in (now.get("served") or {}).items()
+                              if k != str((exp.get("experiment_rollout") or {}).get("feature_state_value", {}).get("value"))}}
     if exp:
         base = f"/api/v1/environments/{env}/experiments/{exp['id']}"
         if exp.get("status") == "running":

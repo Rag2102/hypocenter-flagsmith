@@ -117,3 +117,57 @@ served v1 after the fix, Feature Health unhealthy then healthy.
 Earlier runs caught three bugs the final run doesn't have: an ended experiment kept as a live suspect, the rollout
 PATCH built from the list response (400, and the fix correctly reported **not** applied), and a recovery report that
 marked the flag healthy although the fix had not landed (now refused unless `verify_applied` says APPLIED).
+
+## The real incident (no scripted alerts), 21 Nov 2026
+
+`flagsmith/docker-compose.shop.yml`: `checkout → payments → provider` (`flagsmith/shop/app.py`), a load generator
+(about 25 checkouts a second, each a new identity), Prometheus scraping both services, Alertmanager paging Hypocenter
+and sending recoveries. `payments` reads `new_payment_flow` per shopper with `get_experiment_flag`; its v2 client has a
+real bug, `PROVIDER_TIMEOUT_MS / 10000` (0.3 s instead of 3 s). `checkout` reports `checkout_error` to Flagsmith.
+`flagsmith/demo_incident.py` only starts the experiment and approves the fix; the rest happens on its own.
+
+| Time | What happened |
+|---|---|
+| 0 s | baseline 24.3 checkouts/s, 0.3% errors, nothing firing; experiment 2 starts, v2 at 20% |
+| 10–20 s | error ratio climbs to 7–9% (payments and checkout) |
+| 25 s | Prometheus fires PaymentsErrors; 35 s CheckoutErrors |
+| ~65 s | Alertmanager pages Hypocenter (one group); INC-502 opens; Hypocenter refreshes Flagsmith's results and investigates: **confirmed, 9 of 9**; G9: v2 users 32% vs 0.8% without it (n 302 and 1,261; lift +3,950%, 95% CI +1,362% to +6,538%); Feature Health **UNHEALTHY** |
+| ~95 s | approval: experiment paused, v2 at 0%, 200 of 200 sampled identities served v1, APPLIED |
+| 95–148 s | error ratio falls to 0; Prometheus resolves both alerts; Alertmanager sends the recovery |
+| 155 s | the fix verified "as predicted on the graph copy"; Feature Health **HEALTHY** |
+
+Lessons from the run:
+- **Hypocenter must refresh Flagsmith's results itself when it investigates.** Flagsmith computes results on request,
+  and with real alerts nothing else asks for them. `sync(refresh=True)` asks, waits up to 30 s for the new results,
+  and falls back to the latest ones when Flagsmith refuses (one refresh per experiment every 5 minutes).
+- A 20 s alert window flapped (PaymentsErrors resolved and re-fired at 50 s, so its start time came after
+  CheckoutErrors). Fixed with a 30 s window and `keep_firing_for: 30s`.
+- Alertmanager `group_by: []` puts every alert in one group (`['...']` is the opposite: no grouping), so payments and
+  checkout arrive in one page and Hypocenter opens one incident.
+- Back-to-back demo runs: Alertmanager's notification log survives a container restart, so the same alerts in the
+  same group count as already sent and wait `repeat_interval` (4 h): no page. `make flagsmith-demo` recreates
+  Prometheus and Alertmanager for every run. (Real incidents aren't affected: a new failure after a recovery notifies.)
+- **A Hypocenter bug only real Alertmanager traffic could show:** alerts were identified by Alertmanager's
+  fingerprint, which is a hash of the labels and so the same every time an alert fires. When CheckoutErrors fired
+  for a second outage, Hypocenter took it as an update to the first, already cleared, occurrence and ignored it.
+  Alerts are now identified by fingerprint plus start time (the resolved post carries the same start time).
+  Test: `test_an_alert_that_fires_again_later_is_a_new_occurrence`.
+- The demo must wait for the investigation to be saved before reading the gate: Hypocenter opens the incident first
+  and investigates it in the same request, so a gate read in between sees no Flagsmith results yet.
+
+## Completing an experiment strands its variant (21 Nov 2026)
+
+An experiment completed while `v2` was still at 20% kept serving `v2` to about 20% of identities (54 and 68 of 300 in
+two samples). Its rollout is a system segment override, `experiment-{id}-rollout`:
+- the experiment API refuses to change it ("Cannot change the rollout of a completed experiment.");
+- the segment API refuses too (409 `system_segment_modification`, "Change this one through experiment instead.");
+- deleting the experiment (204) leaves the override live.
+
+Only deleting the `FeatureSegment` in the Django shell cleared it (300 of 300 back on `v1`). Consequences here:
+- `flagsmith.still_serving()` treats a completed experiment with a variant still allocated as live, so its change stays
+  a suspect and its results stay evidence.
+- If Hypocenter blames one, the approved fix reports that Flagsmith won't let it be changed (409, not applied) instead
+  of claiming success. The flag stays unhealthy.
+- `demo_incident.py` zeroes a rollout before it completes an experiment.
+
+The draft issue in `upstream-issue-kill-switch.md` covers this too.

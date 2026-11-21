@@ -8,7 +8,7 @@
   - flag `new_payment_flow` (multivariate, control v1, variant key v2; exposures carry the variant key)
   - metric `checkout_error` (occurrence, lower is better)
   - the environment webhook to Hypocenter (http://hypocenter.internal:8090/api/flagsmith/webhook) with a fresh secret
-  - link.env for docker-compose.link.yml, state.json.cache for demo_incident.py
+  - link.env for docker-compose.link.yml, shop.env for docker-compose.shop.yml, state.json.cache for demo_incident.py
 
     flagsmith/.venv/bin/python flagsmith/bootstrap.py
 """
@@ -125,5 +125,7 @@ link = {"FLAGSMITH_URL": "http://flagsmith.internal:8000", "FLAGSMITH_API_KEY": 
         "FLAGSMITH_PROJECT": str(proj["id"]), "FLAGSMITH_TENANT": "kestrel", "FLAGSMITH_WEBHOOK_SECRET": secret,
         "FLAGSMITH_SERVICES": "new_payment_flow=payments", "FAULTLINE_PUBLIC_URL": "http://localhost:8090"}
 (HERE / "link.env").write_text("# written by flagsmith/bootstrap.py (local only)\n" + "".join(f"{k}={v}\n" for k, v in link.items()))
+(HERE / "shop.env").write_text("# written by flagsmith/bootstrap.py (local only)\n"
+                               f"FLAGSMITH_ENVIRONMENT_KEY={ek}\nFLAGSMITH_API_URL=http://flagsmith.internal:8000/api/v1/\n")
 print(f"Flagsmith ready: project {proj['id']}, environment {ek}, flag new_payment_flow, metric checkout_error, "
       f"webhook -> {HOOK}. Dashboard: http://localhost:8000 ({json.dumps(CRED.name)} has the local login)")

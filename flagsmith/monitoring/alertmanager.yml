@@ -1,0 +1,15 @@
+# One group for the whole checkout path: payments and checkout page together, so Hypocenter opens one incident
+# (symptom checkout, payments below it). Resolved alerts are sent too: they are how Hypocenter verifies a fix.
+route:
+  receiver: hypocenter
+  group_by: []         # one group ('...' would mean no grouping at all)
+  group_wait: 50s
+  group_interval: 15s
+  repeat_interval: 4h
+
+receivers:
+  - name: hypocenter
+    webhook_configs:
+      - url: http://hypocenter.internal:8090/api/kestrel/alerts/alertmanager
+        send_resolved: true
+        timeout: 90s       # Hypocenter investigates inside the request (it refreshes Flagsmith's results first)

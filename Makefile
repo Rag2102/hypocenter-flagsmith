@@ -82,11 +82,18 @@ flagsmith-up:     ## self-hosted Flagsmith (open source, Experimentation on), bo
 	$(LINKED) up -d --build
 	bash scripts/wait-for.sh http://localhost:8090/api/health
 
-flagsmith-demo: flagsmith-up   ## the whole story, live: experiment, users, verdict, Feature Health, approval, recovery
+SHOP = docker compose -f flagsmith/docker-compose.shop.yml -p hypo-shop
+
+flagsmith-demo: flagsmith-up   ## the whole story, live: a real bug behind a flag, real alerts, verdict, approval, recovery
 	docker exec faultline-app-1 python -c "from faultline import seed; seed.build('kestrel', force=True)"
+	$(SHOP) up -d --build
+	# fresh monitoring for every run: rule files are read at start, and Alertmanager's notification log would treat
+	# this run's alerts as repeats of the last run's (repeat_interval) and never page
+	$(SHOP) up -d --force-recreate prometheus alertmanager
 	cd flagsmith && .venv/bin/python demo_incident.py
 
 flagsmith-down:
+	$(SHOP) down
 	$(LINKED) down
 	$(FS_COMPOSE) down
 
