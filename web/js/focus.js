@@ -66,8 +66,8 @@ export async function live() {
       <span class="mono">make flagsmith-demo</span> runs the whole story.</p></div>`;
     return;
   }
-  let w = null;
-  try { w = await tapi("/flagsmith/watchdog"); } catch {}
+  let w = null, d = null;
+  try { [w, d] = await Promise.all([tapi("/flagsmith/watchdog"), tapi("/flagsmith/drift")]); } catch {}
   if (!$("#fs-live")) return;       // a case opened meanwhile
   const latest = state.board.filter(isLive).sort((a, b) => b.started - a.started)[0];
   const last = w?.raised?.at(-1);
@@ -77,6 +77,10 @@ export async function live() {
     <div class="fl-row"><i class="dot ${w?.running && watching.length ? "on" : ""}"></i><b>Watchdog</b>
       <span>${!w?.running ? "off" : watching.length ? `watching ${watching.map((x) => `<span class="mono">${esc(x.flag)}</span>`).join(", ")}` : "no experiment is serving a variant right now"}</span></div>
     ${last ? `<div class="fl-row"><i class="dot hot"></i><b>Last guardrail alert</b> <span class="small">${esc(last.summary)}</span></div>` : ""}
+    ${d?.ran ? `<div class="fl-row"><i class="dot ${d.findings.length ? "hot" : "ok"}"></i><b>Drift audit</b>
+      <span>${d.findings.length ? `${d.findings.length} flag${d.findings.length > 1 ? "s" : ""} where the configuration and what users get disagree`
+        : `all ${d.flags} flags serve what their configuration says (${d.sample} users sampled)`}</span></div>
+      ${d.findings.map((f) => `<div class="fl-drift small"><b>${esc(f.headline)}</b><br>${esc(f.causes[0])}.<br><span class="faint">Fix: ${esc(f.fixes[0])}.</span></div>`).join("")}` : ""}
     ${latest ? `<button class="btn solid" id="fs-latest">Open the latest live incident · ${esc(latest.id)}</button>`
       : `<p class="small faint">No live incident yet.</p>`}
   </div>`;

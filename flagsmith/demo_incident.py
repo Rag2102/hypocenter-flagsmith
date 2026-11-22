@@ -32,6 +32,7 @@ ARGS = sys.argv[1:]
 CANARY = "canary" in ARGS          # one flag at 5%: monitoring stays quiet, the guardrail watchdog catches it
 AUTOSTOP = "autostop" in ARGS      # with canary: a standing approval stops it, no person in the loop (two thresholds)
 RAMP = "ramp" in ARGS              # a harmless flag's clean canary, taken one step up (5% -> 20%) after its guardrail
+DRIFT = "drift" in ARGS            # the kill switch that doesn't kill, found by the drift audit
 LIMIT_S = next((int(a) for a in ARGS if a.isdigit()), 600)
 s = json.load(open("state.json.cache"))
 ek, pid, fid = s["env_key"], s["project"], s["feature"]
@@ -168,6 +169,43 @@ def experiment(feature, option, control, pct, name, hypothesis):
     st, started = fs.post(f"/api/v1/environments/{ek}/experiments/{exp['id']}/start/")
     print(f"    experiment {exp['id']} {started.get('status')} at {started.get('started_at')}")
     return exp, started
+
+
+if DRIFT:
+    def audit_now():
+        d = post(f"{HYPO}/api/{TENANT}/flagsmith/drift", {})
+        print(f"    audited {d.get('flags')} flags against {d.get('sample')} sampled users "
+              f"(configuration read through {d.get('configuration_via')})")
+        for f in d.get("findings") or []:
+            print(f"    DRIFT  {f['headline']}\n           configured: {f['configured']}; served: {f['served']}")
+            for c, x in zip(f["causes"], f["fixes"]):
+                print(f"           cause: {c}\n           fix:   {x}")
+        if not d.get("findings"):
+            print("    no drift: every flag serves what its configuration says")
+        return d
+    say(1, "a person starts an A/B test on checkout's pay-button label, 50/50, in Flagsmith")
+    exp, _ = experiment(s["copy_feature"], s["copy_mv_v2"], "Pay now", 50, "checkout_copy_v2 label test",
+                        "The new pay-button label does not increase checkout errors.")
+    say(2, "the label looks wrong to someone, so they hit the kill switch: checkout_copy_v2 off, in the environment")
+    st, states = fs.get(f"/api/v1/environments/{ek}/featurestates/?feature={s['copy_feature']}")
+    row = next(x for x in states.get("results", states) if x.get("identity") is None and x.get("feature_segment") is None)
+    fs.patch(f"/api/v1/environments/{ek}/featurestates/{row['id']}/", {"enabled": False})
+    print("    Flagsmith's flag page now says: off")
+    say(3, "Hypocenter's drift audit: the configuration against what users actually get")
+    audit_now()
+    say(4, "putting it back: v2 to 0% in the experiment, complete it, the flag on again")
+    full = fs.get(f"/api/v1/environments/{ek}/experiments/{exp['id']}/")[1]
+    roll = full["experiment_rollout"]
+    fs.patch(f"/api/v1/environments/{ek}/experiments/{exp['id']}/rollout/", {
+        "enabled": roll["enabled"], "rollout_percentage": roll["rollout_percentage"], "feature_state_value": roll["feature_state_value"],
+        "multivariate_feature_state_values": [{"multivariate_feature_option": m["multivariate_feature_option"],
+                                               "percentage_allocation": 0} for m in roll["multivariate_feature_state_values"]]})
+    fs.post(f"/api/v1/environments/{ek}/experiments/{exp['id']}/complete/")
+    fs.patch(f"/api/v1/environments/{ek}/featurestates/{row['id']}/", {"enabled": True})
+    audit_now()
+    say("done", "the kill switch that doesn't kill, found by comparing the configuration with what users get")
+    raise SystemExit(0)
+
 
 
 if CANARY:

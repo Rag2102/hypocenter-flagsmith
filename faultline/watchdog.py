@@ -23,7 +23,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from . import flagsmith
+from . import drift, flagsmith
 from .db import Graph
 
 TICK_S = int(os.environ.get("FAULTLINE_WATCH_S", "15"))
@@ -33,6 +33,7 @@ GUARDRAILS = ("not_increase", "decrease")                          # expected di
 
 _lock = threading.Lock()
 _refreshed: dict[int, float] = {}
+_drift_at = 0.0
 _raised: dict[str, dict] = {}          # fingerprint -> the alert as raised (so it can be resolved with the same start)
 status = {"running": False, "ticks": 0, "last_tick": None, "watching": [], "raised": [], "cleared": [], "errors": []}
 
@@ -87,6 +88,16 @@ def tick(tenant: str | None = None) -> dict:
                                   "at": round(now)}
             except Exception as e:      # noqa: BLE001 - a failed look must not stop the experiments below
                 status["errors"] = (status["errors"] + [f"poll: {type(e).__name__}: {e}"[:300]])[-10:]
+        global _drift_at
+        if now - _drift_at >= drift.DRIFT_S and not c["read_only"]:
+            # every flag whose configuration and what users get disagree (the kill switch that doesn't kill)
+            _drift_at = now
+            try:
+                d = drift.audit(tenant)
+                status["drift"] = {"at": d.get("at"), "flags": d.get("flags"), "found": [f["headline"] for f in d.get("findings") or []],
+                                   "reason": d.get("reason")}
+            except Exception as e:      # noqa: BLE001
+                status["errors"] = (status["errors"] + [f"drift: {type(e).__name__}: {e}"[:300]])[-10:]
         st, exps = flagsmith._call("GET", f"/api/v1/environments/{env}/experiments/")
         if st != 200:
             return {"watching": False, "reason": f"experiments: HTTP {st}"}
@@ -196,8 +207,10 @@ def _loop(tenant: str) -> None:
 def forget() -> None:
     """The demo graphs were rebuilt: alerts raised before that are gone from the graph, so stop tracking them."""
     with _lock:
+        global _drift_at
         _raised.clear()
         _refreshed.clear()
+        _drift_at = 0.0
         status.update(raised=[], cleared=[])
 
 

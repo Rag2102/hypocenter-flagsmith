@@ -185,6 +185,27 @@ Files it can't parse are listed and left alone. Nothing is merged. It adds the F
 then archive the flag once nothing reads it. On the shop, it deletes `NewProviderClient`, the class with the timeout
 bug, and its `"v2"` entry. `make connect-up CODE_DIR=../your-repo` mounts your code read-only.
 
+## The flag drift audit
+
+`faultline/drift.py`. For every flag in the environment it compares two things:
+- **the configuration:** the flag's state and split, its segment overrides (through Flagsmith's MCP server,
+  `list_project_features`), and every experiment still serving;
+- **what users get:** 100 sampled identities, each evaluated once for all flags through the Flags API.
+
+A flag is reported when a value's sampled share strays from the configured one by more than chance allows (3
+standard errors, at least 8 points). Each finding has a kind, causes and fixes:
+- **off_but_served:** the flag is off and users still get it. A running or paused experiment's rollout decides what
+  users get: set the variant to 0% in it. A completed experiment can't be changed: a Flagsmith admin deletes its
+  `experiment-{id}-rollout` override.
+- **split_mismatch:** users don't get the configured split. The cause is an experiment, segment overrides, or neither
+  (then check identity overrides).
+
+The watchdog runs it every 10 minutes (`FAULTLINE_DRIFT_S`). `POST /api/{tenant}/flagsmith/drift` runs it now; the GET
+returns the latest. The MCP tool is `flag_drift`, and focus mode shows the latest audit. The sample identities are
+always the same 100 names. Read-only mode skips it, because evaluating an identity creates it in Flagsmith.
+`make flagsmith-drift` turns a flag off during a 50/50 experiment. Flagsmith says off; the audit finds 100 of 100
+users still on it.
+
 ## What a guilty flag cost
 
 The card turns the guilty flag's experiment into users: how many got the variant, how many of them failed, and how

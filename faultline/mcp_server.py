@@ -225,6 +225,16 @@ def rollout_status(flag: str) -> str:
     return json.dumps(flagsmith.rollout_status(TENANT, flag), default=str)
 
 
+@server.tool(annotations=READ, description=(
+    "The flag drift audit: every flag in the linked Flagsmith environment whose configuration and what users actually "
+    "get disagree (a flag that's off while an experiment still serves its variant, a completed experiment still "
+    "serving, a split that doesn't match), with the cause and the exact fix. run=true audits now (100 sampled users); "
+    "otherwise the latest audit the watchdog ran."))
+def flag_drift(run: bool = False) -> str:
+    from . import drift
+    return json.dumps(drift.audit(TENANT) if run else (drift.latest(TENANT) or {"ran": False}), default=str)
+
+
 def guarded_rollout(flag: str, percent: float, metric: str = "checkout_error", variant: str | None = None,
                     hypothesis: str | None = None, override_hold: bool = False) -> str:
     from . import flagsmith

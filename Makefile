@@ -21,7 +21,7 @@ APP     = docker compose run --rm app
 SUITES  = --suites re2,re3 --systems ob,ss,tt
 BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/baselines:/b:ro" faultline-baselines
 
-.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-canary flagsmith-ramp flagsmith-down connect connect-up connect-down northwind
+.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind
 
 eval: up data signals faultline baselines compare
 
@@ -101,6 +101,10 @@ flagsmith-canary: flagsmith-up   ## a 5% canary: monitoring stays quiet, the gua
 flagsmith-ramp: flagsmith-up   ## a harmless flag's clean 5% canary, taken one step up to 20% once its guardrail is clean
 	$(SHOP) up -d --build
 	cd flagsmith && .venv/bin/python demo_incident.py ramp
+
+flagsmith-drift: flagsmith-up   ## the kill switch that doesn't kill: a flag turned off mid-experiment, found by the drift audit
+	$(SHOP) up -d --build
+	cd flagsmith && .venv/bin/python demo_incident.py drift
 
 flagsmith-down:
 	$(SHOP) down

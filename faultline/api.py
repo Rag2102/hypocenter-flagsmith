@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import agent, bench, connect, execute, flagsmith, ingest, learn, paging, postmortem, preflight, public_postmortems, reasoning, results, seed, site, tools, upload, watchdog, world
+from . import agent, bench, connect, drift, execute, flagsmith, ingest, learn, paging, postmortem, preflight, public_postmortems, reasoning, results, seed, site, tools, upload, watchdog, world
 from .db import Graph, ensure_reader, list_tenants
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -43,7 +43,8 @@ LIMITS = [("/investigate", 20, 60), ("/investigate/stream", 20, 60), ("/upload",
           ("/alerts/alertmanager", 60, 60), ("/changes", 60, 60), ("/feedback", 20, 60), ("/learning/train", 2, 300), ("/run", 30, 60),
           ("/preflight", 30, 60), ("/page", 20, 60), ("/ack", 30, 60), ("/escalate", 20, 60), ("/pages/tick", 30, 60),
           ("/standing", 10, 60), ("/revoke", 10, 60), ("/flagsmith/webhook", 120, 60), ("/flagsmith/sync", 6, 60),
-          ("/watchdog/tick", 6, 60), ("/flagsmith/rollouts", 6, 60)]
+          ("/watchdog/tick", 6, 60), ("/flagsmith/rollouts", 6, 60),
+          ("/flagsmith/drift", 4, 60)]
 _hits: dict[tuple[str, str], deque] = {}
 
 
@@ -57,7 +58,7 @@ def _client(request) -> str:
 async def public_guard(request, call_next):
     if PUBLIC and request.method == "POST":
         path = request.url.path
-        if path.endswith(("/alerts/alertmanager", "/changes", "/flagsmith/rollouts", "/ramp", "/watchdog/tick")) and (
+        if path.endswith(("/alerts/alertmanager", "/changes", "/flagsmith/rollouts", "/ramp", "/watchdog/tick", "/flagsmith/drift")) and (
                 not INGEST_TOKEN or not hmac.compare_digest(request.headers.get("x-hypocenter-token", ""), INGEST_TOKEN)):
             return JSONResponse({"detail": "webhooks need X-Hypocenter-Token on this server"}, status_code=403)
         for suffix, n, per in LIMITS:
@@ -160,7 +161,7 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 297, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 302, "planted": "94.5–96.8%", "real": "292/360"}
 
 
 def focus() -> str | None:
@@ -523,6 +524,20 @@ def incident_flagsmith(tenant: str, incident_id: str):
     g = _g(tenant)
     _guard(tools.get_incident, g, incident_id)
     return flagsmith.incident_card(g, incident_id)
+
+
+@app.get("/api/{tenant}/flagsmith/drift")
+def flag_drift(tenant: str):
+    """The latest flag drift audit: every flag whose configuration and what users get disagree, with cause and fix."""
+    _g(tenant)
+    return drift.latest(tenant) or {"ran": False, "reason": "no audit yet"}
+
+
+@app.post("/api/{tenant}/flagsmith/drift")
+def flag_drift_now(tenant: str):
+    """Run the flag drift audit now: every flag's configuration against what 100 sampled users are served."""
+    _g(tenant)
+    return drift.audit(tenant)
 
 
 @app.get("/api/{tenant}/flagsmith/watchdog")

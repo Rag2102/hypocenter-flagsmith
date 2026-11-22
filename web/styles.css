@@ -580,3 +580,4 @@ details.builtin[open] summary::before { content: "▾ "; }
 .fs-cost p { margin: 0 0 4px; font-size: 13px; } .fs-cost p:last-child { margin: 0; }
 .fs-clean { margin: 10px 0 0; padding: 8px 10px; border-left: 2px solid var(--green-line); background: var(--green-soft); }
 .fs-clean p { margin: 0 0 4px; } .fs-clean ul { margin: 2px 0 6px; padding-left: 16px; }
+.fl-drift { margin: 0 0 2px 15px; padding: 6px 9px; border-left: 2px solid var(--accent-line); background: var(--accent-soft); }

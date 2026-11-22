@@ -384,3 +384,23 @@ def test_a_standing_approval_stops_a_small_canary_only_on_overwhelming_evidence(
     out = execute.after_executed(g, TENANT, aid)
     assert out["flagsmith"]["applied"] and out["applied"]["state"] == "APPLIED"
     assert ("PATCH", "/api/v1/environments/nw-prod/featurestates/1001/", {"enabled": False}) in fake.calls
+
+
+def test_the_drift_audit_on_any_project(fake, tmp_path, monkeypatch):
+    from faultline import drift
+    _connect(tmp_path)
+    clean = drift.audit(sample=20)
+    assert clean["ran"] and clean["flags"] == 4 and clean["findings"] == [] and clean["configuration_via"] == "the admin API"
+    real = fake.__call__
+
+    def served_on(method, path, body=None, auth=True, url=None, headers=None):    # dark_mode served on while it's off
+        st, r = real(method, path, body, auth, url, headers)
+        if path.startswith("/api/v1/identities/"):
+            r = {"flags": [f if f["feature"]["name"] != "dark_mode" else {**f, "enabled": True} for f in r["flags"]]}
+        return st, r
+    monkeypatch.setattr(flagsmith, "_http", served_on)
+    [f] = drift.audit(sample=20)["findings"]
+    assert f["flag"] == "dark_mode" and f["kind"] == "off_but_served" and f["causes"] == ["no experiment or segment override explains it"]
+    assert drift.latest(TENANT)["findings"][0]["flag"] == "dark_mode"
+    os.environ["FLAGSMITH_READ_ONLY"] = "1"
+    assert drift.audit()["ran"] is False

@@ -309,3 +309,14 @@ were posted by hand in Alertmanager's format, since there's no Northwind workloa
   - The next step needs results newer than this one.
 - **Flagsmith's missing inference was the rule today, not the exception:** three of today's four experiments got
   counts and no inference. Without the fallback, none of them would have been judged.
+
+## The flag drift audit (22 Nov 2026)
+
+`make flagsmith-drift` ran a 50/50 test on `checkout_copy_v2` (experiment 32), then turned the flag off in the
+environment.
+- **The audit:** 2 flags against 100 sampled users, with the configuration read through Flagsmith's MCP server.
+  `checkout_copy_v2` is off, but 100 of 100 users still got it: 50 "Pay now", 50 "Complete secure checkout". Cause:
+  experiment 32 (running) serves v2 to 50%. Fix: set v2 to 0% in experiment 32.
+- After v2 went to 0%, the experiment was completed and the flag turned back on, the audit was clean.
+- Both demo flags carry one segment override each, left by earlier experiments at 0%. The audit doesn't flag them,
+  because it compares what users get, not override counts.
