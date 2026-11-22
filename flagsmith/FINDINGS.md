@@ -320,3 +320,20 @@ environment.
 - After v2 went to 0%, the experiment was completed and the flag turned back on, the audit was clean.
 - Both demo flags carry one segment override each, left by earlier experiments at 0%. The audit doesn't flag them,
   because it compares what users get, not override counts.
+
+## Screenshots, and a race they found (22 Nov 2026)
+
+The README's Flagsmith screenshots come from real runs, captured from the local dashboard (headless Chrome):
+- Feature Health: an *Unhealthy* event, "Hypocenter: new_payment_flow (v2) caused INC-501", with the evidence and
+  a link back to the case file.
+- The experiment after the fix: paused, with v2 at 0%. Flagsmith's own analysis shows v2 at 30.5% against 0.2%,
+  and still says "Collecting data…" with no win probability. It's the missing inference, in Flagsmith's own UI.
+- The drift audit's case: the flag reads off while its experiment runs at 50/50.
+
+**The race:** in that canary run, the watchdog saw the variant stop being served and verified recovery before the
+approval had finished its own checks (sampling 200 users, then asking Flagsmith's MCP server). The approval then:
+- overwrote the verification with "waiting for monitoring";
+- skipped the recovery steps, because the fix hadn't landed yet: no Healthy report to Flagsmith, and no cleanup.
+
+Now an existing verification is never overwritten, and when a fix lands after recovery was seen, the recovery steps
+run then. Test: `test_recovery_seen_before_the_fix_lands_still_tells_flagsmith`.

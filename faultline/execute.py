@@ -26,8 +26,15 @@ def after_executed(g: Graph, tenant: str, action_id: str) -> dict:
     if a["live"]:
         # A real incident: only monitoring can say whether it worked. The next resolved alert verifies it.
         wait = (fs or {}).get("how") if (fs or {}).get("read_only") else "waiting for monitoring to report recovery"
-        g.write("MATCH (a:Action {id: $id}) SET a.verification = $w", {"id": action_id, "w": wait})
+        # unless monitoring already reported recovery while the fix was being checked (the watchdog runs alongside)
+        g.write("MATCH (a:Action {id: $id}) WHERE a.verified IS NULL SET a.verification = $w", {"id": action_id, "w": wait})
         out["verification"] = {"action": action_id, "verified": None, "summary": "waiting for monitoring"}
+        done = g.read("MATCH (a:Action {id: $id}) RETURN a.verified AS v, a.applied AS applied, a.verification AS t",
+                      {"id": action_id})[0]
+        if done["v"] is True and done["applied"] == "APPLIED":
+            # monitoring reported recovery before the fix finished landing: the recovery steps it skipped run now
+            out["verification"] = {"action": action_id, "verified": True, "summary": done["t"]}
+            out["recovery"] = flagsmith.after_recovery(g, out["verification"])
     else:
         world.apply_fix(g, tenant, a["kind"], a["target"], a["change_id"], a["at"], action_id)
         out |= {"applied": tools.verify_applied(g, action_id), "verification": tools.verify_fix(g, action_id)}

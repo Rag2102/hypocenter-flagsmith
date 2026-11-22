@@ -2,6 +2,9 @@
 
 **Checkout just broke. Two flags changed in the last minute. Which one did it, and is it safe to turn off?**
 
+**What you get:** the flag that broke it, proved by Flagsmith's own experiment numbers. It's turned off only after a
+person says yes, then checked against what users are actually served.
+
 Hypocenter is an on-call agent for teams that ship behind [Flagsmith](https://flagsmith.com) flags.
 - **Before a rollout,** it starts it small and guarded, from a prompt.
 - **During it,** it watches Flagsmith's own experiment numbers, and catches a bad variant while it's still at 5%.
@@ -16,8 +19,15 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-302%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-303%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
+**Contents:** [Try it](#try-it) · [The story in three beats](#the-story-in-three-beats) ·
+[How it fits together](#how-it-fits-together) · [In Flagsmith's own dashboard](#in-flagsmiths-own-dashboard) ·
+[What it's worth to a team](#what-its-worth-to-a-team) · [On your own Flagsmith](#on-your-own-flagsmith) ·
+[What we found in Flagsmith](#what-we-found-in-flagsmith) · [How Flagsmith does the work](#how-flagsmith-does-the-work) ·
+[A person approves every change](#a-person-approves-every-change) · [Track 02 fit](#track-02-fit) ·
+[How it decides](#how-it-decides) · [Run the tests](#run-the-tests) · [Limits](#limits)
 
 <img src="docs/img/toggle-wars-case.png" width="450" align="right" alt="Hypocenter's case file for a live incident. The stamp reads FLAG GUILTY: TURN IT OFF, with high confidence over 99% against 77% on timing alone. The Flagsmith card below shows new_payment_flow guilty (v2 shoppers 27% failing against 0.7% without it) and checkout_copy_v2 cleared (5.2% against 6.2%), what the bad variant cost, Feature Health unhealthy then healthy, and the fix: 200 of 200 users served v1, and Flagsmith's MCP server reporting v2 at 0%">
 
@@ -172,6 +182,62 @@ on. Like Uber's Piranha, Hypocenter proposes the diff that deletes it, for the s
 shop, it removes `NewProviderClient`, the class with the timeout bug, and its `"v2"` entry. It also adds the Flagsmith
 step: remove the variant, then archive the flag. Nothing is merged without a person.
 
+## How it fits together
+
+```mermaid
+flowchart TB
+  cc["Claude Code"] -- "guarded_rollout · ramp_rollout (MCP)" --> roll
+  mon["Prometheus + Alertmanager"] -- "pages" --> judge
+  subgraph hc["Hypocenter"]
+    roll["Guarded rollout"]
+    watch["Watchdog<br/>guardrails · drift audit · polling"]
+    judge["Judge + evidence gate<br/>G1–G9 on a FalkorDB graph"]
+    ok(["A person, or a standing approval"])
+    fix["Fix, then two checks"]
+    clean["Cleanup diff for the owners"]
+  end
+  subgraph fs["Flagsmith"]
+    exp["Flags and experiments"]
+    fh["Feature Health"]
+    chk["Flags API · Flagsmith's MCP server"]
+  end
+  roll -- "starts the experiment" --> exp
+  exp -- "results · flag changes" --> watch
+  watch -- "guardrail alert" --> judge
+  judge -- "unhealthy, with the evidence" --> fh
+  judge -- "proposed fix" --> ok --> fix
+  fix -- "guilty variant to 0%" --> exp
+  fix -- "what users get · what the configuration says" --> chk
+  fix -- "healthy, once landed and the alerts cleared" --> fh
+  fix --> clean
+```
+
+Flagsmith is both the evidence and the place where things change. Hypocenter reads its experiments and flag
+changes, reports to its Feature Health, and changes a flag only after a person approves (or a standing approval, on a
+small canary with overwhelming evidence). Every fix is then checked twice: through the Flags API and through
+Flagsmith's MCP server.
+
+## In Flagsmith's own dashboard
+
+What a team sees in Flagsmith during one run of `make flagsmith-canary`:
+
+**1. The verdict, in Feature Health.** Hypocenter marks the flag *Unhealthy*, with its evidence and a link back to
+the case file:
+
+<img src="docs/img/toggle-wars-feature-health.png" width="760" alt="Flagsmith's Feature Health tab for new_payment_flow: an unhealthy event from the webhook provider titled 'Hypocenter: new_payment_flow (v2) caused INC-501', with the evidence (all 9 checks; v2 users 31% vs 0.2% failing, chance it beats control under 0.1%) and a link to the Hypocenter case file">
+
+**2. The fix, in the experiment.** The experiment is paused with v2 at 0%. Flagsmith's own analysis shows v2 failing
+30.5% against 0.2%, but still says *Collecting data*, with no verdict. That's why Hypocenter computes the chance from
+Flagsmith's counts when Flagsmith gives none:
+
+<img src="docs/img/toggle-wars-experiment-fixed.png" width="760" alt="Flagsmith's experiment page: new_payment_flow v2 at 5% (guarded by Hypocenter), Paused; rollout configuration Control 100%, v2 0%; analysis table with control 1,447 exposures at 0.2% and v2 59 exposures at 30.5%, delta 'Collecting data...'">
+
+**3. The kill switch that doesn't kill, found by the drift audit.** The flag's toggle says *off*, but its 50/50
+experiment is still running. On the right, Hypocenter reports all 100 sampled users still on the flag, names the
+experiment, and gives the fix (`make flagsmith-drift`):
+
+<img src="docs/img/toggle-wars-drift.png" width="900" alt="Left: Flagsmith's features list with checkout_copy_v2 toggled off, and its 'Pay-button label test' experiment Running with Control 50% and v2 50%. Right: Hypocenter's drift audit: checkout_copy_v2 is off, but 100 of 100 sampled users still get it; experiment 33 (running) serves v2 to 50%; fix: set v2 to 0% in experiment 33">
+
 ## What it's worth to a team
 
 - **Fewer users hurt.** In the canary run, a bad variant failed **20** checkouts before it was stopped. With everyone
@@ -306,7 +372,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->302<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->303<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 ```
 

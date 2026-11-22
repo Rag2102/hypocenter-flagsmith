@@ -404,3 +404,29 @@ def test_the_drift_audit_on_any_project(fake, tmp_path, monkeypatch):
     assert drift.latest(TENANT)["findings"][0]["flag"] == "dark_mode"
     os.environ["FLAGSMITH_READ_ONLY"] = "1"
     assert drift.audit()["ran"] is False
+
+
+def test_recovery_seen_before_the_fix_lands_still_tells_flagsmith(fake, tmp_path, monkeypatch):
+    """Seen live: the watchdog verified recovery while the approval was still checking the fix (sampling users,
+    asking Flagsmith's MCP server); the approval then overwrote the verification and the healthy report never went."""
+    from faultline import api, execute
+    _connect(tmp_path)
+    flagsmith.poll_changes()
+    fake.flip("search_v3", True, at=time.time() - 90)
+    flagsmith.poll_changes()
+    client = TestClient(api.app)
+    iid = _incident(client, TENANT)
+    g = Graph(TENANT)
+    aid = next(a["id"] for a in tools.list_actions(g, iid) if a["kind"] == "disable_flag")
+    tools.decide_action(g, aid, True, "priya")
+    told = []
+    monkeypatch.setattr(flagsmith, "report_health", lambda *a, **k: told.append(a[1]) or {"reported": True})
+    real = flagsmith.apply_disable
+
+    def slow(g_, a_):          # monitoring reports recovery while the fix is being checked
+        g_.write("MATCH (a:Action {id: $id}) SET a.verified = true, a.verification = 'all alerts cleared'", {"id": a_})
+        return real(g_, a_)
+    monkeypatch.setattr(flagsmith, "apply_disable", slow)
+    out = execute.after_executed(g, TENANT, aid)
+    assert out["verification"]["verified"] is True and told == [True]
+    assert g.read("MATCH (a:Action {id: $id}) RETURN a.verification AS t", {"id": aid}) == [{"t": "all alerts cleared"}]
