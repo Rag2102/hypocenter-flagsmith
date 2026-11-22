@@ -40,6 +40,7 @@ class FakeFlagsmith:
     def __init__(self):
         self.calls = []
         self.hooks = []
+        self.tags = [{"id": 5, "label": "service:ranking"}]
         self.features = {
             101: {"id": 101, "name": "search_v3", "description": "new query planner. service: search-api", "tags": []},
             102: {"id": 102, "name": "ranking_boost", "description": "", "tags": [5]},
@@ -71,8 +72,15 @@ class FakeFlagsmith:
         if method == "GET" and p.startswith("/api/v1/projects/7/features/"):
             fid = int(p.split("/")[6])
             return (200, {"results": []}) if p.endswith("/mv-options/") else (200, self.features[fid])
-        if method == "GET" and p == "/api/v1/projects/7/tags/":
-            return 200, {"results": [{"id": 5, "label": "service:ranking"}]}
+        if p == "/api/v1/projects/7/tags/":
+            if method == "POST":
+                self.tags.append({"id": 100 + len(self.tags), **body})
+                return 201, self.tags[-1]
+            return 200, {"results": self.tags}
+        if method == "PATCH" and p.startswith("/api/v1/projects/7/features/"):
+            f = self.features[int(p.split("/")[6])]
+            f.update(body)
+            return 200, f
         if p == "/api/v1/environments/nw-prod/webhooks/":
             if method == "POST":
                 self.hooks.append(body)
@@ -181,9 +189,9 @@ def test_read_only_never_writes_to_flagsmith(fake, monkeypatch):
     assert [c[1] for c in fake.writes()] == ["/api/v1/environments/x/experiments/3/results/refresh/"]
 
 
-def _incident(client, tenant):
+def _incident(client, tenant, now=None):
     """A real cascade, as Alertmanager posts it: search-api first, then web, which users hit."""
-    now = time.time()
+    now = now or time.time()
     for svc, dt, fp in (("search-api", -40, "sa"), ("web", -20, "w")):
         r = client.post(f"/api/{tenant}/alerts/alertmanager", json={"alerts": [
             {"labels": {"alertname": "Errors", "service": svc, "severity": "critical"},
@@ -430,3 +438,37 @@ def test_recovery_seen_before_the_fix_lands_still_tells_flagsmith(fake, tmp_path
     out = execute.after_executed(g, TENANT, aid)
     assert out["verification"]["verified"] is True and told == [True]
     assert g.read("MATCH (a:Action {id: $id}) RETURN a.verification AS t", {"id": aid}) == [{"t": "all alerts cleared"}]
+
+
+def test_a_flag_remembers_its_incident_in_flagsmith(fake, tmp_path):
+    """After a verified fix the flag carries the incident (a tag with what happened), and the next rollout reads it."""
+    from faultline import api
+    _connect(tmp_path)
+    flagsmith.poll_changes()
+    fake.flip("search_v3", True, at=time.time() - 90)
+    flagsmith.poll_changes()
+    client = TestClient(api.app)
+    now = time.time()
+    iid = _incident(client, TENANT, now)
+    _approve(client, TENANT, iid)
+    for svc, dt, fp in (("search-api", -40, "sa"), ("web", -20, "w")):      # monitoring reports recovery
+        client.post(f"/api/{TENANT}/alerts/alertmanager", json={"status": "resolved", "alerts": [
+            {"status": "resolved", "labels": {"alertname": "Errors", "service": svc, "severity": "critical"},
+             "annotations": {"summary": f"{svc} 5xx above 5%"}, "startsAt": _iso(now + dt), "endsAt": _iso(now + 5),
+             "fingerprint": fp}]})
+    [h] = flagsmith.flag_history("search_v3")
+    assert h["tag"].startswith(f"{iid} · ") and h["what"].startswith(f"search_v3 caused {iid} on search-api")
+    assert "Fixed: turned the flag off for everyone, verified by monitoring." in h["what"]
+    assert flagsmith.flag_history("ranking_boost") == []                    # its service:ranking tag isn't an incident
+    again = flagsmith.remember_incident(Graph(TENANT), iid, "search_v3", "x")
+    assert again["remembered"] and len(flagsmith.flag_history("search_v3")) == 1   # once per incident and flag
+
+
+def test_a_flag_with_a_past_incident_starts_small(fresh, monkeypatch):
+    from tests.test_flagsmith import _fake_flagsmith
+    _fake_flagsmith(monkeypatch)
+    monkeypatch.setattr(flagsmith, "flag_history", lambda key: [{"tag": "incident INC-501 (22 Nov)", "what": "v2 broke payments"}])
+    out = flagsmith.guarded_rollout("kestrel", "new_payment_flow", 20)
+    assert not out["started"] and out["reason"].startswith("new_payment_flow has caused 1 incident before (incident INC-501")
+    assert "start at 5% or less" in out["reason"]
+    assert flagsmith.guarded_rollout("kestrel", "new_payment_flow", 5)["started"]

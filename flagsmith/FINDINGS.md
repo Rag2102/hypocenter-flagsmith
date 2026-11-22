@@ -337,3 +337,16 @@ approval had finished its own checks (sampling 200 users, then asking Flagsmith'
 
 Now an existing verification is never overwritten, and when a fix lands after recovery was seen, the recovery steps
 run then. Test: `test_recovery_seen_before_the_fix_lands_still_tells_flagsmith`.
+
+## Flags that remember their incidents (22 Nov 2026)
+
+- Flagsmith takes a partial PATCH of a feature's `tags` (`{"tags": [ids]}`) and keeps the rest of the feature. Tags
+  have a `description`, which is where the incident's story goes.
+- `make flagsmith-canary`: after the verified fix, new_payment_flow was tagged with the incident. The description
+  read: "new_payment_flow v2 caused INC-501 on payments: its users failed 31.6% vs 0.3% without it on
+  checkout_error. Fixed: paused experiment 35 and set v2 to 0%, verified by monitoring. Cleanup proposed:
+  CL-4CCBC3. (Hypocenter)".
+- Then `POST /flagsmith/rollouts {"flag": "new_payment_flow", "percent": 20}` was refused: "new_payment_flow has
+  caused 1 incident before (…): start at 5% or less, or a person overrides".
+- Flagsmith's features list truncates a tag to about 12 characters. "incident INC-501 (22 Nov)" showed as "incident
+  INC…", so the label is now "INC-501 · 22 Nov".

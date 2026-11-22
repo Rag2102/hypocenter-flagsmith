@@ -794,12 +794,69 @@ def after_recovery(g: Graph, verification: dict) -> dict | None:
                                              own.get("team") if isinstance(own, dict) else None)
         except Exception as e:      # noqa: BLE001 - a cleanup proposal must never undo a verified recovery
             out["cleanup"] = {"created": False, "reason": f"{type(e).__name__}: {e}"[:200]}
+        try:
+            v = worse[0] if worse else None
+            fix = json.loads(g.read("MATCH (a:Action {id: $id}) RETURN a.flagsmith AS f", {"id": verification["action"]})[0]["f"] or "{}")
+            text = (f"{a[0]['key']}{' ' + v['arm'] if v else ''} caused {inc[0]['id']} on {svc}"
+                    + (f": its users failed {v['arm_rate']:.1%} vs {v['control_rate']:.1%} without it on {v['metric']}" if v else "")
+                    + f". Fixed: {fix.get('how') or 'turned off'}, verified by monitoring."
+                    + (f" Cleanup proposed: {out['cleanup'].get('id')}." if (out.get('cleanup') or {}).get("id") else "")
+                    + " (Hypocenter)")
+            out["remembered"] = remember_incident(g, inc[0]["id"], a[0]["key"], text)
+        except Exception as e:      # noqa: BLE001
+            out["remembered"] = {"remembered": False, "reason": f"{type(e).__name__}: {e}"[:200]}
     return out
 
 
 # --- out: a guarded rollout -------------------------------------------------------------------------------------
 
 MAX_CANARY_PCT = 50       # a guarded rollout starts small; going further is a decision the guardrail informs
+HISTORY_MAX_PCT = 5       # ...and a flag that has caused an incident before starts at this or less
+INCIDENT_TAG = "incident "
+INCIDENT_COLOR = "#e5484d"
+
+
+# --- flags that remember their incidents ---------------------------------------------------------------------------
+
+def remember_incident(g: Graph, incident_id: str, key: str, text: str) -> dict:
+    """Write the incident into the flag, in Flagsmith: a red tag `INC-501 · 22 Nov` whose description says what
+    happened and how it was fixed. Whoever opens the flag in Flagsmith's dashboard sees it, and guarded_rollout reads it
+    back before the next rollout. Once per incident and flag."""
+    if cfg()["read_only"]:
+        return {"remembered": False, "reason": "read-only: Hypocenter doesn't write to Flagsmith"}
+    c = cfg()
+    st, feats = _call("GET", f"/api/v1/projects/{c['project']}/features/?search={key}")
+    f = next((x for x in _rows(feats) if x.get("name") == key), None) if st == 200 else None
+    if not f:
+        return {"remembered": False, "reason": f"no flag {key} in Flagsmith"}
+    label = f"{incident_id} · {time.strftime('%d %b')}"       # short: Flagsmith's list truncates long tags
+    _, tags = _all(f"/api/v1/projects/{c['project']}/tags/")
+    tag = next((t for t in tags if t.get("label") == label), None)
+    if tag is None:
+        st, tag = _call("POST", f"/api/v1/projects/{c['project']}/tags/",
+                        {"label": label, "color": INCIDENT_COLOR, "description": text[:500]})
+        if st not in (200, 201):
+            return {"remembered": False, "reason": f"Flagsmith refused the tag: HTTP {st}"}
+    have = [t if isinstance(t, int) else t.get("id") for t in f.get("tags") or []]
+    if tag["id"] not in have:
+        st, _ = _call("PATCH", f"/api/v1/projects/{c['project']}/features/{f['id']}/", {"tags": have + [tag["id"]]})
+        if st != 200:
+            return {"remembered": False, "reason": f"Flagsmith refused to tag {key}: HTTP {st}"}
+    return {"remembered": True, "flag": key, "tag": label, "text": text[:500]}
+
+
+def flag_history(key: str) -> list[dict]:
+    """The incidents a flag has caused, as Flagsmith remembers them (its `incident ...` tags), oldest first."""
+    c = cfg()
+    st, feats = _call("GET", f"/api/v1/projects/{c['project']}/features/?search={key}")
+    f = next((x for x in _rows(feats) if x.get("name") == key), None) if st == 200 else None
+    ids = {t if isinstance(t, int) else t.get("id") for t in (f or {}).get("tags") or []}
+    if not ids:
+        return []
+    _, tags = _all(f"/api/v1/projects/{c['project']}/tags/")
+    return [{"tag": t["label"], "what": t.get("description") or ""} for t in sorted(tags, key=lambda t: t["id"])
+            if t["id"] in ids and (re.match(r"^[A-Z]+-\d+ · \d{2} \w{3}$", str(t.get("label", "")))
+                                   or str(t.get("label", "")).startswith(INCIDENT_TAG))]
 
 
 def _metric(name: str) -> dict | None:
@@ -840,6 +897,11 @@ def guarded_rollout(tenant: str, flag: str, percent: float, metric: str = "check
     opt = next((o for o in options.values() if variant in (None, o.get("key"), o.get("string_value"))), None)
     if not opt:
         return {"started": False, "reason": f"{flag} has no variant {variant or ''} to roll out".replace("  ", " ")}
+    history = flag_history(flag)
+    if history and percent > HISTORY_MAX_PCT and not override_hold:
+        return {"started": False, "history": history,
+                "reason": f"{flag} has caused {len(history)} incident{'s' if len(history) > 1 else ''} before "
+                          f"({'; '.join(h['tag'] for h in history)}): start at {HISTORY_MAX_PCT}% or less, or a person overrides"}
     live = _experiment_on(f["id"])
     if live:
         why = ("is completed but still serves a variant (Flagsmith keeps a completed experiment's rollout live): "
@@ -870,7 +932,7 @@ def guarded_rollout(tenant: str, flag: str, percent: float, metric: str = "check
     st, started = _call("POST", f"/api/v1/environments/{env}/experiments/{exp['id']}/start/")
     if st != 200:
         return {"started": False, "reason": f"Flagsmith refused to start experiment {exp['id']}: HTTP {st}", "experiment": exp["id"]}
-    return {"started": True, "experiment": exp["id"], "flag": flag, "service": svc, "variant": opt.get("key"),
+    return {"started": True, "experiment": exp["id"], "flag": flag, "service": svc, "variant": opt.get("key"), "history": history,
             "percent": percent, "control": control, "guardrail": metric, "started_at": started.get("started_at"),
             "preflight": _brief(check),
             "watchdog": "first look after about 45 s of traffic, then every 5 minutes (Flagsmith's refresh limit); "

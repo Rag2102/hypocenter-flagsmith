@@ -206,6 +206,17 @@ always the same 100 names. Read-only mode skips it, because evaluating an identi
 `make flagsmith-drift` turns a flag off during a 50/50 experiment. Flagsmith says off; the audit finds 100 of 100
 users still on it.
 
+## Flags that remember their incidents
+
+Once a fix is verified (it landed, and the alerts cleared), `flagsmith.remember_incident` writes the incident into
+the flag in Flagsmith. It creates a red project tag, `INC-501 · 22 Nov` (short, because Flagsmith's list truncates
+long tags), whose description says what happened, the numbers, the fix and the cleanup proposal. It then adds the
+tag to the flag. It runs once per incident and flag, and not in read-only mode.
+
+`flag_history(flag)` reads the tags back from Flagsmith, so any Hypocenter linked to the project sees them, and so
+does anyone using Flagsmith's dashboard. `guarded_rollout` refuses more than 5% (`HISTORY_MAX_PCT`) for a flag with
+history unless `override_hold`, and returns the history either way.
+
 ## What a guilty flag cost
 
 The card turns the guilty flag's experiment into users: how many got the variant, how many of them failed, and how

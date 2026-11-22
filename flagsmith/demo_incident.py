@@ -346,6 +346,13 @@ card = get(f"{HYPO}/api/{TENANT}/incidents/{inc}/flagsmith")
 k = card.get("cost") or {}
 if k:
     print(f"    what it cost: {k['exposed']} users got {k['arm']}, {k['failed']} failed; with everyone on it about {k['if_everyone']}")
+time.sleep(2)
+st, tags = fs.get(f"/api/v1/projects/{pid}/tags/")
+st, feat = fs.get(f"/api/v1/projects/{pid}/features/{fid}/")
+mine = [t for t in (tags.get("results", tags) if isinstance(tags, dict) else tags)
+        if t["id"] in (feat.get("tags") or []) and (t.get("description") or "").endswith("(Hypocenter)")]
+if mine:
+    print(f"    new_payment_flow now remembers in Flagsmith: {mine[-1]['label']}: {mine[-1].get('description')}")
 for c in card.get("cleanup") or []:
     print(f"    cleanup proposed {c['id']} for {c.get('owner')}: {'; '.join(c.get('files') or []) or 'no code found'}")
     print("      " + "\n      ".join((c.get("diff") or "").splitlines()[:14]))

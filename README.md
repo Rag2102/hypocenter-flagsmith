@@ -19,7 +19,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-303%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-305%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 **Contents:** [Try it](#try-it) · [The story in three beats](#the-story-in-three-beats) ·
@@ -232,7 +232,16 @@ Flagsmith's counts when Flagsmith gives none:
 
 <img src="docs/img/toggle-wars-experiment-fixed.png" width="760" alt="Flagsmith's experiment page: new_payment_flow v2 at 5% (guarded by Hypocenter), Paused; rollout configuration Control 100%, v2 0%; analysis table with control 1,447 exposures at 0.2% and v2 59 exposures at 30.5%, delta 'Collecting data...'">
 
-**3. The kill switch that doesn't kill, found by the drift audit.** The flag's toggle says *off*, but its 50/50
+**3. The flag remembers.** Once the fix is verified, Hypocenter tags the flag in Flagsmith with the incident
+(`INC-501 · 22 Nov`). The tag's description says what happened and how it was fixed: *"new_payment_flow v2 caused
+INC-501 on payments: its users failed 31.6% vs 0.3% without it… Fixed: paused experiment 35 and set v2 to 0%,
+verified by monitoring. Cleanup proposed."* Anyone opening the flag sees it, even from Flagsmith's own dashboard.
+The next `guarded_rollout` reads it and refuses more than 5% unless a person overrides: *"new_payment_flow has
+caused 1 incident before: start at 5% or less."*
+
+<img src="docs/img/toggle-wars-flag-memory.png" width="760" alt="Flagsmith's features list: new_payment_flow carries a red tag 'INC-501 · 22 Nov' added by Hypocenter">
+
+**4. The kill switch that doesn't kill, found by the drift audit.** The flag's toggle says *off*, but its 50/50
 experiment is still running. On the right, Hypocenter reports all 100 sampled users still on the flag, names the
 experiment, and gives the fix (`make flagsmith-drift`):
 
@@ -372,7 +381,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->303<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->305<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 ```
 
