@@ -23,6 +23,7 @@ Configuration (all optional; without FLAGSMITH_URL nothing here talks to a netwo
   FLAGSMITH_WEBHOOK_SECRET  secret of the environment webhook; required to accept FLAG_UPDATED
   FLAGSMITH_HEALTH_WEBHOOK  the Feature Health webhook URL (created by `ensure_health_provider` if unset)
   FLAGSMITH_SERVICES        which service each flag belongs to: "new_payment_flow=payments,profile_v2_reads=users"
+  FLAGSMITH_MCP_URL         Flagsmith's own MCP server: the second reading when a fix is checked (flagsmith_mcp.py)
   FLAGSMITH_CHANGES         how flag changes arrive: "webhook" (default with a webhook secret) or "poll" (read the
                             environment's flag states every watchdog tick: works behind a firewall, no public URL)
   FLAGSMITH_READ_ONLY       1: Hypocenter never writes to Flagsmith. It reads, judges and proposes; a person makes the
@@ -63,7 +64,7 @@ def cfg() -> dict:
             "environment": e("FLAGSMITH_ENVIRONMENT") or "", "project": e("FLAGSMITH_PROJECT") or "",
             "tenant": e("FLAGSMITH_TENANT") or "kestrel", "secret": e("FLAGSMITH_WEBHOOK_SECRET") or "",
             "health_webhook": e("FLAGSMITH_HEALTH_WEBHOOK") or "", "services": services,
-            "dashboard": (e("FLAGSMITH_DASHBOARD_URL") or "").rstrip("/"),
+            "dashboard": (e("FLAGSMITH_DASHBOARD_URL") or "").rstrip("/"), "mcp": (e("FLAGSMITH_MCP_URL") or "").strip(),
             "read_only": (e("FLAGSMITH_READ_ONLY") or "").strip().lower() in ("1", "true", "yes"),
             "changes": (e("FLAGSMITH_CHANGES") or ("webhook" if e("FLAGSMITH_WEBHOOK_SECRET") else "poll")).strip().lower()}
 
@@ -321,10 +322,17 @@ def interpret(metric_result: dict, control: str = "control") -> list[dict]:
     inference = metric_result.get("inference") or {}
     base = variants.get(control) or {}
     out = []
-    for arm, inf in inference.items():
-        inf = inf or {}          # a young experiment can have an arm with no inference yet (null)
+    for arm in inference or {a: None for a in variants if a != control}:
+        inf = inference.get(arm) or {}      # a young experiment can have an arm with no inference yet (null)
         v = variants.get(arm) or {}
         n_c, n_t = base.get("n") or 0, v.get("n") or 0
+        computed = None
+        if inf.get("chance_to_win") is None and n_c >= MIN_PER_ARM and n_t >= MIN_PER_ARM:
+            # Seen live (22 Nov 2026): Flagsmith returned the counts (60 of 205 failing against 3 of 912) and no
+            # inference for the arm, even after a fresh refresh. With counts like that, compute it from them.
+            inf, computed = (_beta_binomial(v, base) or inf), "hypocenter"
+            if inf.get("chance_to_win") is None:
+                computed = None
         p = inf.get("chance_to_win")
         if n_c < MIN_PER_ARM or n_t < MIN_PER_ARM or p is None:
             verdict = "not_enough_data"
@@ -337,8 +345,26 @@ def interpret(metric_result: dict, control: str = "control") -> list[dict]:
         rate = lambda x: (x.get("sum") or 0) / x["n"] if x.get("n") else None  # noqa: E731
         out.append({"arm": arm, "verdict": verdict, "chance_to_win": p, "lift": inf.get("lift"),
                     "ci_low": inf.get("ci_low"), "ci_high": inf.get("ci_high"), "control_n": n_c, "arm_n": n_t,
-                    "control_rate": rate(base), "arm_rate": rate(v)})
+                    "control_rate": rate(base), "arm_rate": rate(v), "computed_by": computed})
     return out
+
+
+def _beta_binomial(arm: dict, control: dict, draws: int = 40000) -> dict | None:
+    """Chance the arm beats control on a lower-is-better 0/1 metric (each identity failed or didn't), from the counts:
+    Beta(1 + failures, 1 + successes) for each, sampled with a fixed seed so the same counts give the same answer.
+    Also the lift (arm rate / control rate - 1) with a 95% interval. None unless the metric is 0/1 counts."""
+    import numpy as np
+    n_a, s_a, n_c, s_c = arm.get("n") or 0, arm.get("sum"), control.get("n") or 0, control.get("sum")
+    if s_a is None or s_c is None or not (0 <= s_a <= n_a and 0 <= s_c <= n_c):
+        return None
+    if arm.get("sum_squares") not in (None, s_a) or control.get("sum_squares") not in (None, s_c):
+        return None             # not a 0/1 metric: leave it to Flagsmith
+    rng = np.random.default_rng(7)
+    a = rng.beta(1 + s_a, 1 + n_a - s_a, draws)
+    c = rng.beta(1 + s_c, 1 + n_c - s_c, draws)
+    lift = a / c - 1
+    return {"chance_to_win": float((a < c).mean()), "lift": float(np.median(lift)),
+            "ci_low": float(np.quantile(lift, 0.025)), "ci_high": float(np.quantile(lift, 0.975))}
 
 
 def record_experiment(g: Graph, *, exp_id: str, key: str, service: str, metric: str, arm: dict, as_of: int,
@@ -351,9 +377,9 @@ def record_experiment(g: Graph, *, exp_id: str, key: str, service: str, metric: 
             e.split = $split, e.status = $status, e.started_at = $started,
             e.verdict = $v.verdict, e.chance_to_win = $v.chance_to_win, e.lift = $v.lift, e.ci_low = $v.ci_low,
             e.ci_high = $v.ci_high, e.control_n = $v.control_n, e.arm_n = $v.arm_n, e.control_rate = $v.control_rate,
-            e.arm_rate = $v.arm_rate""",
+            e.arm_rate = $v.arm_rate, e.computed_by = $v.computed_by""",
             {"id": exp_id, "metric": metric, "arm": arm["arm"], "key": key, "svc": service, "name": name,
-             "hyp": hypothesis, "source": source, "as_of": as_of, "v": arm, "split": split, "status": status,
+             "hyp": hypothesis, "source": source, "as_of": as_of, "v": {"computed_by": None, **arm}, "split": split, "status": status,
              "started": started_at})
 
 
@@ -364,7 +390,7 @@ def experiment_verdicts(g: Graph, service: str, key: str | None = None) -> list[
         RETURN e.id AS id, e.key AS key, e.name AS name, e.metric AS metric, e.arm AS arm, e.verdict AS verdict,
                e.chance_to_win AS chance_to_win, e.lift AS lift, e.ci_low AS ci_low, e.ci_high AS ci_high,
                e.control_n AS control_n, e.arm_n AS arm_n, e.control_rate AS control_rate, e.arm_rate AS arm_rate,
-               e.source AS source, e.as_of AS as_of
+               e.source AS source, e.as_of AS as_of, e.computed_by AS computed_by
         ORDER BY e.as_of DESC""", {"svc": service, "key": key})
 
 
@@ -594,9 +620,27 @@ def disable_flag(feature: str, arm: str | None = None) -> dict:
         how, control = "turned the flag off for everyone", "off"
     now = served(feature)
     bad = {k: n for k, n in (now.get("served") or {}).items() if k != control}
-    return {"applied": now.get("ok", False) and not bad, "status": st, "feature": feature, "how": how,
-            "served": now.get("served"), "sample": now.get("sample"), "still_bad": bad,
+    # the second, independent reading: the flag's configuration, through Flagsmith's own MCP server
+    from . import flagsmith_mcp
+    conf = flagsmith_mcp.config_check(feature, project=c["project"], environment_key=env, environment_id=_env_id(),
+                                      experiment_id=exp["id"] if exp else None, arm=arm)
+    return {"applied": now.get("ok", False) and not bad and conf["ok"] is not False, "status": st, "feature": feature,
+            "how": how, "served": now.get("served"), "sample": now.get("sample"), "still_bad": bad, "config": conf,
             "state": "off" if control == "off" else f"everyone on {control}"}
+
+
+_env_ids: dict[str, int] = {}
+
+
+def _env_id() -> int | None:
+    """The environment's numeric id (the admin API's `environment` filter takes it, not the key)."""
+    env = cfg()["environment"]
+    if env not in _env_ids:
+        st, e = _call("GET", f"/api/v1/environments/{env}/")
+        if st != 200 or not isinstance(e, dict):
+            return None
+        _env_ids[env] = e["id"]
+    return _env_ids[env]
 
 
 def manual_fix(feature: str, arm: str | None = None) -> dict:
@@ -833,8 +877,9 @@ def incident_card(g: Graph, incident_id: str) -> dict:
         flags.append({"change": r["id"], "key": r["key"], "service": r["service"], "summary": r["summary"],
                       "from_flagsmith": r["source"] == "flagsmith", "role": role[r["id"]]["status"],
                       "failed": role[r["id"]]["failed"], "experiment": {k: m.get(k) for k in ("id", "name", "split", "status", "started")},
-                      "verdicts": [{k: v[k] for k in ("arm", "metric", "verdict", "arm_rate", "control_rate", "arm_n",
-                                                      "control_n", "lift", "ci_low", "ci_high", "chance_to_win", "source")}
+                      "verdicts": [{k: v.get(k) for k in ("arm", "metric", "verdict", "arm_rate", "control_rate", "arm_n",
+                                                          "control_n", "lift", "ci_low", "ci_high", "chance_to_win", "source",
+                                                          "computed_by")}
                                    for v in vs[:2]]})
     alerts = g.read("""
         MATCH (i:Incident {id: $id})-[:SYMPTOM_ON]->(sym:Service)
@@ -861,6 +906,7 @@ def incident_card(g: Graph, incident_id: str) -> dict:
         fs = json.loads(a["fs"]) if a["fs"] else None
         fixes.append({"action": a["id"], "status": a["status"], "applied": a["applied"], "verified": a["verified"],
                       "how": (fs or {}).get("how"), "served": (fs or {}).get("served"), "sample": (fs or {}).get("sample"),
+                      "config": (fs or {}).get("config"),
                       "read_only": bool((fs or {}).get("read_only")), "at": a["at"]})
     dash = None
     if c["dashboard"] and c["project"] and c["environment"]:

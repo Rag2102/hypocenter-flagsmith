@@ -267,3 +267,20 @@ were posted by hand in Alertmanager's format, since there's no Northwind workloa
 - After a 59 s read, approved: experiment paused, v2 at 0%, 200 of 200 on v1, APPLIED. Verified; Healthy.
 - The new cost line: 63 shoppers got v2 and 20 failed, all 20 because of it. With everyone on v2 over the same
   window: about 367 failures instead of 26. Rollout to approved fix: 114 s.
+
+## Flagsmith's MCP server, and the judge's confidence (22 Nov 2026)
+
+- **Flagsmith's MCP server** (`flagsmith/flagsmith-mcp:latest`) runs against open-source self-hosted Flagsmith with
+  an organisation API key: 54 tools. `get_experiment` returned experiment 25's rollout (v2 at 0% after the fix), and
+  `list_project_features` with `project_pk` and `environment` (the numeric id, not the key) returned each flag's
+  `environment_feature_state`. The Python SDK (mcp 2.3) uses snake_case (`input_schema`, `is_error`,
+  `structured_content`) and its own HTTP client (`create_mcp_http_client`).
+- **Counts but no inference.** In one two-flag run, Flagsmith returned v2 60 of 205 failing against control 3 of 912
+  with `inference: {"v2": null}`, even after a fresh refresh, so nothing judged the flag. Feature Health was never
+  told, and the demo gave up waiting. The watchdog's one refresh had landed then too, and Flagsmith allows one every
+  5 minutes. Hypocenter now computes the chance from the counts in that case (Beta-binomial) and says so. Test:
+  `test_counts_with_no_inference_from_flagsmith_are_judged_from_the_counts`.
+- **Two flags, rerun with both changes** (`make flagsmith-demo`): confirmed 9 of 9. The decoy was rejected on G3,
+  G4, G5 and G9. Confidence was **high (over 99%)**, against **77% on timing alone**. Fix: experiment 28 paused, v2 at
+  0%; 200 of 200 on v1; Flagsmith's MCP server (`get_experiment`): "experiment 28 (paused): v2 at 0%". APPLIED,
+  verified, healthy. The cost: 290 shoppers got v2 and 79 failed (77 because of it); with everyone on v2, about 413.

@@ -17,7 +17,8 @@ export const sev = (s) => `<span class="stamp ${esc(s)}">${esc(s)}</span>`;
 export const status = (s) => `<span class="label st-${esc(s)}">${esc(s)}</span>`;
 export function conf(c, p) {
   if (!c) return "";
-  return `<span class="label conf-${esc(c)}">${esc(c)} confidence${p != null ? ` · ${Math.round(100 * p)}%` : ""}</span>`;
+  const pc = p == null ? "" : p >= 0.995 ? " · >99%" : ` · ${Math.round(100 * p)}%`;   // never "100%": it's evidence, not certainty
+  return `<span class="label conf-${esc(c)}">${esc(c)} confidence${pc}</span>`;
 }
 
 export const empty = (title, hint = "") => `<div class="empty-box"><div class="serif">${esc(title)}</div>${hint ? `<p>${esc(hint)}</p>` : ""}</div>`;

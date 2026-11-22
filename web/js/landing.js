@@ -150,7 +150,7 @@ const mono = (x, y, t, fill = "#6b6b74", size = 8, anchor = "start") => `<text x
   $("#fig2").innerHTML = `
     <line x1="120" y1="12" x2="120" y2="140" stroke="#2c2c34" stroke-dasharray="2 3"/>
     ${mono(114, 10, "for", "#6ee7b7", 8, "end")}${mono(126, 10, "against")}
-    ${bars(36, "D-5201 · 0.96 · leads", 92, 8, true)}${bars(80, "C-5101 · 0.63", 50, 44)}${bars(124, "F-5202 · 0.53", 34, 60)}`;
+    ${bars(36, "D-5201 · 0.96 · leads", 92, 8, true)}${bars(80, "C-5101 · 0.63", 50, 44)}${bars(124, "F-5202 · 0.11 · its experiment clears it", 10, 60)}`;
   // 0.3: the graph and its copy; on the copy the fix clears the two alerts, again and again
   const dots = [[-24, -18], [10, -26], [22, 8], [-8, 16], [-30, 24]], O3 = [120, 80];
   const g = (z, copy) => dots.map(([x, y], i) => {

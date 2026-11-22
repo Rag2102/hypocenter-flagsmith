@@ -290,3 +290,64 @@ def test_alerts_that_cleared_before_an_incident_are_not_part_of_it(fake, tmp_pat
     iid = _incident(client, TENANT)
     gate = tools.evidence_gate(Graph(TENANT), iid)
     assert gate["verdict"] == "confirmed", gate["headline"]
+
+
+def test_flagsmiths_mcp_server_is_the_second_reading_of_a_fix(fake, tmp_path, monkeypatch):
+    """After the fix, the flag's configuration is read through Flagsmith's MCP server; both readings must agree."""
+    from faultline import api, flagsmith_mcp
+    _connect(tmp_path)
+    os.environ["FLAGSMITH_MCP_URL"] = "http://flagsmith-mcp.invalid/mcp"
+    asked = []
+
+    def mcp_call(tool, args):
+        asked.append((tool, args))
+        f = fake.features[101]
+        return {"results": [{**f, "environment_feature_state": {"enabled": fake.states[101]["enabled"]}}]}
+    monkeypatch.setattr(flagsmith_mcp, "call", mcp_call)
+    flagsmith.poll_changes()
+    fake.flip("search_v3", True, at=time.time() - 90)
+    flagsmith.poll_changes()
+    client = TestClient(api.app)
+    iid = _incident(client, TENANT)
+    _, out = _approve(client, TENANT, iid)
+    assert asked[0][0] == "list_project_features" and asked[0][1]["search"] == "search_v3"
+    assert out["flagsmith"]["config"] == {"via": "list_project_features", "ok": True, "says": "search_v3 is off in the environment"}
+    assert out["flagsmith"]["applied"] is True
+
+
+def test_when_the_configuration_and_what_users_get_disagree_the_fix_has_not_landed(monkeypatch):
+    from faultline import flagsmith_mcp
+    monkeypatch.setitem(os.environ, "FLAGSMITH_MCP_URL", "http://x/mcp")
+    exp = {"status": "paused", "feature": {"multivariate_options": [{"id": 9, "key": "v2"}]},
+           "experiment_rollout": {"enabled": True, "multivariate_feature_state_values": [
+               {"multivariate_feature_option": 9, "percentage_allocation": 20}]}}
+    monkeypatch.setattr(flagsmith_mcp, "call", lambda tool, args: exp)
+    c = flagsmith_mcp.config_check("f", project="1", environment_key="k", environment_id=1, experiment_id=4, arm="v2")
+    assert c == {"via": "get_experiment", "ok": False, "says": "experiment 4 (paused): v2 at 20%"}
+    monkeypatch.setattr(flagsmith_mcp, "call", lambda tool, args: (_ for _ in ()).throw(OSError("refused")))
+    assert flagsmith_mcp.config_check("f", project="1", environment_key="k", environment_id=1, experiment_id=4, arm="v2")["ok"] is None
+
+
+def test_a_flags_own_experiment_counts_toward_the_judges_confidence(fake, tmp_path):
+    """Two flags change in the same minute: on timing the judge can't tell them apart. Their experiments can."""
+    from faultline import api
+    _connect(tmp_path)
+    flagsmith.poll_changes()
+    fake.flip("search_v3", True, at=time.time() - 95)
+    fake.flip("ranking_boost", True, at=time.time() - 90)
+    flagsmith.poll_changes()
+    iid = _incident(TestClient(api.app), TENANT)
+    g = Graph(TENANT)
+    plain = tools.rank_suspects(g, iid)
+    assert plain["timing_only"] is None                     # no experiment: nothing moved
+    for key, svc, verdict, rate in (("search_v3", "search-api", "worse", 0.3), ("ranking_boost", "ranking", "no_difference", 0.02)):
+        flagsmith.record_experiment(g, exp_id=key, key=key, service=svc, metric="search_error", as_of=int(time.time()),
+                                    arm={"arm": "v2", "verdict": verdict, "chance_to_win": 0.01 if verdict == "worse" else 0.5,
+                                         "lift": 14.0, "ci_low": 5.0, "ci_high": 30.0, "control_n": 900, "arm_n": 100,
+                                         "control_rate": 0.02, "arm_rate": rate})
+    r = tools.rank_suspects(g, iid)
+    lead = r["suspects"][0]
+    assert lead["change"]["key"] == "search_v3" and lead["factors"]["experiment"] == 1.0
+    rival = next(s for s in r["suspects"] if (s["change"] or {}).get("key") == "ranking_boost")
+    assert rival["score"] < rival["experiment"]["score_before"]
+    assert r["confidence"] == "high" and r["timing_only"]["confidence_p"] < r["confidence_p"]

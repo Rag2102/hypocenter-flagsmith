@@ -316,3 +316,17 @@ def test_a_flagsmith_failure_never_stops_an_investigation(fresh, monkeypatch):
     out = agent.investigate("kestrel", "INC-302")
     assert out["gate"]["verdict"] == "confirmed"
     assert out["flagsmith"]["sync"] == {"synced": False, "reason": "RuntimeError: flagsmith down"}
+
+
+def test_counts_with_no_inference_from_flagsmith_are_judged_from_the_counts():
+    """Seen live: Flagsmith returned 60 of 205 v2 shoppers failing against 3 of 912, and inference null for v2."""
+    seen = {"variants": {"v2": {"n": 205, "sum": 60.0, "sum_squares": 60.0}, "control": {"n": 912, "sum": 3.0, "sum_squares": 3.0}},
+            "inference": {"v2": None}}
+    [v2] = flagsmith.interpret(seen)
+    assert v2["verdict"] == "worse" and v2["computed_by"] == "hypocenter" and v2["chance_to_win"] < 0.001
+    assert 40 < v2["lift"] < 200 and v2["ci_low"] > 10
+    same = {"variants": {"v2": {"n": 205, "sum": 4.0, "sum_squares": 4.0}, "control": {"n": 912, "sum": 18.0, "sum_squares": 18.0}},
+            "inference": {"v2": None}}
+    assert flagsmith.interpret(same)[0]["verdict"] == "no_difference"
+    young = {"variants": {"v2": {"n": 30, "sum": 9.0}, "control": {"n": 40, "sum": 0.0}}, "inference": {"v2": None}}
+    assert flagsmith.interpret(young)[0]["verdict"] == "not_enough_data"

@@ -56,6 +56,23 @@ services:
       flagsmith:
         condition: service_healthy   # the API runs the migrations; the processor must not race it
 
+  # Flagsmith's own MCP server (open source, in Flagsmith's repo): the Admin API as MCP tools. Hypocenter reads the
+  # flag's configuration through it when it checks a fix landed; Claude Code can use it beside Hypocenter's.
+  flagsmith-mcp:
+    image: flagsmith/flagsmith-mcp:latest
+    networks:
+      default:
+      hypocenter-flagsmith:
+        aliases: [flagsmith-mcp.internal]
+    environment:
+      FLAGSMITH_API_URL: http://flagsmith:8000
+      MCP_SERVER_URL: http://localhost:8001
+    ports:
+      - "127.0.0.1:8001:8000"
+    depends_on:
+      flagsmith:
+        condition: service_healthy
+
 volumes:
   flagsmith-pg:
 

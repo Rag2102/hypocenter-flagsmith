@@ -135,7 +135,7 @@ json.dump(state, open(HERE / "state.json.cache", "w"), indent=1)
 link = {"FLAGSMITH_URL": "http://flagsmith.internal:8000", "FLAGSMITH_API_KEY": key, "FLAGSMITH_ENVIRONMENT": ek,
         "FLAGSMITH_PROJECT": str(proj["id"]), "FLAGSMITH_TENANT": "kestrel", "FLAGSMITH_WEBHOOK_SECRET": secret,
         "FLAGSMITH_SERVICES": "new_payment_flow=payments,checkout_copy_v2=checkout", "FAULTLINE_PUBLIC_URL": "http://localhost:8090",
-        "FLAGSMITH_DASHBOARD_URL": "http://localhost:8000"}
+        "FLAGSMITH_DASHBOARD_URL": "http://localhost:8000", "FLAGSMITH_MCP_URL": "http://flagsmith-mcp.internal:8000/mcp"}
 (HERE / "link.env").write_text("# written by flagsmith/bootstrap.py (local only)\n" + "".join(f"{k}={v}\n" for k, v in link.items()))
 (HERE / "shop.env").write_text("# written by flagsmith/bootstrap.py (local only)\n"
                                f"FLAGSMITH_ENVIRONMENT_KEY={ek}\nFLAGSMITH_API_URL=http://flagsmith.internal:8000/api/v1/\n")

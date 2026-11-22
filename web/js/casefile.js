@@ -114,7 +114,7 @@ function render(inc, out) {
       <button class="link" id="replay">replay traversal</button></span></div>
     ${stampHtml(out, top)}
     <h2 class="verdict-word ${f.change_id ? "" : f.root_cause_service ? "infra" : "none"}">${esc(word)}</h2>
-    <div class="chips-row">${sev(inc.severity)} ${status(inc.status)} ${conf(r?.confidence || f.confidence, r?.confidence_p)}
+    <div class="chips-row">${sev(inc.severity)} ${status(inc.status)} ${conf(r?.confidence || f.confidence, r?.confidence_p)}${r?.timing_only ? ` <span class="label faint" title="What the judge would say on timing and the call graph alone, before the flags' own experiments">${Math.round(100 * r.timing_only.confidence_p)}% on timing alone</span>` : ""}
       ${cc ? `<span class="label ${ok ? "ok" : "bad"}" title="Every id, service and time in the verdict was looked up in the graph">${cc.supported}/${cc.total} claims checked</span>` : ""}
       ${out.gate ? `<a class="label ${GATE_CLS[out.gate.verdict]}" href="#gate-sec" title="${esc(out.gate.headline)}">gate · ${esc(out.gate.verdict_label.toLowerCase())}</a>` : ""}</div>
     <div class="kind label">${esc(kind)}</div>
@@ -195,7 +195,7 @@ function flagRow(f) {
   const verdict = !v ? `<p class="faint small">No experiment on this flag: judged on timing and the call graph only.</p>`
     : `${bars(v)}<p class="small">${v.verdict === "worse" ? "Its users fail more" : v.verdict === "no_difference" ? "No difference" : "Too few users to judge"}
        on ${esc(v.metric)}${v.lift != null ? ` · ${liftText(v)}` : ""}
-       · chance it's better ${pct(v.chance_to_win)} <span class="faint">(${v.source === "flagsmith" ? "Flagsmith's Bayesian engine" : "simulated"})</span></p>`;
+       · chance it's better ${pct(v.chance_to_win)} <span class="faint">(${v.computed_by === "hypocenter" ? "computed by Hypocenter from Flagsmith's counts: Flagsmith's engine returned none" : v.source === "flagsmith" ? "Flagsmith's Bayesian engine" : "simulated"})</span></p>`;
   return `<div class="fs-flag">
     <div class="fs-head"><b>${esc(f.key)}</b> ${word} <span class="faint small">${esc(f.change)} on ${esc(f.service)}${f.experiment?.split ? ` · ${esc(f.experiment.split)}` : ""}${f.failed?.length && f.role !== "leader" ? ` · fails ${esc(f.failed.join(", "))}` : ""}</span></div>
     ${verdict}</div>`;
@@ -221,7 +221,7 @@ async function loadFlagsmithCard(id) {
     ? `<li>Caught by the <b>guardrail watchdog</b> from Flagsmith's numbers at ${when(c.caught.watchdog_at)}${c.caught.lead_s != null ? `, ${Math.round(c.caught.lead_s)} s before monitoring paged` : ", and monitoring never paged"}</li>`
     : c.caught ? `<li>Paged by monitoring at ${when(c.caught.monitoring_at)}</li>` : "";
   const health = (c.health || []).map((h) => `<li>Feature Health <span class="label ${h.health === "healthy" ? "ok" : "bad"}">${esc(h.health)}</span> at ${when(h.at)}: ${esc(h.title)}${h.reported ? "" : ' <span class="faint">(not delivered)</span>'}</li>`).join("");
-  const fixes = (c.fixes || []).filter((x) => x.status === "executed").map((x) => `<li>Fix ${esc(x.action)}: ${esc(x.how || "")}${x.served ? ` · users served now: ${Object.entries(x.served).map(([k, n]) => `${n} of ${x.sample} on ${esc(k)}`).join(", ")}` : ""}
+  const fixes = (c.fixes || []).filter((x) => x.status === "executed").map((x) => `<li>Fix ${esc(x.action)}: ${esc(x.how || "")}${x.served ? ` · users served now: ${Object.entries(x.served).map(([k, n]) => `${n} of ${x.sample} on ${esc(k)}`).join(", ")}` : ""}${x.config?.via ? ` · Flagsmith's MCP server (<span class="mono">${esc(x.config.via)}</span>): ${esc(x.config.says)}` : ""}
       · <span class="label ${x.applied === "APPLIED" ? "ok" : "bad"}">${esc((x.applied || "?").toLowerCase().replace("_", " "))}</span>${x.verified ? ' <span class="label ok">verified</span>' : ""}</li>`).join("");
   box.innerHTML = section("Flagsmith · what the flags' own experiments say",
     `${c.flags.map(flagRow).join("")}${costHtml(c.cost)}${caught || health || fixes ? `<ul class="fs-trail small">${caught}${health}${fixes}</ul>` : ""}`,

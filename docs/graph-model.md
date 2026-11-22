@@ -5,7 +5,7 @@ and fails if this file has drifted. Counts are for the demo data. One FalkorDB g
 
 ## kestrel
 
-661 nodes, 1,506 relationships, 30 labels, 48 relationship types after the agents ran on every open incident. ◆ = written by the agents at run time, not by the seed.
+661 nodes, 1,508 relationships, 30 labels, 48 relationship types after the agents ran on every open incident. ◆ = written by the agents at run time, not by the seed.
 
 | label | nodes | properties |
 |---|---|---|
@@ -55,13 +55,13 @@ and fails if this file has drifted. Counts are for the demo data. One FalkorDB g
 | `CAUSED_BY` ◆ | `Alert` → `Node` | 2 | `confidence`, `direct`, `incident`, `lag_s`, `via` |
 | `CAUSED_BY` ◆ | `Alert` → `Service` | 2 | `confidence`, `direct`, `incident`, `lag_s`, `via` |
 | `CHANGED` | `Change` → `Service` | 84 |  |
-| `CITES` ◆ | `Evidence` → `Alert` | 80 |  |
-| `CITES` ◆ | `Evidence` → `Change` | 19 |  |
-| `CITES` ◆ | `Evidence` → `Commit` | 3 |  |
+| `CITES` ◆ | `Evidence` → `Alert` | 81 |  |
+| `CITES` ◆ | `Evidence` → `Change` | 18 |  |
+| `CITES` ◆ | `Evidence` → `Commit` | 4 |  |
 | `CITES` ◆ | `Evidence` → `Incident` | 7 |  |
 | `CITES` ◆ | `Evidence` → `Node` | 4 |  |
 | `CITES` ◆ | `Evidence` → `Service` | 2 |  |
-| `CONTRADICTED_BY` ◆ | `Hypothesis` → `Evidence` | 22 |  |
+| `CONTRADICTED_BY` ◆ | `Hypothesis` → `Evidence` | 23 |  |
 | `COVERS` | `OnCallShift` → `Team` | 48 |  |
 | `DEPLOYED_AS` | `Service` → `Deployment` | 22 |  |
 | `FIRED_ON` | `Alert` → `Service` | 12 |  |
@@ -95,8 +95,8 @@ and fails if this file has drifted. Counts are for the demo data. One FalkorDB g
 | `RUNS_IMAGE` | `Deployment` → `Image` | 22 |  |
 | `SETS` | `Change` → `ConfigKey` | 1 |  |
 | `SHIPS` | `Change` → `Commit` | 150 |  |
-| `SIMILAR_TO` ◆ | `Incident` → `Incident` | 5 | `reason`, `score` |
-| `SUPPORTED_BY` ◆ | `Hypothesis` → `Evidence` | 74 |  |
+| `SIMILAR_TO` ◆ | `Incident` → `Incident` | 6 | `reason`, `score` |
+| `SUPPORTED_BY` ◆ | `Hypothesis` → `Evidence` | 73 |  |
 | `SUSPECTED_CAUSE` ◆ | `Incident` → `Change` | 8 | `confidence`, `coverage`, `rank`, `score` |
 | `SUSPECTED_CAUSE` ◆ | `Incident` → `Node` | 1 | `confidence`, `coverage`, `rank`, `score` |
 | `SUSPECTED_CAUSE` ◆ | `Incident` → `Service` | 4 | `confidence`, `coverage`, `rank`, `score` |

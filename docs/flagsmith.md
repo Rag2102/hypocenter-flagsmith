@@ -52,9 +52,17 @@ verdict stays on an auth deploy. Simulated experiments never say "Flagsmith".
 | **Caution: leading, not proven** | the leader fails a soft check |
 | **Can't prove a cause** | nothing on the call path can be proven |
 
-The judge's confidence chip beside it comes from the ranking score: timing, path and risk. Flagsmith's experiment
-doesn't feed into it. So two flags changing in the same minute can show *low confidence* next to *Flag guilty*: the
-timing can't separate them, and the experiments do.
+The judge's confidence chip beside it counts the flags' own experiments. Each flag's score starts from timing, path
+and risk. When its experiment says its users fail more, the score moves 80% of the way to 1; when it shows no
+difference, 80% of the way to 0 (`tools.EXPERIMENT_W`). Too few users changes nothing. The chip also shows what the
+judge would say on timing alone ("77% on timing alone"). The benchmarks have no experiments, so their numbers don't
+move; the Break it page's two INC-302 experiments now keep the decoy flag cleared by its own experiment.
+
+**When Flagsmith gives counts but no verdict.** Seen live on 22 Nov 2026: 60 of 205 v2 shoppers failing against 3 of
+912, and `inference: {"v2": null}` even after a fresh refresh. With at least 50 users per arm on a 0/1 metric,
+Hypocenter computes the chance to beat control itself. It uses Beta(1 + failures, 1 + successes) per arm and 40,000
+draws with a fixed seed, plus the lift and its 95% interval. G9 and the card say so ("Hypocenter computed the
+chance").
 
 ## The guardrail watchdog
 
@@ -94,7 +102,28 @@ is when its condition began, about a minute before Alertmanager sends it.
 3. **Start** a Flagsmith experiment: control for everyone else, the variant at `percent`, and `metric` as a guardrail
    (`not_increase`).
 
-## MCP
+## Flagsmith's own MCP server
+
+`make flagsmith-up` runs `flagsmith/flagsmith-mcp` beside Flagsmith, on `:8001/mcp` (54 tools on open-source
+Flagsmith). `make connect` uses `https://mcp.flagsmith.com` for the cloud, or `MCP_URL=...` for yours. It
+authenticates with the same organisation API key.
+
+Hypocenter uses it for one step, the second check that a fix landed (`faultline/flagsmith_mcp.py`):
+- With an experiment, `get_experiment` should show the guilty variant at 0%.
+- Without one, `list_project_features` (with the environment) should show the flag off.
+
+The Flags API, through 200 identities, says what users get. The MCP server says what the configuration is. The fix
+is applied only when both agree. They can disagree: while an experiment runs, the flag can read *off* and users still
+get v2. When the MCP server can't be reached, the identities decide alone, and the card says so.
+
+Claude Code can use both servers:
+
+```bash
+claude mcp add hypocenter -- docker exec -i faultline-app-1 python -m faultline.mcp_server
+claude mcp add --transport http flagsmith http://localhost:8001/mcp --header "Authorization: Api-Key <key>"
+```
+
+## Hypocenter's MCP server
 
 `python -m faultline.mcp_server` (stdio) or `--http`. Tool annotations tell clients what to ask about:
 
@@ -183,6 +212,7 @@ See [`flagsmith/second_project.py`](../flagsmith/second_project.py) and FINDINGS
 | `FLAGSMITH_SERVICES` | which service each flag belongs to (`new_payment_flow=payments,...`); otherwise `service: <name>` in the flag's description |
 | `FLAGSMITH_DASHBOARD_URL` | where the case file's "open in Flagsmith" link points |
 | `FLAGSMITH_CHANGES` | `webhook` (the default with a webhook secret) or `poll` |
+| `FLAGSMITH_MCP_URL` | Flagsmith's MCP server, for the second check that a fix landed |
 | `FLAGSMITH_READ_ONLY` | `1`: never write to Flagsmith |
 | `HYPOCENTER_FOCUS` | focus mode: `flagsmith` on, `off` off; by default on whenever Flagsmith is linked. The front door is then the incident room, with only the linked tenant's live incidents (the full landing page stays at `/hypocenter`). A viewer can leave it with `/app?focus=off` and come back with `/app?focus=on`. |
 

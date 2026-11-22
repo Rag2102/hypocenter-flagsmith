@@ -106,6 +106,7 @@ flagsmith-down:
 # --- your own Flagsmith ----------------------------------------------------------------------------------------
 #   make connect FLAGSMITH_URL=https://api.flagsmith.com FLAGSMITH_API_KEY=<organisation key> SERVICES=services.yml
 #   optional: PUBLIC_URL=https://hypocenter.example.com (a webhook; else polling)  READ_ONLY=1  TENANT=name
+#             MCP_URL=... (Flagsmith's MCP server; the cloud's is used by default)
 #             FLAGSMITH_PROJECT_NAME=...  FLAGSMITH_ENVIRONMENT_NAME=...  (when the key sees more than one)
 SERVICES ?= services.yml
 CONNECT   = docker compose -f docker-compose.yml -f docker-compose.connect.yml
@@ -116,7 +117,7 @@ connect:   ## link Hypocenter to your Flagsmith and your services; writes connec
 	docker compose up -d falkordb
 	docker compose build -q app
 	docker compose run --rm -v "$(PWD)/$(SERVICES):/app/services.yml:ro" -v "$(PWD)/connect.env:/app/connect.env" \
-	  -e FLAGSMITH_URL -e FLAGSMITH_API_KEY -e PUBLIC_URL -e READ_ONLY -e TENANT -e FLAGSMITH_PROJECT_NAME \
+	  -e FLAGSMITH_URL -e FLAGSMITH_API_KEY -e PUBLIC_URL -e MCP_URL -e READ_ONLY -e TENANT -e FLAGSMITH_PROJECT_NAME \
 	  -e FLAGSMITH_ENVIRONMENT_NAME app python -m faultline.connect --services /app/services.yml --out /app/connect.env
 
 connect-up:   ## Hypocenter with connect.env: http://localhost:8090
@@ -131,7 +132,7 @@ connect-down:
 northwind:
 	cd flagsmith && .venv/bin/python second_project.py setup
 	$(MAKE) connect FLAGSMITH_API_KEY=$$(python3 -c 'import json; print(json.load(open("flagsmith/northwind.json.cache"))["admin_api_key"])') \
-	  FLAGSMITH_URL=http://localhost:8000 SERVICES=flagsmith/northwind.services.yml \
+	  FLAGSMITH_URL=http://localhost:8000 MCP_URL=http://localhost:8001/mcp SERVICES=flagsmith/northwind.services.yml \
 	  FLAGSMITH_PROJECT_NAME="Northwind Search" FLAGSMITH_ENVIRONMENT_NAME=prod READ_ONLY=$(READ_ONLY)
 	$(MAKE) connect-up
 	cd flagsmith && .venv/bin/python second_project.py run

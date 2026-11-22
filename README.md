@@ -13,23 +13,24 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-286%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-290%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-<img src="docs/img/toggle-wars-case.png" width="450" align="right" alt="Hypocenter's case file for a live incident. The stamp reads FLAG GUILTY: TURN IT OFF. The Flagsmith card below it shows new_payment_flow guilty (v2 shoppers 32% failing against 0.6% without it) and checkout_copy_v2 cleared (5.8% against 7.2%), then Feature Health unhealthy and healthy, and the fix: 200 of 200 users served v1">
+<img src="docs/img/toggle-wars-case.png" width="450" align="right" alt="Hypocenter's case file for a live incident. The stamp reads FLAG GUILTY: TURN IT OFF, with high confidence over 99% against 77% on timing alone. The Flagsmith card below shows new_payment_flow guilty (v2 shoppers 27% failing against 0.7% without it) and checkout_copy_v2 cleared (5.2% against 6.2%), what the bad variant cost, Feature Health unhealthy then healthy, and the fix: 200 of 200 users served v1, and Flagsmith's MCP server reporting v2 at 0%">
 
 **A real incident** from `make flagsmith-demo`: a real bug behind one flag, a harmless second flag changed seconds
 later, and real Prometheus alerts.
 
-On timing and the call graph alone, Hypocenter's judge is only **35% sure**. Two flags changed in the same minute,
+On timing and the call graph alone, Hypocenter's judge is only **77% sure**. Two flags changed in the same minute,
 and the decoy is the newer one, sitting on the service that's failing.
 
-Flagsmith's experiments settle it:
-- **The broken flag:** v2 shoppers fail **55× as often** (32% vs 0.6%, n 303 and 1,207).
-- **The decoy, the pay-button label:** **no difference** (5.8% vs 7.2%, n 654 and 705).
+Flagsmith's experiments settle it, and the judge counts them: **high confidence, over 99%**.
+- **The broken flag:** v2 shoppers fail **37× as often** (27% vs 0.7%, n 290 and 1,226).
+- **The decoy, the pay-button label:** **no difference** (5.2% vs 6.2%, n 686 and 666).
 
 The verdict passes all <!-- claim:gate.checks -->9<!-- /claim --> checks. Flagsmith is told the flag is unhealthy.
-After a person approves, all 200 sampled users are back on v1, and the flag goes back to healthy.
+After a person approves, all 200 sampled users are back on v1, **Flagsmith's own MCP server** reports v2 at 0%,
+and the flag goes back to healthy.
 
 ## Try it
 
@@ -64,7 +65,12 @@ Add Hypocenter to Claude Code (or any MCP client) and ask for the rollout:
 
 ```bash
 claude mcp add hypocenter -- docker exec -i faultline-app-1 python -m faultline.mcp_server
+claude mcp add --transport http flagsmith http://localhost:8001/mcp --header "Authorization: Api-Key <key>"
 ```
+
+The second line adds **Flagsmith's own MCP server**, which `make flagsmith-up` runs beside Flagsmith. Use
+`https://mcp.flagsmith.com` for Flagsmith's cloud. With both, Claude can start the rollout through Hypocenter and
+look at the experiment through Flagsmith.
 
 > *"Roll out new_payment_flow v2 to 5%, guarded."*
 
@@ -115,11 +121,12 @@ when Flagsmith says its users fail more, and a flag whose experiment shows no di
 | When | the **newest** change, 5 s after the other | 5 s earlier |
 | On timing alone | looks guiltier: newest, and on the service that's failing | looks less likely |
 | The call graph | the failure started below it, in payments | the alerts climb from it: payments, then checkout |
-| Flagsmith's experiment | **no difference**: 5.8% vs 7.2% (95% CI −52% to +13%) | **55× as often**: 32% vs 0.6% (chance it's better 0.6%) |
+| Flagsmith's experiment | **no difference**: 5.2% vs 6.2% (95% CI −52% to +22%) | **37× as often**: 27% vs 0.7% (chance it's better 0.2%) |
 | Verdict | **cleared**: fails G3, G4, G5 and G9 | **guilty**: all 9 checks |
 
 Two independent kinds of evidence agree. The call graph and the alert order are Hypocenter's; the random split is
-Flagsmith's. When they disagree, G9 fails and the stamp says *Caution*.
+Flagsmith's. The judge's confidence counts both: **77% (medium) on timing alone, over 99% (high)** with the
+experiments. When the two disagree, G9 fails and the stamp says *Caution*.
 
 **Then the fix, and a surprise.** While an experiment runs, **turning the flag off doesn't stop users getting the
 new variant**. We measured it on self-hosted Flagsmith:
@@ -132,8 +139,9 @@ new variant**. We measured it on self-hosted Flagsmith:
 
 An agent that "turns the flag off" would report success while checkout keeps failing. So after a person approves,
 Hypocenter pauses the experiment and sets the guilty variant to 0%. Then it **asks Flagsmith what 200 users are
-actually served**, and calls the fix applied only when none of them get v2. Flagsmith hears "healthy" only after the
-fix landed **and** the alerts cleared.
+actually served**. It also reads the flag's configuration through **Flagsmith's MCP server** (`get_experiment`).
+It calls the fix applied only when both say v2 is gone. Flagsmith hears "healthy" only after the fix landed **and**
+the alerts cleared.
 
 ## What it's worth to a team
 
@@ -220,7 +228,7 @@ Take Flagsmith away and the flag verdict, the early warning, the report and the 
 | The evidence | **Experimentation results**: lift, credible interval, chance to beat control | gate check **G9** |
 | The verdict | **Feature Health** | the flag marked *Unhealthy*, with the evidence and a link to the case |
 | The fix | **Admin API**, key named `hypocenter` | the guilty variant set to 0%, after a person approves |
-| Did it land? | **Flags API** | what 200 identities are actually served |
+| Did it land? | **Flags API** and **Flagsmith's MCP server** | what 200 identities are actually served, and what the configuration says (`get_experiment`, `list_project_features`): both must agree |
 | Did it work? | **Feature Health** | *Healthy* only after the fix landed and the alerts cleared |
 
 The case file shows all of it in its **Flagsmith card** (on the right, above).
@@ -243,7 +251,7 @@ The case file shows all of it in its **Flagsmith card** (on the right, above).
 | Track 02 asks for | Here |
 |---|---|
 | An agent that works with Flagsmith for you | It starts guarded rollouts, watches their experiments, judges flags in an outage, reports to Feature Health, and stops the bad variant |
-| Flagsmith CLI, API or MCP server | Flagsmith's Admin, Experiments, Flags, webhook and Feature Health APIs, driven from Hypocenter's MCP tools |
+| Flagsmith CLI, API or MCP server | **Flagsmith's own MCP server** checks every fix, beside Claude Code. Plus the Admin, Experiments, Flags, webhook and Feature Health APIs, driven from Hypocenter's MCP tools |
 | Saves real time | A bad canary caught at 5% and fixed in under 2 minutes, before anyone pages: 20 failed checkouts instead of about 367 |
 | Works on your Flagsmith | `make connect`: cloud or self-hosted, any project, a webhook or polling, with or without experiments, read-only if you like |
 | A human approves changes | Every fix, and the rollout tool itself |
@@ -265,7 +273,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->286<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->290<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 ```
 
@@ -281,6 +289,8 @@ real runs (`tests/test_flagsmith.py`).
 - **Polling doesn't know who made a change.** Flagsmith's flag states don't say; the webhook does.
 - **Read-only is Hypocenter's promise, not the key's.** Flagsmith's organisation API keys can write. Hypocenter
   refuses every write itself, at the one place it calls Flagsmith.
+- **Flagsmith's engine sometimes returns the counts but no verdict.** Seen live: 60 of 205 failing against 3 of 912,
+  and no inference for v2. Hypocenter then computes the chance from the counts (Beta-binomial) and labels it as its own.
 - **Flagsmith allows one results refresh every 5 minutes** per experiment. A variant that only starts failing later
   can be seen up to 5 minutes late.
 - **Flagsmith's Release Pipelines** (closed beta) aren't used: their API isn't in open-source Flagsmith.

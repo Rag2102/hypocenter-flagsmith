@@ -568,6 +568,10 @@ def runbooks(g: Graph, service: str) -> list[dict]:
 
 
 CONF_SLOPE, CONF_MID = 12.0, 0.10
+# A flag's own experiment is a randomised split, stronger evidence than timing and the call path. When it says the
+# flag's users fail more, the flag's score moves most of the way to 1; when it shows no difference (or that they
+# fail less), most of the way to 0. Young experiments (too few users) change nothing.
+EXPERIMENT_W = 0.8
 
 
 HOST_WEIGHTS = {"co_location": 0.25, "simultaneity": 0.15, "footprint": 0.25, "alert_chain": 0.15, "earliness": 0.10,
@@ -851,6 +855,7 @@ def rank_suspects(g: Graph, incident_id: str, limit: int = 6, depth: int = MAX_H
             if f["verdict"] == "not_cause":
                 s["score"] = 0.0          # a person who looked ruled it out: it goes to the bottom, with the reason
     _shape_precedent(g, inc, suspects, incident_id)
+    before = _experiment_evidence(g, suspects)
     # Ties go to whichever started first (a change's time, a silent failure's first alert), then by name, so
     # the same graph always gives the same answer whatever order the database returned rows in.
     suspects.sort(key=lambda s: (s["change"]["id"] if s["change"] else s["service"]))
@@ -879,13 +884,43 @@ def rank_suspects(g: Graph, incident_id: str, limit: int = 6, depth: int = MAX_H
     top = suspects[0] if suspects else None
     margin = round(top["score"] - suspects[1]["score"], 3) if len(suspects) > 1 else (top["score"] if top else 0)
     p_conf, confidence = confidence_from(top["score"] if top else 0.0, margin) if top else (0.0, "none")
+    # what the judge would say on timing and the call path alone, when an experiment moved a score
+    timing = None
+    if before and top:
+        ranked = sorted(before.values(), reverse=True)
+        tp, tl = confidence_from(ranked[0], ranked[0] - (ranked[1] if len(ranked) > 1 else 0.0))
+        timing = {"confidence": tl, "confidence_p": tp}
     return {
         "incident": inc, "dependency_count": len(deps), "suspects": suspects, "alert_cone": sorted(cone),
         "ruled_out": ruled_out, "unlinked": unlinked, "confidence": confidence, "confidence_p": p_conf, "margin": margin,
+        "timing_only": timing,
         "other_faults": other_faults, "alerts": alerts,
         "weights": {"change": WEIGHTS, "signal": SIGNAL_WEIGHTS, "host": HOST_WEIGHTS}, "depth": depth,
     }
 
+
+
+def _experiment_evidence(g: Graph, suspects: list[dict]) -> dict[str, float]:
+    """Fold each flag's own experiment into its score (EXPERIMENT_W). Returns every suspect's score as it was on
+    timing and the call path alone, by label, when an experiment changed anything (else empty)."""
+    from . import flagsmith
+    before = {_label(s): s["score"] for s in suspects}
+    moved = False
+    for s in suspects:
+        c = s.get("change") or {}
+        if c.get("kind") != "flag" or not c.get("key") or (s.get("feedback") or {}).get("verdict") == "not_cause":
+            continue
+        vs = [v for v in flagsmith.experiment_verdicts(g, s["service"], c["key"]) if v["verdict"] != "not_enough_data"]
+        if not vs:
+            continue
+        worse = [v for v in vs if v["verdict"] == "worse"]
+        pick = (worse or vs)[0]
+        s["factors"]["experiment"] = 1.0 if worse else 0.0
+        s["experiment"] = {"verdict": pick["verdict"], "source": pick.get("source"), "arm": pick["arm"],
+                           "chance_to_win": pick.get("chance_to_win"), "score_before": s["score"]}
+        s["score"] = round(s["score"] + (1 - s["score"]) * EXPERIMENT_W if worse else s["score"] * (1 - EXPERIMENT_W), 3)
+        moved = True
+    return before if moved else {}
 
 
 def depth_sweep(g: Graph, incident_id: str, depths: tuple[int, ...] = tuple(range(1, MAX_HOPS + 1))) -> dict:
@@ -1438,11 +1473,13 @@ def _flag_check(c: dict, verdicts: list[dict]) -> dict | None:
     clear = [v for v in verdicts if v["verdict"] == "no_difference"]
     pick = (worse or clear or verdicts)[0]
     who = "Flagsmith experiment" if pick.get("source") == "flagsmith" else "Experiment (simulated)"
+    if pick.get("computed_by") == "hypocenter":
+        who += " (Flagsmith's counts; its engine gave no inference, so Hypocenter computed the chance)"
     said = (f"{pick['arm']} users {_pct(pick['arm_rate'])} vs {_pct(pick['control_rate'])} without it on {pick['metric']} "
             f"(n {pick['arm_n']} and {pick['control_n']}; lift {pick['lift']:+.0%}, 95% CI {pick['ci_low']:+.0%} to {pick['ci_high']:+.0%}; "
             f"chance it beats control {_pct(pick['chance_to_win'])})" if pick.get("lift") is not None else f"{pick['arm']} on {pick['metric']}")
     exp = {k: pick.get(k) for k in ("arm", "verdict", "metric", "arm_rate", "control_rate", "arm_n", "control_n", "lift",
-                                    "ci_low", "ci_high", "chance_to_win", "source")} | {"key": c["key"], "change": c["id"]}
+                                    "ci_low", "ci_high", "chance_to_win", "source", "computed_by")} | {"key": c["key"], "change": c["id"]}
     if worse:
         return {**_check("G9", True, f"{who} on {c['key']}: its users fail more: {said}"), "experiment": exp}
     if clear:

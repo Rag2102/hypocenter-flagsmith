@@ -11,8 +11,8 @@ def _client():
 
 
 # what each experiment does to INC-302 / INC-301 on Kestrel: the leader after, and its confidence
-AFTER = {"cut-path": ("C-5101", "medium"), "late-deploy": ("F-5202", "low"), "blind-auth": ("C-5101", "low"),
-         "users-first": ("F-5202", "low"), "not-the-cause": ("F-5202", "low"), "low-risk": ("D-5201", "medium"),
+AFTER = {"cut-path": ("C-5101", "medium"), "late-deploy": ("C-5101", "low"), "blind-auth": ("C-5101", "low"),
+         "users-first": ("D-5201", "low"), "not-the-cause": ("C-5101", "low"), "low-risk": ("D-5201", "medium"),
          "pool-gone": ("payments-db (no change)", "high")}
 
 

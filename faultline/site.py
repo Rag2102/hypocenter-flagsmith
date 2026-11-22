@@ -167,7 +167,8 @@ EXPERIMENTS = [
      "cypher": ["MATCH (a:Alert {id: 'A-9101'}) DETACH DELETE a"]},
     {"id": "users-first", "incident": "INC-302", "title": "Make users fail first",
      "what": "Adds a page on users four minutes before auth's, below the flag flip F-5202.",
-     "expect": "The deepest service alerting first is now users, under F-5202, and the flag overtakes the deploy.",
+     "expect": "The deepest service alerting first is now users, under F-5202. On timing the flag would overtake the deploy, "
+               "but its own experiment shows no difference, so the deploy keeps the lead with low confidence.",
      "algo": "alert order · depth",
      "cypher": ["""MATCH (s:Service {name: 'users'}), (a:Alert {id: 'A-9101'})
                    CREATE (:Alert {id: 'A-BRK-1', at: a.at - 240, severity: 'page', signal: 'p99 latency 3.1s',

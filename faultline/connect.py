@@ -12,9 +12,11 @@ or, inside the app container, `python -m faultline.connect --help`. What it does
      tag `service:<name>` (or a tag named after a service), else it asks you once and remembers the answer;
   4. sets up how flag changes reach Hypocenter: a signed webhook when Flagsmith can reach Hypocenter (--public-url),
      otherwise polling every watchdog tick (15 s), which works behind a firewall;
-  5. checks experiments: none is fine. Verdicts then rest on timing and the call path; an experiment adds
+  5. checks Flagsmith's own MCP server (https://mcp.flagsmith.com for the cloud, or --mcp-url for yours): Hypocenter
+     reads the flag's configuration through it as the second check that a fix landed;
+  6. checks experiments: none is fine. Verdicts then rest on timing and the call path; an experiment adds
      Flagsmith's own numbers (gate check G9), and `guarded_rollout` starts one;
-  6. writes connect.env (the settings Hypocenter reads) and prints what it found.
+  7. writes connect.env (the settings Hypocenter reads) and prints what it found.
 
 --read-only: Hypocenter never writes to Flagsmith (no webhook, no flag changes, no experiments, no Feature Health). It
 reads, judges and proposes; a person makes the change in Flagsmith and Hypocenter checks it landed. Flagsmith's
@@ -243,11 +245,14 @@ def _read_env(path: Path) -> dict:
 
 def connect(url: str, api_key: str, services_text: str, *, project: str | None = None, environment: str | None = None,
             public_url: str | None = None, read_only: bool = False, tenant: str | None = None,
-            out: Path | None = None, ask=None, dashboard: str | None = None) -> dict:
+            out: Path | None = None, ask=None, dashboard: str | None = None, mcp_url: str | None = None) -> dict:
     """Everything `make connect` does. Returns the report it prints; writes `out` (connect.env)."""
     spec = load_services(services_text)
     dashboard = dashboard or _dashboard(url)        # for your browser: the address as you gave it
+    if mcp_url is None and (urllib.parse.urlparse(url).hostname or "").endswith("flagsmith.com"):
+        mcp_url = "https://mcp.flagsmith.com"     # Flagsmith's hosted MCP server, for the cloud
     url, note = _in_docker_url(url.rstrip("/"))
+    mcp_url = _in_docker_url(mcp_url.rstrip("/"))[0] if mcp_url else ""
     flagsmith._features.clear()
     previous = _read_env(out) if out else {}
     remembered = dict(p.split("=", 1) for p in (previous.get("FLAGSMITH_SERVICES") or "").split(",") if "=" in p)
@@ -288,6 +293,16 @@ def connect(url: str, api_key: str, services_text: str, *, project: str | None =
     _, mets = flagsmith._all(f"/api/v1/environments/{ek}/experiment-metrics/") if exp_ok else (0, [])
     live = [e for e in exps if e.get("status") in ("running", "paused")]
 
+    # Flagsmith's MCP server: the second reading of a flag when a fix is checked
+    os.environ["FLAGSMITH_MCP_URL"] = mcp_url
+    mcp = {"url": mcp_url or None, "tools": None, "error": None}
+    if mcp_url:
+        from . import flagsmith_mcp
+        try:
+            mcp["tools"] = len(flagsmith_mcp.tools())
+        except Exception as e:      # noqa: BLE001
+            mcp["error"] = f"{type(e).__name__}: {e}"[:200]
+
     tid = tenant_id(tenant or spec["name"])
     built = build_tenant(tid, spec)
     services = ",".join(f"{k}={v[0]}" for k, v in sorted(mapping.items()) if v)
@@ -295,7 +310,7 @@ def connect(url: str, api_key: str, services_text: str, *, project: str | None =
                "FLAGSMITH_PROJECT": str(proj["id"]), "FLAGSMITH_TENANT": tid, "FLAGSMITH_SERVICES": services,
                "FLAGSMITH_CHANGES": changes, "FLAGSMITH_WEBHOOK_SECRET": secret if changes == "webhook" else "",
                "FLAGSMITH_READ_ONLY": "1" if read_only else "", "FLAGSMITH_DASHBOARD_URL": dashboard,
-               "FAULTLINE_PUBLIC_URL": public_url or ""}
+               "FLAGSMITH_MCP_URL": mcp_url, "FAULTLINE_PUBLIC_URL": public_url or ""}
     if out:
         out.write_text("# written by `make connect` (python -m faultline.connect): your Flagsmith, local only, keep it secret\n"
                        + "".join(f"{k}={v}\n" for k, v in env_out.items()))
@@ -307,7 +322,7 @@ def connect(url: str, api_key: str, services_text: str, *, project: str | None =
             "changes": {"mode": changes, "webhook": hook, "reachable": _health(public_url) if hook else None},
             "experiments": {"available": exp_ok, "status": st, "live": len(live), "total": len(exps),
                             "lower_is_better": [m["name"] for m in mets if m.get("direction") == "down"]},
-            "read_only": read_only, "env": env_out, "written": str(out) if out else None}
+            "mcp": mcp, "read_only": read_only, "env": env_out, "written": str(out) if out else None}
 
 
 def render(r: dict) -> str:
@@ -335,6 +350,10 @@ def render(r: dict) -> str:
         "none yet: verdicts use timing and the call path. An experiment adds Flagsmith's own numbers; "
         "guarded_rollout starts one" if x["available"] else
         f"not available here (HTTP {x['status']}): verdicts use timing and the call path"))
+    m = r["mcp"]
+    lines.append("  mcp          " + (f"Flagsmith's MCP server at {m['url']}: {m['tools']} tools (the second check that a fix landed)"
+                                      if m["tools"] else f"Flagsmith's MCP server at {m['url']} didn't answer ({m['error']})"
+                                      if m["url"] else "none: pass MCP_URL=... (Flagsmith's MCP server) for a second check that a fix landed"))
     lines.append("  mode         " + ("read-only: Hypocenter never writes to Flagsmith; you make the change, it checks it"
                                       if r["read_only"] else "read-write: an approved fix changes the flag in Flagsmith"))
     lines.append(f"  alerts       point Alertmanager's webhook at <hypocenter>/api/{t['tenant']}/alerts/alertmanager "
@@ -354,6 +373,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--project", default=e("FLAGSMITH_PROJECT_NAME"))
     ap.add_argument("--environment", default=e("FLAGSMITH_ENVIRONMENT_NAME"))
     ap.add_argument("--public-url", default=e("PUBLIC_URL"), help="where Flagsmith can reach Hypocenter (else polling)")
+    ap.add_argument("--mcp-url", default=e("MCP_URL") or None,
+                    help="Flagsmith's MCP server (default for the cloud: https://mcp.flagsmith.com)")
     ap.add_argument("--read-only", action="store_true", default=(e("READ_ONLY") or "") in ("1", "true", "yes"))
     ap.add_argument("--tenant", default=e("TENANT"), help="the tenant name (default: from services.yml's name)")
     ap.add_argument("--out", default=e("CONNECT_ENV") or "connect.env")
@@ -366,7 +387,7 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"no {path}: copy services.example.yml to services.yml and list your services")
     ask = None if a.no_input or not sys.stdin.isatty() else input
     r = connect(a.url, a.key, path.read_text(), project=a.project, environment=a.environment, public_url=a.public_url,
-                read_only=a.read_only, tenant=a.tenant, out=Path(a.out), ask=ask)
+                read_only=a.read_only, tenant=a.tenant, out=Path(a.out), ask=ask, mcp_url=a.mcp_url)
     print(render(r))
 
 
