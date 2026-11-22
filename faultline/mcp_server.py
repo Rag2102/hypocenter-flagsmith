@@ -231,6 +231,11 @@ def guarded_rollout(flag: str, percent: float, metric: str = "checkout_error", v
     return json.dumps(flagsmith.guarded_rollout(TENANT, flag, percent, metric, variant, hypothesis, override_hold), default=str)
 
 
+def ramp_rollout(flag: str, percent: float | None = None) -> str:
+    from . import flagsmith
+    return json.dumps(flagsmith.ramp_rollout(TENANT, flag, percent), default=str)
+
+
 # On a public server (FAULTLINE_PUBLIC=1) the MCP endpoint is read-only: the tools that write aren't registered.
 if os.environ.get("FAULTLINE_PUBLIC") != "1":
     server.tool(annotations=CHANGES, description=(
@@ -239,6 +244,11 @@ if os.environ.get("FAULTLINE_PUBLIC") != "1":
         "already live on the flag, then starts a Flagsmith experiment with `metric` as a guardrail that must not "
         "increase. The guardrail watchdog watches it from then on and raises an alert if the variant is losing. "
         "This changes what users are served: confirm with the person first."))(guarded_rollout)
+    server.tool(annotations=CHANGES, description=(
+        "Take a guarded rollout one step up: 5% → 20% → 50%. Only when its experiment is running, Flagsmith's verdict on "
+        "the guardrail (newer than the last step) says the variant's users don't fail more with at least 50 users per "
+        "arm, and nothing live is failing on the service; otherwise it says why. rollout_status shows the next step. "
+        "This changes what users are served: confirm with the person first."))(ramp_rollout)
     server.tool(annotations=PROPOSES, description=(
         "Propose a fix (rollback, revert_config, disable_flag, page_owner). A human approves it in the Hypocenter UI. "
         "also_for: other open incidents the same change explains, so one approval mitigates all of them."))(propose_action)

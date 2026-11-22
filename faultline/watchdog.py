@@ -124,7 +124,8 @@ def tick(tenant: str | None = None) -> dict:
             if age < MIN_AGE_S:
                 continue
             base = f"/api/v1/environments/{env}/experiments/{e['id']}"
-            if now - _refreshed.get(e["id"], 0) >= REFRESH_S:
+            fresh = now - _refreshed.get(e["id"], 0) >= REFRESH_S
+            if fresh:
                 _refreshed[e["id"]] = now
                 st, res = flagsmith._fresh_results(base, wait_s=30)
             else:
@@ -137,6 +138,11 @@ def tick(tenant: str | None = None) -> dict:
                     continue
                 for arm in flagsmith.interpret(mr):
                     fp = f"flagsmith-guardrail-{e['id']}-{arm['arm']}"
+                    if arm["verdict"] == "worse" and fp in _raised and fresh and _serving(e, arm["arm"], options):
+                        # stronger evidence since the alert: a standing approval may now stop it (second threshold)
+                        row = _retry_autostop(tenant, feature["name"], svc)
+                        if row:
+                            status["autostop"] = (status.get("autostop", []) + [row])[-20:]
                     if arm["verdict"] != "worse" or fp in _raised or not _serving(e, arm["arm"], options):
                         continue
                     summary = (f"Flagsmith guardrail: {feature['name']} {arm['arm']} shoppers fail "
@@ -154,6 +160,27 @@ def tick(tenant: str | None = None) -> dict:
                     raised.append(row)
         status.update(ticks=status["ticks"] + 1, last_tick=round(now), watching=watching)
         return {"watching": watching, "raised": raised, "cleared": cleared}
+
+
+def _retry_autostop(tenant: str, key: str, service: str) -> dict | None:
+    """A guardrail alert is open and Flagsmith has fresh numbers: if a standing approval covers turning this flag off,
+    try it again against them. Nothing happens without a standing approval, or outside its terms (it says why)."""
+    from . import execute, paging, tools
+    g = Graph(tenant)
+    if not g.read("""MATCH (sa:StandingApproval {kind: 'disable_flag', service: $svc}) WHERE sa.active
+                     RETURN sa.id AS id LIMIT 1""", {"svc": service}):
+        return None
+    rows = g.read("""MATCH (a:Action {kind: 'disable_flag', status: 'proposed'})-[:REVERTS]->(:Change {key: $key}),
+                           (a)-[:FOR]->(i:Incident) WHERE i.status <> 'resolved'
+                     RETURN a.id AS id, i.id AS incident ORDER BY a.id DESC LIMIT 1""", {"key": key})
+    if not rows:
+        return None
+    flagsmith.sync(tenant)                     # record the fresh verdict the gate and the terms read
+    st = paging.try_standing(g, rows[0]["id"], tools.evidence_gate(g, rows[0]["incident"]))
+    if st["fired"]:
+        st |= execute.after_executed(g, tenant, rows[0]["id"])
+    return {"at": round(time.time()), "flag": key, "action": rows[0]["id"], "incident": rows[0]["incident"],
+            "fired": st["fired"], "reasons": st["reasons"]}
 
 
 def _loop(tenant: str) -> None:

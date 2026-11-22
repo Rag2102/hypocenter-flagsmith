@@ -351,3 +351,36 @@ def test_a_flags_own_experiment_counts_toward_the_judges_confidence(fake, tmp_pa
     rival = next(s for s in r["suspects"] if (s["change"] or {}).get("key") == "ranking_boost")
     assert rival["score"] < rival["experiment"]["score_before"]
     assert r["confidence"] == "high" and r["timing_only"]["confidence_p"] < r["confidence_p"]
+
+
+def _verdict(g, chance, split="v2 for 5%"):
+    flagsmith.record_experiment(g, exp_id="31", key="search_v3", service="search-api", metric="search_error",
+                                as_of=int(time.time()), split=split,
+                                arm={"arm": "v2", "verdict": "worse", "chance_to_win": chance, "lift": 14.0, "ci_low": 5.0,
+                                     "ci_high": 30.0, "control_n": 1000, "arm_n": 60, "control_rate": 0.01, "arm_rate": 0.3})
+
+
+def test_a_standing_approval_stops_a_small_canary_only_on_overwhelming_evidence(fake, tmp_path):
+    """Two thresholds (Spotify Confidence): under 5% a person is alerted; under 1%, on a canary of at most 10%,
+    a standing approval may stop it without one."""
+    from faultline import api, execute, paging
+    _connect(tmp_path)
+    flagsmith.poll_changes()
+    fake.flip("search_v3", True, at=time.time() - 90)
+    flagsmith.poll_changes()
+    iid = _incident(TestClient(api.app), TENANT)
+    g = Graph(TENANT)
+    aid = next(a["id"] for a in tools.list_actions(g, iid) if a["kind"] == "disable_flag")
+    paging.grant_standing(g, "disable_flag", "search-api", "priya", uses=2, days=1)
+    _verdict(g, 0.014)
+    st = paging.try_standing(g, aid, tools.evidence_gate(g, iid))
+    assert not st["fired"] and "1.4%, not under 1%" in st["reasons"][0]
+    _verdict(g, 0.003, split="v2 for 20%")
+    st = paging.try_standing(g, aid, tools.evidence_gate(g, iid))
+    assert not st["fired"] and st["reasons"] == ["v2 serves 20% of users: auto-stop is only for canaries up to 10%"]
+    _verdict(g, 0.003)
+    st = paging.try_standing(g, aid, tools.evidence_gate(g, iid))
+    assert st["fired"] and st["reasons"] == []
+    out = execute.after_executed(g, TENANT, aid)
+    assert out["flagsmith"]["applied"] and out["applied"]["state"] == "APPLIED"
+    assert ("PATCH", "/api/v1/environments/nw-prod/featurestates/1001/", {"enabled": False}) in fake.calls

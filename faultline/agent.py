@@ -890,6 +890,9 @@ def investigate(tenant: str, incident_id: str) -> dict:
     proposed = [a for a in tools.list_actions(g, incident_id) if a["status"] == "proposed"]
     if proposed:
         out["standing"] = paging.try_standing(g, proposed[-1]["id"], checked) | {"action": proposed[-1]["id"]}
+        if out["standing"]["fired"]:
+            from . import execute       # applied and checked like any approval, whichever route opened the incident
+            out["standing"] |= execute.after_executed(g, tenant, proposed[-1]["id"])
     return out
 
 

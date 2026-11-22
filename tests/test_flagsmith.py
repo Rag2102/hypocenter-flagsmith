@@ -330,3 +330,41 @@ def test_counts_with_no_inference_from_flagsmith_are_judged_from_the_counts():
     assert flagsmith.interpret(same)[0]["verdict"] == "no_difference"
     young = {"variants": {"v2": {"n": 30, "sum": 9.0}, "control": {"n": 40, "sum": 0.0}}, "inference": {"v2": None}}
     assert flagsmith.interpret(young)[0]["verdict"] == "not_enough_data"
+
+
+def test_a_clean_canary_is_ramped_one_step_at_a_time(fresh, monkeypatch):
+    """Guided ramp (Flagger's steps, a person's yes at each): 5% → 20% only on a clean guardrail newer than the start."""
+    running = {"id": 4, "feature": {"id": 1}, "status": "running", "started_at": "2026-11-21T10:00:00Z", "name": "c",
+               "experiment_rollout": {"enabled": True, "rollout_percentage": 100, "feature_state_value": {"type": "string", "value": "v1"},
+                                      "multivariate_feature_state_values": [{"multivariate_feature_option": 9, "percentage_allocation": 5}]}}
+    calls = _fake_flagsmith(monkeypatch, experiments=[running])
+    inner = flagsmith._call
+
+    def call(method, path, body=None, auth=True, url=None, headers=None):
+        if method == "PATCH" and path.endswith("/rollout/"):
+            calls.append((method, path, body))
+            return 200, {}
+        if path.startswith("/api/v1/identities/"):
+            return 200, {"flags": [{"feature": {"name": "new_payment_flow"}, "enabled": True, "feature_state_value": "v1"}]}
+        return inner(method, path, body, auth, url, headers)
+    monkeypatch.setattr(flagsmith, "_call", call)
+
+    def verdict(v, as_of):
+        flagsmith.record_experiment(fresh, exp_id="4", key="new_payment_flow", service="payments", metric="checkout_error",
+                                    as_of=as_of, split="v2 for 5%", arm={"arm": "v2", "verdict": v, "chance_to_win": 0.5,
+                                    "lift": 0.0, "ci_low": -0.2, "ci_high": 0.2, "control_n": 900, "arm_n": 60,
+                                    "control_rate": 0.01, "arm_rate": 0.01})
+    start = flagsmith._ts("2026-11-21T10:00:00Z")
+    assert "too few users" not in str(flagsmith.ramp_status("kestrel", "new_payment_flow")["why"])
+    verdict("no_difference", start - 10)                     # older than the start: not fresh evidence
+    s = flagsmith.ramp_status("kestrel", "new_payment_flow")
+    assert not s["ready"] and "no results newer than the last step" in s["why"][0] and (s["current"], s["next"]) == (5, 20)
+    verdict("worse", start + 60)
+    assert "fail more: stop, don't ramp" in flagsmith.ramp_status("kestrel", "new_payment_flow")["why"][0]
+    verdict("no_difference", start + 120)
+    assert "one step at a time" in flagsmith.ramp_rollout("kestrel", "new_payment_flow", 50)["reason"]
+    out = flagsmith.ramp_rollout("kestrel", "new_payment_flow")
+    assert out["ramped"] and (out["from"], out["to"], out["next"]) == (5, 20, 50)
+    body = next(b for m, p, b in calls if m == "PATCH")
+    assert body["multivariate_feature_state_values"] == [{"multivariate_feature_option": 9, "percentage_allocation": 20}]
+    assert body["feature_state_value"] == {"type": "string", "value": "v1"}     # the whole rollout, or Flagsmith refuses

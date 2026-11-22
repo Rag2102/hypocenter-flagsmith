@@ -250,6 +250,12 @@ def try_standing(g: Graph, action_id: str, gate: dict) -> dict:
         reasons.append("no uses left")
     if sa["exp"] < tools.now():
         reasons.append("it has expired")
+    if a["kind"] == "disable_flag":
+        # a flag with Flagsmith's experiment behind it: the stricter, second threshold, and only for small canaries
+        from . import flagsmith
+        key = g.read("MATCH (:Action {id: $id})-[:REVERTS]->(c:Change) RETURN c.key AS key", {"id": action_id})
+        if key and key[0]["key"]:
+            reasons += flagsmith.autostop_reasons(g, a["target"], key[0]["key"])
     fired = False
     if not reasons:
         # take one use atomically: two investigations racing for the last use can't both have it

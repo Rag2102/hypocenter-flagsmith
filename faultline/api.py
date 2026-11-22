@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import agent, bench, connect, flagsmith, ingest, learn, paging, postmortem, preflight, public_postmortems, reasoning, results, seed, site, tools, upload, watchdog, world
+from . import agent, bench, connect, execute, flagsmith, ingest, learn, paging, postmortem, preflight, public_postmortems, reasoning, results, seed, site, tools, upload, watchdog, world
 from .db import Graph, ensure_reader, list_tenants
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -57,7 +57,7 @@ def _client(request) -> str:
 async def public_guard(request, call_next):
     if PUBLIC and request.method == "POST":
         path = request.url.path
-        if path.endswith(("/alerts/alertmanager", "/changes", "/flagsmith/rollouts", "/watchdog/tick")) and (
+        if path.endswith(("/alerts/alertmanager", "/changes", "/flagsmith/rollouts", "/ramp", "/watchdog/tick")) and (
                 not INGEST_TOKEN or not hmac.compare_digest(request.headers.get("x-hypocenter-token", ""), INGEST_TOKEN)):
             return JSONResponse({"detail": "webhooks need X-Hypocenter-Token on this server"}, status_code=403)
         for suffix, n, per in LIMITS:
@@ -160,7 +160,7 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 290, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 297, "planted": "94.5–96.8%", "real": "292/360"}
 
 
 def focus() -> str | None:
@@ -375,10 +375,7 @@ def investigate(tenant: str, incident_id: str):
 
 def _after_investigation(tenant: str, out: dict) -> dict:
     """A fix approved under a standing approval is applied and verified like any other approval."""
-    st = out.get("standing") or {}
-    if st.get("fired"):
-        out["standing"] |= _apply_and_verify(Graph(tenant), tenant, st["action"])
-    return out
+    return out      # a fix approved under a standing approval was applied by the investigation (execute.py)
 
 
 def _brief(st: dict) -> dict:
@@ -488,6 +485,20 @@ class RolloutIn(BaseModel):
     override_hold: bool = False
 
 
+class RampIn(BaseModel):
+    percent: float | None = None
+
+
+@app.post("/api/{tenant}/flagsmith/rollouts/{flag}/ramp")
+def ramp_rollout(tenant: str, flag: str, body: RampIn):
+    """Take a guarded rollout one step up (5% → 20% → 50%) when its guardrail is clean on fresh numbers."""
+    _g(tenant)
+    out = flagsmith.ramp_rollout(tenant, flag, body.percent)
+    if not out.get("ramped"):
+        raise HTTPException(409, out.get("reason", "not ready"))
+    return out
+
+
 @app.post("/api/{tenant}/flagsmith/rollouts")
 def guarded_rollout(tenant: str, body: RolloutIn):
     """Start a guarded rollout: preflight, then a Flagsmith experiment with a guardrail the watchdog watches."""
@@ -551,32 +562,8 @@ def decide(tenant: str, action_id: str, body: Decision):
     g = _g(tenant)
     out = _guard(tools.decide_action, g, action_id, body.approve, body.who)
     if out["status"] == "executed":
-        # A flag that lives in Flagsmith is really changed there, and checked by what users are served.
-        fs = flagsmith.apply_disable(g, action_id)
-        if fs is not None:
-            out["flagsmith"] = fs
-            out["applied"] = tools.verify_applied(g, action_id)   # from Flagsmith's own report of the flag
-        a = g.read("""MATCH (a:Action {id: $id})-[:TARGETS]->(s)
-                      OPTIONAL MATCH (a)-[:FOR]->(i:Incident {source: 'alertmanager'})
-                      RETURN a.kind AS kind, s.name AS target, a.change_id AS change_id, a.decided_at AS at,
-                             count(i) AS live""", {"id": action_id})[0]
-        if a["live"]:
-            # A real incident: only monitoring can say whether it worked. The next resolved alert verifies it.
-            wait = (fs or {}).get("how") if (fs or {}).get("read_only") else "waiting for monitoring to report recovery"
-            g.write("MATCH (a:Action {id: $id}) SET a.verification = $w", {"id": action_id, "w": wait})
-            out["verification"] = {"action": action_id, "verified": None, "summary": "waiting for monitoring"}
-        else:
-            out |= _apply_and_verify(g, tenant, action_id)
+        out |= execute.after_executed(g, tenant, action_id)
     return out
-
-
-def _apply_and_verify(g: Graph, tenant: str, action_id: str) -> dict:
-    """After approval, in the simulated world: the change request rolls out, monitoring reports, and the fix is
-    checked twice from the graph: did it land (the deployer's report) and did it work (the alerts)."""
-    a = g.read("""MATCH (a:Action {id: $id})-[:TARGETS]->(s)
-                  RETURN a.kind AS kind, s.name AS target, a.change_id AS change_id, a.decided_at AS at""", {"id": action_id})[0]
-    world.apply_fix(g, tenant, a["kind"], a["target"], a["change_id"], a["at"], action_id)
-    return {"applied": tools.verify_applied(g, action_id), "verification": tools.verify_fix(g, action_id)}
 
 
 @app.post("/api/{tenant}/ask")

@@ -310,7 +310,7 @@ def connect(url: str, api_key: str, services_text: str, *, project: str | None =
                "FLAGSMITH_PROJECT": str(proj["id"]), "FLAGSMITH_TENANT": tid, "FLAGSMITH_SERVICES": services,
                "FLAGSMITH_CHANGES": changes, "FLAGSMITH_WEBHOOK_SECRET": secret if changes == "webhook" else "",
                "FLAGSMITH_READ_ONLY": "1" if read_only else "", "FLAGSMITH_DASHBOARD_URL": dashboard,
-               "FLAGSMITH_MCP_URL": mcp_url, "FAULTLINE_PUBLIC_URL": public_url or ""}
+               "FLAGSMITH_MCP_URL": mcp_url, "FLAGSMITH_CODE_DIR": "/code", "FAULTLINE_PUBLIC_URL": public_url or ""}
     if out:
         out.write_text("# written by `make connect` (python -m faultline.connect): your Flagsmith, local only, keep it secret\n"
                        + "".join(f"{k}={v}\n" for k, v in env_out.items()))

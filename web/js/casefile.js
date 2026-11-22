@@ -200,6 +200,15 @@ function flagRow(f) {
     <div class="fs-head"><b>${esc(f.key)}</b> ${word} <span class="faint small">${esc(f.change)} on ${esc(f.service)}${f.experiment?.split ? ` · ${esc(f.experiment.split)}` : ""}${f.failed?.length && f.role !== "leader" ? ` · fails ${esc(f.failed.join(", "))}` : ""}</span></div>
     ${verdict}</div>`;
 }
+/** After a verified fix: the proposed change that deletes the bad variant's code (Piranha-style), for its owner. */
+function cleanupHtml(k) {
+  const files = (k.files || []).map((f) => `<li class="mono">${esc(f)}</li>`).join("");
+  return `<div class="fs-clean"><p class="small"><b>Cleanup proposed ${esc(k.id)}</b>${k.owner ? ` for ${esc(k.owner)}` : ""}:
+      ${k.variant ? `delete ${esc(k.variant)}'s code, now that it's proved broken and turned off` : `the code that reads ${esc(k.flag)}`}. Nothing is merged; it's a diff to review.</p>
+    ${files ? `<ul class="small plain">${files}</ul>` : `<p class="small faint">No code mentioning ${esc(k.flag)} was found (FLAGSMITH_CODE_DIR).</p>`}
+    ${k.diff ? `<details class="crq"><summary class="small">the diff</summary><pre class="cypher">${esc(k.diff)}</pre></details>` : ""}
+    <p class="small faint">Then ${esc(k.flagsmith_step)}.</p></div>`;
+}
 /** What the guilty variant cost before it was stopped, in users, from its own experiment. */
 function costHtml(k) {
   if (!k) return "";
@@ -224,7 +233,7 @@ async function loadFlagsmithCard(id) {
   const fixes = (c.fixes || []).filter((x) => x.status === "executed").map((x) => `<li>Fix ${esc(x.action)}: ${esc(x.how || "")}${x.served ? ` · users served now: ${Object.entries(x.served).map(([k, n]) => `${n} of ${x.sample} on ${esc(k)}`).join(", ")}` : ""}${x.config?.via ? ` · Flagsmith's MCP server (<span class="mono">${esc(x.config.via)}</span>): ${esc(x.config.says)}` : ""}
       · <span class="label ${x.applied === "APPLIED" ? "ok" : "bad"}">${esc((x.applied || "?").toLowerCase().replace("_", " "))}</span>${x.verified ? ' <span class="label ok">verified</span>' : ""}</li>`).join("");
   box.innerHTML = section("Flagsmith · what the flags' own experiments say",
-    `${c.flags.map(flagRow).join("")}${costHtml(c.cost)}${caught || health || fixes ? `<ul class="fs-trail small">${caught}${health}${fixes}</ul>` : ""}`,
+    `${c.flags.map(flagRow).join("")}${costHtml(c.cost)}${caught || health || fixes ? `<ul class="fs-trail small">${caught}${health}${fixes}</ul>` : ""}${(c.cleanup || []).map(cleanupHtml).join("")}`,
     c.dashboard ? `<a class="link small" href="${esc(c.dashboard)}" target="_blank" rel="noopener">open in Flagsmith</a>` : "", "fs");
 }
 

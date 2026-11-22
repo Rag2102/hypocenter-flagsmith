@@ -21,7 +21,7 @@ APP     = docker compose run --rm app
 SUITES  = --suites re2,re3 --systems ob,ss,tt
 BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/baselines:/b:ro" faultline-baselines
 
-.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-canary flagsmith-down connect connect-up connect-down northwind
+.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-canary flagsmith-ramp flagsmith-down connect connect-up connect-down northwind
 
 eval: up data signals faultline baselines compare
 
@@ -96,7 +96,11 @@ flagsmith-canary: flagsmith-up   ## a 5% canary: monitoring stays quiet, the gua
 	docker exec faultline-app-1 python -c "from faultline import seed; seed.build('kestrel', force=True)"
 	$(SHOP) up -d --build
 	$(SHOP) up -d --force-recreate prometheus alertmanager
-	cd flagsmith && .venv/bin/python demo_incident.py canary
+	cd flagsmith && .venv/bin/python demo_incident.py canary $(if $(AUTOSTOP),autostop,)
+
+flagsmith-ramp: flagsmith-up   ## a harmless flag's clean 5% canary, taken one step up to 20% once its guardrail is clean
+	$(SHOP) up -d --build
+	cd flagsmith && .venv/bin/python demo_incident.py ramp
 
 flagsmith-down:
 	$(SHOP) down
@@ -120,8 +124,8 @@ connect:   ## link Hypocenter to your Flagsmith and your services; writes connec
 	  -e FLAGSMITH_URL -e FLAGSMITH_API_KEY -e PUBLIC_URL -e MCP_URL -e READ_ONLY -e TENANT -e FLAGSMITH_PROJECT_NAME \
 	  -e FLAGSMITH_ENVIRONMENT_NAME app python -m faultline.connect --services /app/services.yml --out /app/connect.env
 
-connect-up:   ## Hypocenter with connect.env: http://localhost:8090
-	$(CONNECT) up -d --build
+connect-up:   ## Hypocenter with connect.env: http://localhost:8090. CODE_DIR=../your-repo for cleanup proposals
+	CODE_DIR="$(CODE_DIR)" $(CONNECT) up -d --build
 	bash scripts/wait-for.sh http://localhost:8090/api/health
 
 connect-down:

@@ -136,6 +136,55 @@ claude mcp add --transport http flagsmith http://localhost:8001/mcp --header "Au
 With `FAULTLINE_PUBLIC=1` the tools that write aren't registered. The HTTP routes that change things, and the
 watchdog tick, need `X-Hypocenter-Token`.
 
+## Two thresholds, and auto-stop for small canaries
+
+This borrows from Spotify's Confidence. A weaker signal brings in a person; only a much stronger one acts alone.
+- **Alert a person:** the watchdog raises its alert when Flagsmith says a variant is losing, under 5% chance to beat
+  control.
+- **Stop without a person:** only a **standing approval** can do that (`POST /api/{tenant}/standing`, kind
+  `disable_flag`, on the flag's service, a set number of uses, an expiry). It fires only when every one of these holds:
+  - the evidence gate confirms the flag;
+  - the fix was proved on a graph copy;
+  - Flagsmith's chance is **under 1%** (`FLAGSMITH_AUTOSTOP_CHANCE`);
+  - the variant serves **at most 10%** of users (`FLAGSMITH_AUTOSTOP_MAX_SHARE`): a canary, not a launch.
+
+Anything else goes to a person, and the reason is recorded, for example "chance 1.4%, not under 1%" or "v2 serves
+20% of users". The watchdog tries again each time Flagsmith has fresh numbers, so a canary whose evidence grows past
+the bar is stopped at the next refresh. The owner gets a notice, not a page. A flag with no experiment keeps the
+standing approval's usual terms.
+
+Every approval, by a person or a standing approval, goes through one path (`faultline/execute.py`). That path
+changes the flag in Flagsmith, checks it, and waits for monitoring on a real incident. Before this, an approval
+under a standing approval was only applied when the incident came in through the API's investigate route.
+
+## The guided ramp-up
+
+This borrows Flagger's steps. After a clean 5%, `rollout_status` shows the next step, and the MCP tool
+`ramp_rollout` (or `POST /api/{tenant}/flagsmith/rollouts/{flag}/ramp`) takes it: **5% → 20% → 50%**. Each step needs:
+- a running experiment;
+- Flagsmith's guardrail verdict on numbers **newer than the last step**, saying the variant's users don't fail more,
+  with at least 50 users per arm;
+- nothing live failing on the service;
+- a person's yes. The tool is marked as a change.
+
+It goes up one step at a time. Above 50%, completing the experiment is a person's call in Flagsmith. Each step is
+kept as `(:Ramp)`.
+
+## Cleanup after a verified fix
+
+Once a fix is verified (it landed, and the alerts cleared), the variant is proved broken and turned off. Its code is
+now dead weight that someone could turn back on. This borrows from Uber's Piranha: Hypocenter proposes the change
+that deletes it, for the service's owners to review (`faultline/cleanup.py`, `(:Cleanup)-[:FOR]->(:Incident)`).
+
+For Python files under `FLAGSMITH_CODE_DIR` that mention the flag, it removes:
+- dict entries keyed by the variant;
+- `if x == "<variant>"` branches, keeping the else branch;
+- then the classes and functions only those used.
+
+Files it can't parse are listed and left alone. Nothing is merged. It adds the Flagsmith step: remove the variant,
+then archive the flag once nothing reads it. On the shop, it deletes `NewProviderClient`, the class with the timeout
+bug, and its `"v2"` entry. `make connect-up CODE_DIR=../your-repo` mounts your code read-only.
+
 ## What a guilty flag cost
 
 The card turns the guilty flag's experiment into users: how many got the variant, how many of them failed, and how
@@ -213,6 +262,8 @@ See [`flagsmith/second_project.py`](../flagsmith/second_project.py) and FINDINGS
 | `FLAGSMITH_DASHBOARD_URL` | where the case file's "open in Flagsmith" link points |
 | `FLAGSMITH_CHANGES` | `webhook` (the default with a webhook secret) or `poll` |
 | `FLAGSMITH_MCP_URL` | Flagsmith's MCP server, for the second check that a fix landed |
+| `FLAGSMITH_AUTOSTOP_CHANCE`, `FLAGSMITH_AUTOSTOP_MAX_SHARE` | auto-stop's bar: under 1% chance, at most 10% of users |
+| `FLAGSMITH_CODE_DIR` | your code, read-only, for cleanup proposals (`/code` in the containers) |
 | `FLAGSMITH_READ_ONLY` | `1`: never write to Flagsmith |
 | `HYPOCENTER_FOCUS` | focus mode: `flagsmith` on, `off` off; by default on whenever Flagsmith is linked. The front door is then the incident room, with only the linked tenant's live incidents (the full landing page stays at `/hypocenter`). A viewer can leave it with `/app?focus=off` and come back with `/app?focus=on`. |
 

@@ -23,6 +23,8 @@ Configuration (all optional; without FLAGSMITH_URL nothing here talks to a netwo
   FLAGSMITH_WEBHOOK_SECRET  secret of the environment webhook; required to accept FLAG_UPDATED
   FLAGSMITH_HEALTH_WEBHOOK  the Feature Health webhook URL (created by `ensure_health_provider` if unset)
   FLAGSMITH_SERVICES        which service each flag belongs to: "new_payment_flow=payments,profile_v2_reads=users"
+  FLAGSMITH_CODE_DIR        your code (mounted read-only): after a verified fix, the cleanup that deletes the bad
+                            variant's code is proposed from it (cleanup.py)
   FLAGSMITH_MCP_URL         Flagsmith's own MCP server: the second reading when a fix is checked (flagsmith_mcp.py)
   FLAGSMITH_CHANGES         how flag changes arrive: "webhook" (default with a webhook secret) or "poll" (read the
                             environment's flag states every watchdog tick: works behind a firewall, no public URL)
@@ -48,7 +50,11 @@ from .db import Graph
 # Flagsmith's own decision thresholds ("Chance to beat control": over 95% winning, under 5% losing) and the minimum
 # it needs before it shows a result (50 identities per arm).
 LOSING, WINNING, MIN_PER_ARM = 0.05, 0.95, 50
-EXPERIMENT_CHANGE_BASE = 7_000_000   # change ids for experiment starts: F-7000000 + experiment id (stable, idempotent)
+EXPERIMENT_CHANGE_BASE = 7_000_000
+# Two thresholds, as Spotify's Confidence does it: under LOSING (5%) a person is alerted; a standing approval may stop
+# a flag without a person only on much stronger evidence, and only while it is a small canary.
+AUTOSTOP_CHANCE = float(os.environ.get("FLAGSMITH_AUTOSTOP_CHANCE", "0.01"))
+AUTOSTOP_MAX_SHARE = float(os.environ.get("FLAGSMITH_AUTOSTOP_MAX_SHARE", "10"))   # % of users on the variant   # change ids for experiment starts: F-7000000 + experiment id (stable, idempotent)
 
 
 # --- configuration ----------------------------------------------------------------------------------------
@@ -381,6 +387,41 @@ def record_experiment(g: Graph, *, exp_id: str, key: str, service: str, metric: 
             {"id": exp_id, "metric": metric, "arm": arm["arm"], "key": key, "svc": service, "name": name,
              "hyp": hypothesis, "source": source, "as_of": as_of, "v": {"computed_by": None, **arm}, "split": split, "status": status,
              "started": started_at})
+
+
+def autostop_reasons(g: Graph, service: str, key: str) -> list[str]:
+    """Why a standing approval may not stop this flag on its own (empty: it may). Only for a flag with an experiment:
+    its users must fail more with Flagsmith's chance to beat control under AUTOSTOP_CHANCE, and the variant must
+    serve at most AUTOSTOP_MAX_SHARE% of users. A flag with no experiment keeps the standing approval's usual terms."""
+    vs = experiment_verdicts(g, service, key)
+    if not vs:
+        return []
+    worse = [v for v in vs if v["verdict"] == "worse"]
+    if not worse:
+        return [f"Flagsmith's experiment on {key} doesn't say its users fail more"]
+    v = worse[0]
+    out = []
+    p = v.get("chance_to_win")
+    if p is None or p >= AUTOSTOP_CHANCE:
+        out.append(f"Flagsmith's chance that {key} {v['arm']} beats control is "
+                   f"{'unknown' if p is None else f'{p:.1%}'}, not under {AUTOSTOP_CHANCE:.0%}: enough to alert a person, "
+                   f"not to stop it without one")
+    share = _share(g, service, key, v)
+    if share is None or share > AUTOSTOP_MAX_SHARE:
+        out.append(f"{v['arm']} serves {'an unknown share' if share is None else f'{share:g}%'} of users: auto-stop is "
+                   f"only for canaries up to {AUTOSTOP_MAX_SHARE:g}%")
+    return out
+
+
+def _share(g: Graph, service: str, key: str, v: dict) -> float | None:
+    """The % of users the arm is set to get (the experiment's split), else what Flagsmith counted."""
+    row = g.read("""MATCH (e:Experiment {key: $key, service: $svc, arm: $arm}) RETURN e.split AS split
+                    ORDER BY e.as_of DESC LIMIT 1""", {"key": key, "svc": service, "arm": v["arm"]})
+    m = re.search(rf"(?:^|, ){re.escape(str(v['arm']))} for ([\d.]+)%", (row[0]["split"] or "") if row else "")
+    if m:
+        return float(m.group(1))
+    n = (v.get("arm_n") or 0) + (v.get("control_n") or 0)
+    return round(100 * (v.get("arm_n") or 0) / n, 1) if n else None
 
 
 def experiment_verdicts(g: Graph, service: str, key: str | None = None) -> list[dict]:
@@ -742,6 +783,17 @@ def after_recovery(g: Graph, verification: dict) -> dict | None:
                                            f"the flag's guilty variant was stopped.", "Hypocenter: recovered")
     inc = g.read("MATCH (:Action {id: $id})-[:FOR]->(i:Incident) RETURN i.id AS id LIMIT 1", {"id": verification.get("action")})
     _note_health(g, a[0]["key"], "healthy", "Hypocenter: recovered", out.get("reported", False), inc[0]["id"] if inc else None)
+    if inc:
+        # the variant is proved broken and turned off: propose deleting its code (Piranha-style), for the owner
+        try:
+            from . import cleanup, tools
+            svc = g.read("MATCH (:Action {id: $id})-[:TARGETS]->(s:Service) RETURN s.name AS s", {"id": verification["action"]})[0]["s"]
+            worse = [v for v in experiment_verdicts(g, svc, a[0]["key"]) if v["verdict"] == "worse"]
+            own = tools.who_owns(g, svc) or {}
+            out["cleanup"] = cleanup.propose(g, inc[0]["id"], svc, a[0]["key"], worse[0]["arm"] if worse else None,
+                                             own.get("team") if isinstance(own, dict) else None)
+        except Exception as e:      # noqa: BLE001 - a cleanup proposal must never undo a verified recovery
+            out["cleanup"] = {"created": False, "reason": f"{type(e).__name__}: {e}"[:200]}
     return out
 
 
@@ -825,6 +877,101 @@ def guarded_rollout(tenant: str, flag: str, percent: float, metric: str = "check
                         "a losing variant raises a FlagsmithGuardrail alert and a fix a person approves"}
 
 
+RAMP = (5, 20, 50)      # the guided ramp: each step needs a clean guardrail on fresh numbers and a person's yes
+
+
+def _arm_share(exp: dict, options: dict, variant: str | None) -> tuple[dict | None, float]:
+    roll = exp.get("experiment_rollout") or {}
+    for m in roll.get("multivariate_feature_state_values") or []:
+        o = options.get(m["multivariate_feature_option"]) or {}
+        if variant in (None, o.get("key"), o.get("string_value")):
+            return o, float(m.get("percentage_allocation") or 0)
+    return None, 0.0
+
+
+def ramp_status(tenant: str, flag: str, variant: str | None = None) -> dict:
+    """Is a guarded rollout ready for its next step (5% → 20% → 50%)? Only when the experiment is running, Flagsmith's
+    guardrail verdict on fresh numbers (newer than the last step) says the variant's users don't fail more, with at
+    least 50 users in each arm, and nothing live is failing on the flag's service. Above 50% it's a person's call in
+    Flagsmith: complete the experiment."""
+    from . import preflight as pf
+    if not linked(tenant):
+        return {"ready": False, "why": ["tenant not linked to Flagsmith"]}
+    c = cfg()
+    st, feats = _call("GET", f"/api/v1/projects/{c['project']}/features/?search={flag}")
+    f = next((x for x in _rows(feats) if x.get("name") == flag), None) if st == 200 else None
+    if not f:
+        return {"ready": False, "why": [f"no flag {flag} in Flagsmith"]}
+    exp = _experiment_on(f["id"])
+    if not exp or exp.get("status") != "running":
+        return {"ready": False, "why": [f"no running experiment on {flag}" + (f" ({exp.get('status')})" if exp else "")]}
+    svc = service_of(flag, f.get("description"), c["services"])
+    opt, now_pct = _arm_share(exp, (_feature(f["id"]) or {}).get("mv") or {}, variant)
+    arm = (opt or {}).get("key") or (opt or {}).get("string_value")
+    nxt = next((r for r in RAMP if r > now_pct), None)
+    out = {"ready": False, "flag": flag, "service": svc, "experiment": exp["id"], "variant": arm, "current": now_pct,
+           "next": nxt, "why": []}
+    if nxt is None:
+        out["why"].append(f"{arm} is at {now_pct:g}%: going further is completing the experiment in Flagsmith, a person's call")
+        return out
+    sync(tenant)                                   # record Flagsmith's latest results on the guardrail
+    g = Graph(tenant)
+    since = max([_ts(exp.get("started_at"))] + [r["at"] for r in g.read(
+        "MATCH (r:Ramp {experiment: $e}) RETURN r.at AS at", {"e": str(exp["id"])})])
+    vs = [v for v in experiment_verdicts(g, svc, flag) if v["id"] == str(exp["id"]) and v["arm"] == arm] if svc else []
+    v = vs[0] if vs else None
+    if not v:
+        out["why"].append("Flagsmith has no results on the guardrail yet")
+    elif v["verdict"] == "worse":
+        out["why"].append(f"the guardrail says {arm}'s users fail more: stop, don't ramp")
+    elif v["verdict"] == "not_enough_data" or (v["arm_n"] or 0) < MIN_PER_ARM:
+        out["why"].append(f"too few users on {arm} yet ({v['arm_n']}; Flagsmith needs {MIN_PER_ARM} per arm)")
+    elif (v["as_of"] or 0) <= since:
+        out["why"].append("no results newer than the last step yet (Flagsmith refreshes an experiment at most every 5 minutes)")
+    check = pf.preflight(g, svc, "flag", f"{flag}: {arm} to {nxt}%", live_only=True) if svc else None
+    if check and check["decision"] == "hold":
+        out["why"].append(f"preflight says hold: {check['headline']}")
+    out["guardrail"] = {k: v[k] for k in ("verdict", "arm_rate", "control_rate", "arm_n", "control_n", "chance_to_win",
+                                          "metric", "as_of")} if v else None
+    out["ready"] = not out["why"]
+    return out
+
+
+def ramp_rollout(tenant: str, flag: str, percent: float | None = None, variant: str | None = None) -> dict:
+    """Take a guarded rollout one step up (5% → 20% → 50%), only when ramp_status says it's ready and only to the
+    next step. Changes what users are served: MCP clients mark it as a change and ask the person first."""
+    if cfg()["read_only"]:
+        return {"ramped": False, "reason": "read-only: Hypocenter doesn't change rollouts (FLAGSMITH_READ_ONLY=1)"}
+    s = ramp_status(tenant, flag, variant)
+    if not s.get("ready"):
+        return {"ramped": False, "reason": "; ".join(s.get("why") or ["not ready"]), "status": s}
+    if percent is not None and float(percent) != float(s["next"]):
+        return {"ramped": False, "reason": f"the next step is {s['next']}%, not {percent:g}%: one step at a time", "status": s}
+    env = cfg()["environment"]
+    exp = _experiment(s["experiment"]) or {}
+    roll = exp.get("experiment_rollout") or {}
+    options = (_feature(_fid(exp["feature"])) or {}).get("mv") or {}
+    mvs = []
+    for m in roll.get("multivariate_feature_state_values") or []:
+        o = options.get(m["multivariate_feature_option"]) or {}
+        mine = s["variant"] in (o.get("key"), o.get("string_value"))
+        mvs.append({"multivariate_feature_option": m["multivariate_feature_option"],
+                    "percentage_allocation": s["next"] if mine else m["percentage_allocation"]})
+    # PATCH .../rollout/ needs the whole rollout: partial bodies are refused (400).
+    st, r = _call("PATCH", f"/api/v1/environments/{env}/experiments/{s['experiment']}/rollout/",
+                  {"enabled": roll.get("enabled", True), "rollout_percentage": roll.get("rollout_percentage", 100),
+                   "feature_state_value": roll.get("feature_state_value"), "multivariate_feature_state_values": mvs})
+    if st != 200:
+        return {"ramped": False, "reason": f"Flagsmith refused the step: HTTP {st} {str(r)[:200]}", "status": s}
+    now = int(time.time())
+    Graph(tenant).write("CREATE (:Ramp {experiment: $e, flag: $f, variant: $v, from: $a, to: $b, at: $t})",
+                        {"e": str(s["experiment"]), "f": flag, "v": s["variant"], "a": s["current"], "b": s["next"], "t": now})
+    seen = served(flag, sample=100, prefix="hypocenter-ramp")
+    return {"ramped": True, "flag": flag, "variant": s["variant"], "from": s["current"], "to": s["next"],
+            "served": seen.get("served"), "guardrail": s.get("guardrail"),
+            "next": next((r for r in RAMP if r > s["next"]), None)}
+
+
 def _brief(check: dict) -> dict:
     return {"decision": check["decision"], "headline": check["headline"],
             "reasons": [r["text"] for r in check["reasons"][:4]],
@@ -845,10 +992,14 @@ def rollout_status(tenant: str, flag: str) -> dict:
         return {"linked": True, "flag": flag, "reason": f"no flag {flag} in Flagsmith"}
     exp = _experiment_on(f["id"])
     svc = service_of(flag, f.get("description"), c["services"])
+    # the next step first: it records Flagsmith's latest results, which the verdicts below then include
+    step = {k: v for k, v in ramp_status(tenant, flag).items() if k in ("ready", "current", "next", "why", "guardrail")} \
+        if exp and exp.get("status") == "running" else None
     verdicts = experiment_verdicts(Graph(tenant), svc, flag) if svc else []
     return {"linked": True, "flag": flag, "service": svc,
             "experiment": {k: (exp or {}).get(k) for k in ("id", "name", "status", "started_at")} if exp else None,
             "served": served(flag, sample=100, prefix="hypocenter-status").get("served"),
+            "next_step": step,
             "verdicts": [v for v in verdicts if not exp or v["id"] == str(exp["id"])][:4],
             "watchdog": [x for x in watchdog.status["raised"] if x.get("flag") == flag][-3:]}
 
@@ -911,8 +1062,9 @@ def incident_card(g: Graph, incident_id: str) -> dict:
     dash = None
     if c["dashboard"] and c["project"] and c["environment"]:
         dash = f"{c['dashboard']}/project/{c['project']}/environment/{c['environment']}/features"
+    from . import cleanup
     return {"incident": incident_id, "linked": linked(g.tenant), "flags": flags, "caught": first, "health": health,
-            "fixes": fixes, "dashboard": dash, "cost": cost(flags, rows, fixes)}
+            "fixes": fixes, "dashboard": dash, "cost": cost(flags, rows, fixes), "cleanup": cleanup.for_incident(g, incident_id)}
 
 
 def cost(flags: list[dict], changes: list[dict], fixes: list[dict]) -> dict | None:

@@ -6,6 +6,8 @@
 services:
   app:
     env_file: [flagsmith/link.env]
+    volumes:
+      - ./flagsmith/shop:/code/shop:ro   # the shop's code: after a verified fix, its cleanup is proposed from it
     networks:
       default:
       hypocenter-flagsmith:

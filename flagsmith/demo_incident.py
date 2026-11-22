@@ -12,6 +12,9 @@ Flagsmith's results), marks the flag unhealthy, the fix stops v2 in Flagsmith, t
 Alertmanager sends the recovery, Hypocenter verifies it and marks the flag healthy.
 
     flagsmith/.venv/bin/python flagsmith/demo_incident.py
+    flagsmith/.venv/bin/python flagsmith/demo_incident.py canary            # 5%: the watchdog catches it
+    flagsmith/.venv/bin/python flagsmith/demo_incident.py canary autostop   # and a standing approval stops it
+    flagsmith/.venv/bin/python flagsmith/demo_incident.py ramp              # a clean canary taken 5% -> 20%
 """
 from __future__ import annotations
 
@@ -27,6 +30,8 @@ HYPO, PROM, AM = "http://localhost:8090", "http://localhost:9090", "http://local
 TENANT = "kestrel"
 ARGS = sys.argv[1:]
 CANARY = "canary" in ARGS          # one flag at 5%: monitoring stays quiet, the guardrail watchdog catches it
+AUTOSTOP = "autostop" in ARGS      # with canary: a standing approval stops it, no person in the loop (two thresholds)
+RAMP = "ramp" in ARGS              # a harmless flag's clean canary, taken one step up (5% -> 20%) after its guardrail
 LIMIT_S = next((int(a) for a in ARGS if a.isdigit()), 600)
 s = json.load(open("state.json.cache"))
 ek, pid, fid = s["env_key"], s["project"], s["feature"]
@@ -113,6 +118,41 @@ wait("a quiet baseline (nothing firing, errors under 2%)",
 # incident that this run's alerts attach to. POST /api/reset rebuilds the demo graphs (the Kestrel seed).
 post(f"{HYPO}/api/reset", {})
 before = {i["id"] for i in open_incidents()}
+
+if RAMP:
+    say(1, "a person asks Hypocenter: roll out checkout_copy_v2 (the new pay-button label) to 5%, guarded")
+    out = post(f"{HYPO}/api/{TENANT}/flagsmith/rollouts", {"flag": "checkout_copy_v2", "percent": 5})
+    if not out.get("started"):
+        raise SystemExit(f"guarded rollout refused: {out}")
+    print(f"    Flagsmith experiment {out['experiment']} started: {out['variant']} for 5%, guardrail {out['guardrail']}")
+    say(2, "watching the guardrail until Hypocenter says the next step is safe")
+
+    def ready():
+        st = get(f"{HYPO}/api/{TENANT}/flagsmith/rollouts/checkout_copy_v2")
+        nxt = st.get("next_step") or {}
+        print(f"    {time.time() - t0:4.0f}s next step {nxt.get('next')}%: "
+              f"{'ready' if nxt.get('ready') else '; '.join(nxt.get('why') or ['?'])}", flush=True)
+        return st if nxt.get("ready") else None
+    st = wait("a clean guardrail", ready, every=15, limit=time.time() - t0 + 420)
+    v = (st.get("next_step") or {}).get("guardrail") or {}
+    print(f"    guardrail ({v.get('metric')}): {(v.get('arm_rate') or 0):.1%} vs {(v.get('control_rate') or 0):.1%} without it "
+          f"(n {v.get('arm_n')} and {v.get('control_n')}): {v.get('verdict')}")
+    say(3, "a person approves the next step (the ramp_rollout tool)")
+    r = post(f"{HYPO}/api/{TENANT}/flagsmith/rollouts/checkout_copy_v2/ramp", {})
+    if not r.get("ramped"):
+        raise SystemExit(f"ramp refused: {r}")
+    print(f"    {r['variant']}: {r['from']:g}% -> {r['to']:g}%; 100 sampled users served now: {r['served']}; "
+          f"the step after this: {r['next']}%")
+    full = fs.get(f"/api/v1/environments/{ek}/experiments/{out['experiment']}/")[1]
+    print("    Flagsmith says:", [(m["multivariate_feature_option"], m["percentage_allocation"])
+                                  for m in (full.get("experiment_rollout") or {}).get("multivariate_feature_state_values") or []])
+    say("done", "a guarded rollout taken one step up on a clean guardrail; the next step waits for fresh numbers")
+    raise SystemExit(0)
+
+if AUTOSTOP:
+    sa = post(f"{HYPO}/api/{TENANT}/standing", {"kind": "disable_flag", "service": "payments", "who": "ade", "uses": 1, "days": 1})
+    print(f"    standing approval {sa.get('id')}: ade lets Hypocenter turn flags off on payments once, without paging, "
+          f"when the case is proven and the canary is small with overwhelming evidence")
 
 # 1. two rollouts (a person) ----------------------------------------------------------------------------------------
 
@@ -202,31 +242,54 @@ def health_since():
 evs = wait("Feature Health", health_since, every=2, limit=time.time() - t0 + 30)
 print("   ", evs[0]["type"], "|", evs[0]["reason"]["text_blocks"][0]["title"])
 
-# 4. a person approves -----------------------------------------------------------------------------------------------
-say(4, "the on-call engineer reads the case and approves the fix")
-case = get(f"{HYPO}/api/{TENANT}/incidents/{inc}")
-actions = [a for a in (case.get("actions") or []) if a.get("status") == "proposed"]
-aid = next(a["id"] for a in actions if a["kind"] == "disable_flag")
-last_alert = max([a["at"] for a in case.get("alerts") or []] or [time.time()])
-pause = last_alert + 65 - time.time()          # Hypocenter stamps a decision at least a minute after the last alert
-if pause > 0:
-    print(f"    (reading the case file: {pause:.0f} s)")
-    time.sleep(pause)
-now_case = get(f"{HYPO}/api/{TENANT}/incidents/{inc}")
-if now_case.get("symptom") != new.get("symptom"):
-    # the failure climbed (the watchdog caught it on payments, then checkout paged): Hypocenter looked again
-    wait("the second look", lambda: len(get(f"{HYPO}/api/{TENANT}/incidents/{inc}").get("investigations") or []) >= 2, every=2, limit=time.time() - t0 + 60)
-    gate = get(f"{HYPO}/api/{TENANT}/incidents/{inc}/gate")
-    print(f"    the failure climbed: symptom {new.get('symptom')} -> {now_case.get('symptom')}; Hypocenter looked again")
-    print(f"    verdict now: {gate['verdict']} | leader {gate['leader']} | {gate['passed']}/{gate['total']}")
-    for row in gate.get("sweep") or []:
-        print(f"    suspect {row['label']:<44} {row['status']:<10} {'fails ' + ', '.join(row['failed']) if row['failed'] else ''}")
-    actions = [a for a in (now_case.get("actions") or []) if a.get("status") == "proposed"] or actions
+# 4. a person approves (or, with autostop, a standing approval does on overwhelming evidence) -------------------------
+if AUTOSTOP:
+    say(4, "nobody approves: the standing approval is tried against Flagsmith's numbers (stop only under 1%, at most 10%)")
+    shown = set()
+
+    def stopped():
+        for x in get(f"{HYPO}/api/{TENANT}/oncall").get("standing") or []:
+            for d in x.get("decisions") or []:
+                key = (d.get("action"), d.get("fired"), tuple(d.get("reasons") or []))
+                if key not in shown:
+                    shown.add(key)
+                    print(f"    {time.time() - t0:4.0f}s standing approval {x['id']}: "
+                          f"{'fired' if d.get('fired') else 'not yet: ' + '; '.join(d.get('reasons') or [])}", flush=True)
+        a = next((a for a in get(f"{HYPO}/api/{TENANT}/incidents/{inc}").get("actions") or []
+                  if a["kind"] == "disable_flag" and a["status"] == "executed"), None)
+        return a
+    act = wait("the auto-stop", stopped, every=10, limit=time.time() - t0 + 480)
+    aid = act["id"]
+    act = wait("the fix to land", lambda: next((a for a in get(f"{HYPO}/api/{TENANT}/incidents/{inc}").get("actions") or []
+                                                if a["id"] == aid and a.get("applied")), None), every=2, limit=time.time() - t0 + 60)
+    dec = {"status": act["status"], "applied": {"state": act.get("applied"), "detail": act.get("applied_detail")}}
+    print(f"    {aid}: executed by {act.get('decided_by')} | {act.get('applied')}: {act.get('applied_detail')}")
+    case = None
+else:
+    say(4, "the on-call engineer reads the case and approves the fix")
+    case = get(f"{HYPO}/api/{TENANT}/incidents/{inc}")
+    actions = [a for a in (case.get("actions") or []) if a.get("status") == "proposed"]
     aid = next(a["id"] for a in actions if a["kind"] == "disable_flag")
-dec = post(f"{HYPO}/api/{TENANT}/actions/{aid}", {"approve": True, "who": "ade"})
-fsr = dec.get("flagsmith") or {}
-print(f"    {aid}: {dec.get('status')} | Flagsmith: {fsr.get('how')} | served now {fsr.get('served')} | "
-      f"{(dec.get('applied') or {}).get('state')}: {(dec.get('applied') or {}).get('detail')}")
+    last_alert = max([a["at"] for a in case.get("alerts") or []] or [time.time()])
+    pause = last_alert + 65 - time.time()          # Hypocenter stamps a decision at least a minute after the last alert
+    if pause > 0:
+        print(f"    (reading the case file: {pause:.0f} s)")
+        time.sleep(pause)
+    now_case = get(f"{HYPO}/api/{TENANT}/incidents/{inc}")
+    if now_case.get("symptom") != new.get("symptom"):
+        # the failure climbed (the watchdog caught it on payments, then checkout paged): Hypocenter looked again
+        wait("the second look", lambda: len(get(f"{HYPO}/api/{TENANT}/incidents/{inc}").get("investigations") or []) >= 2, every=2, limit=time.time() - t0 + 60)
+        gate = get(f"{HYPO}/api/{TENANT}/incidents/{inc}/gate")
+        print(f"    the failure climbed: symptom {new.get('symptom')} -> {now_case.get('symptom')}; Hypocenter looked again")
+        print(f"    verdict now: {gate['verdict']} | leader {gate['leader']} | {gate['passed']}/{gate['total']}")
+        for row in gate.get("sweep") or []:
+            print(f"    suspect {row['label']:<44} {row['status']:<10} {'fails ' + ', '.join(row['failed']) if row['failed'] else ''}")
+        actions = [a for a in (now_case.get("actions") or []) if a.get("status") == "proposed"] or actions
+        aid = next(a["id"] for a in actions if a["kind"] == "disable_flag")
+    dec = post(f"{HYPO}/api/{TENANT}/actions/{aid}", {"approve": True, "who": "ade"})
+    fsr = dec.get("flagsmith") or {}
+    print(f"    {aid}: {dec.get('status')} | Flagsmith: {fsr.get('how')} | served now {fsr.get('served')} | "
+          f"{(dec.get('applied') or {}).get('state')}: {(dec.get('applied') or {}).get('detail')}")
 
 # 5. recovery, as monitoring sees it ---------------------------------------------------------------------------------
 say(5, "watching: nobody gets v2 any more, so the watchdog resolves its alert and Hypocenter verifies the fix" if CANARY
@@ -241,9 +304,17 @@ def verified():
 done = wait("the fix to be verified", verified, every=5,
             show=lambda: f"{time.time() - t0:4.0f}s error rates {error_rates()}, firing {firing()}")
 print(f"    {aid} verified: {done.get('verification')}")
+card = get(f"{HYPO}/api/{TENANT}/incidents/{inc}/flagsmith")
+k = card.get("cost") or {}
+if k:
+    print(f"    what it cost: {k['exposed']} users got {k['arm']}, {k['failed']} failed; with everyone on it about {k['if_everyone']}")
+for c in card.get("cleanup") or []:
+    print(f"    cleanup proposed {c['id']} for {c.get('owner')}: {'; '.join(c.get('files') or []) or 'no code found'}")
+    print("      " + "\n      ".join((c.get("diff") or "").splitlines()[:14]))
 time.sleep(2)
 st, ev = fs.get(f"/api/v1/projects/{pid}/feature-health/events/")
 evs = sorted((ev.get("results", ev) if isinstance(ev, dict) else ev), key=lambda e: e["created_at"], reverse=True)
 print("    Feature Health, newest first:", [(e["type"], e["reason"]["text_blocks"][0]["title"]) for e in evs[:2]])
-say("done", f"{inc}: from the rollout to a verified recovery; only the shoppers, the rollout and the approval came from outside")
+say("done", f"{inc}: from the rollout to a verified recovery; only the shoppers, the rollout and "
+           + ("the standing approval granted beforehand came from outside" if AUTOSTOP else "the approval came from outside"))
 json.dump({"incident": inc, "gate": gate, "decision": dec, "verified": done}, open("demo_run.json.cache", "w"), indent=1, default=str)

@@ -4,5 +4,7 @@
 services:
   app:
     env_file: [connect.env]
+    volumes:
+      - ${CODE_DIR:-./.no-code}:/code:ro   # your code (make connect-up CODE_DIR=../your-repo): cleanups are proposed from it
     extra_hosts:
       - "host.docker.internal:host-gateway"   # a self-hosted Flagsmith on this machine, from inside the container

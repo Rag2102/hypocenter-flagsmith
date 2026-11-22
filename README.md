@@ -9,34 +9,41 @@ Hypocenter is an on-call agent for teams that ship behind [Flagsmith](https://fl
   got it fail more. A person approves the fix, and Hypocenter checks **what users are actually served** before
   calling it fixed.
 
+Guardrail metrics only watch what someone thought to measure. Hypocenter also follows the alerts down the call graph,
+so it catches what a guardrail misses. Then it uses Flagsmith's experiments to say which flag did it.
+
 Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and Feature Flags**.
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-290%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-297%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 <img src="docs/img/toggle-wars-case.png" width="450" align="right" alt="Hypocenter's case file for a live incident. The stamp reads FLAG GUILTY: TURN IT OFF, with high confidence over 99% against 77% on timing alone. The Flagsmith card below shows new_payment_flow guilty (v2 shoppers 27% failing against 0.7% without it) and checkout_copy_v2 cleared (5.2% against 6.2%), what the bad variant cost, Feature Health unhealthy then healthy, and the fix: 200 of 200 users served v1, and Flagsmith's MCP server reporting v2 at 0%">
 
-**A real incident** from `make flagsmith-demo`: a real bug behind one flag, a harmless second flag changed seconds
-later, and real Prometheus alerts.
+**One real incident, 22 Nov 2026** (`make flagsmith-demo`):
+1. `new_payment_flow` v2, which has a real timeout bug, goes to 20% of shoppers. Five seconds later, a harmless
+   pay-button label test starts on checkout.
+2. Checkout starts failing. On timing alone, Hypocenter's judge is only **77% sure**, because the decoy is the
+   newer change and sits on the failing service.
+3. Flagsmith's experiments settle it, and the judge counts them: **over 99% sure**.
+   - v2 shoppers fail **37× as often**: 79 of 290 failed, against 0.7% of 1,226 without it.
+   - The label test shows **no difference**: 5.2% vs 6.2%.
+4. The verdict passes all <!-- claim:gate.checks -->9<!-- /claim --> checks. Flagsmith's Feature Health marks the
+   flag unhealthy.
+5. A person approves turning off only v2. All 200 sampled users are back on v1, and **Flagsmith's own MCP server**
+   reports v2 at 0%. The alerts clear, and the flag goes back to healthy.
+6. Hypocenter proposes the cleanup: a diff that deletes the class with the bug.
 
-On timing and the call graph alone, Hypocenter's judge is only **77% sure**. Two flags changed in the same minute,
-and the decoy is the newer one, sitting on the service that's failing.
-
-Flagsmith's experiments settle it, and the judge counts them: **high confidence, over 99%**.
-- **The broken flag:** v2 shoppers fail **37× as often** (27% vs 0.7%, n 290 and 1,226).
-- **The decoy, the pay-button label:** **no difference** (5.2% vs 6.2%, n 686 and 666).
-
-The verdict passes all <!-- claim:gate.checks -->9<!-- /claim --> checks. Flagsmith is told the flag is unhealthy.
-After a person approves, all 200 sampled users are back on v1, **Flagsmith's own MCP server** reports v2 at 0%,
-and the flag goes back to healthy.
+Rollout to approved fix took 125 s. With everyone on v2 over the same window, about 413 checkouts would have failed.
 
 ## Try it
 
 ```bash
 make flagsmith-demo     # two flags, one guilty: the incident on the right, start to finish
 make flagsmith-canary   # a 5% canary that monitoring never notices, caught from Flagsmith's numbers
+make flagsmith-canary AUTOSTOP=1   # the same, stopped by a standing approval with no person in the loop
+make flagsmith-ramp     # a clean 5% canary taken up to 20%, one approved step
 ```
 
 You need Docker and nothing else: no Flagsmith account, no API keys. It starts:
@@ -85,6 +92,12 @@ The tool is marked to MCP clients as one that changes things, so the client asks
 preflight said *review*: payments is the #2 chokepoint in the call graph, with four services above it, and a past
 incident left a lesson.
 
+**Then up one step at a time.** When the guardrail is clean on fresh numbers, `rollout_status` shows the next step
+and **`ramp_rollout`** takes it: 5% → 20% → 50%, with a person approving each step. In `make flagsmith-ramp`:
+- the label test's guardrail read 0 of 55 failing against 0.5% of 1,027, so no difference;
+- Hypocenter said "ready" 65 s in;
+- after approval, 20 of 100 sampled users got the new label, and Flagsmith showed 20%.
+
 ### 2. Caught at 5%, before anyone pages
 
 A canary is small on purpose, and that's why monitoring misses a bad one. At 5% of shoppers, a variant that fails a
@@ -107,6 +120,17 @@ investigation and human approval as a page. The watchdog never changes a flag it
 
 If monitoring pages as well, it stays one incident. When checkout pages after payments, the incident climbs up to
 what users see, and Hypocenter looks again.
+
+**Two thresholds, as Spotify's Confidence does it.** Under a 5% chance of beating control, the watchdog alerts a
+person. A **standing approval** stops a flag without a person only when three things hold:
+- the evidence is overwhelming: **under 1%**;
+- it's still a canary: **at most 10% of users**;
+- the case is proven.
+
+Anything else waits for a person, with the reason written down. With `AUTOSTOP=1`:
+- the standing approval fired on the first look;
+- **88 s from rollout to verified recovery, with no one in the loop**;
+- 57 shoppers got v2 and 14 failed. With everyone on it, about 287 would have.
 
 ### 3. Two flags look guilty, and Flagsmith's numbers name the right one
 
@@ -142,6 +166,11 @@ Hypocenter pauses the experiment and sets the guilty variant to 0%. Then it **as
 actually served**. It also reads the flag's configuration through **Flagsmith's MCP server** (`get_experiment`).
 It calls the fix applied only when both say v2 is gone. Flagsmith hears "healthy" only after the fix landed **and**
 the alerts cleared.
+
+**Then the cleanup.** v2 is now proved broken and turned off, so its code is dead weight someone could switch back
+on. Like Uber's Piranha, Hypocenter proposes the diff that deletes it, for the service's owners to review. On the
+shop, it removes `NewProviderClient`, the class with the timeout bug, and its `"v2"` entry. It also adds the Flagsmith
+step: remove the variant, then archive the flag. Nothing is merged without a person.
 
 ## What it's worth to a team
 
@@ -273,7 +302,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->290<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->297<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 ```
 
@@ -286,6 +315,8 @@ real runs (`tests/test_flagsmith.py`).
   latency spread. Everything they touch is real.
 - **Without an experiment there's no G9 evidence.** A flag is then judged on timing and the call graph, and the
   stamp says so.
+- **Cleanup proposals cover Python only, and simple patterns:** variant-keyed dicts and `== "<variant>"` branches.
+  Anything else is listed, not changed.
 - **Polling doesn't know who made a change.** Flagsmith's flag states don't say; the webhook does.
 - **Read-only is Hypocenter's promise, not the key's.** Flagsmith's organisation API keys can write. Hypocenter
   refuses every write itself, at the one place it calls Flagsmith.

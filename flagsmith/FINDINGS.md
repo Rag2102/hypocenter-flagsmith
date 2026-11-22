@@ -284,3 +284,28 @@ were posted by hand in Alertmanager's format, since there's no Northwind workloa
   G4, G5 and G9. Confidence was **high (over 99%)**, against **77% on timing alone**. Fix: experiment 28 paused, v2 at
   0%; 200 of 200 on v1; Flagsmith's MCP server (`get_experiment`): "experiment 28 (paused): v2 at 0%". APPLIED,
   verified, healthy. The cost: 290 shoppers got v2 and 79 failed (77 because of it); with everyone on v2, about 413.
+
+## Auto-stop, the guided ramp-up and cleanup (22 Nov 2026)
+
+- **A gap found while building auto-stop:** a fix approved under a standing approval was only applied when the
+  investigation came in through the API's investigate route. The watchdog and Alertmanager routes left it
+  "executed" and changed nothing. Every approval now goes through one path, `faultline/execute.py`.
+- **`make flagsmith-canary AUTOSTOP=1`:**
+  - A standing approval (disable_flag on payments, one use) was granted before the 5% canary.
+  - Monitoring peaked at 1.9% and never paged.
+  - The watchdog raised "v2 shoppers fail 24.6% vs 0.3% (n 57 and 1,112)". Flagsmith's engine again returned counts
+    with no inference; Hypocenter's Beta-binomial on those counts put the chance under 0.1%.
+  - Confirmed 9 of 9. The standing approval **fired on the first look**: under 1%, and v2 on 5% of users.
+  - Experiment 30 paused, v2 at 0%; 200 of 200 on v1; Flagsmith's MCP server: "experiment 30 (paused): v2 at 0%".
+    APPLIED, verified, Healthy.
+  - **88 s from the rollout to a verified recovery, with no person in the loop.** Cost: 57 got v2 and 14 failed;
+    with everyone on v2 over the same window, about 287.
+  - The cleanup was proposed for Payments: it deletes `NewProviderClient` and the `"v2"` entry in
+    `flagsmith/shop/app.py`.
+- **`make flagsmith-ramp`:** `checkout_copy_v2` (the harmless label) was given a guarded 5%.
+  - After 65 s, `rollout_status` said the next step was ready. The guardrail read 0 of 55 failing against 0.5% of
+    1,027: no difference. Flagsmith gave counts with no inference again, so this was Hypocenter's chance.
+  - `ramp_rollout` took it to 20%. 20 of 100 sampled users got the new label, and Flagsmith's rollout showed 20%.
+  - The next step needs results newer than this one.
+- **Flagsmith's missing inference was the rule today, not the exception:** three of today's four experiments got
+  counts and no inference. Without the fallback, none of them would have been judged.
