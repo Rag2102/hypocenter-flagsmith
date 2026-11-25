@@ -56,6 +56,20 @@ def rank_suspects(incident_id: str) -> str:
     return _call("rank_suspects", incident_id=incident_id)
 
 
+@server.tool(annotations=READ, description=(
+    "What the obvious fix would have done: undo the newest change before the incident, tried on a copy of the graph "
+    "like any fix. Says whether it is the change the judge blames; if not, what it would clear, what would keep "
+    "failing, and, when the guilty flag has a Flagsmith experiment, how many more users a minute it would keep failing."))
+def obvious_fix(incident_id: str) -> str:
+    from .db import Graph
+    from . import flagsmith, proof
+    g = Graph(TENANT)
+    out = proof.obvious_fix(g, incident_id)
+    if out.get("obvious") and not out.get("same"):
+        out = {**out, "cost": flagsmith.wrong_fix_cost(g, incident_id)}
+    return json.dumps(out, default=str)
+
+
 @server.tool(annotations=READ, description="The same incident judged with the search capped at 1, 2, ... 5 hops below the symptom: what a one-hop look blames, and the depth from which the verdict stops changing.")
 def depth_sweep(incident_id: str) -> str:
     return _call("depth_sweep", incident_id=incident_id)

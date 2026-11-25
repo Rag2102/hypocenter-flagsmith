@@ -346,6 +346,12 @@ card = get(f"{HYPO}/api/{TENANT}/incidents/{inc}/flagsmith")
 k = card.get("cost") or {}
 if k:
     print(f"    what it cost: {k['exposed']} users got {k['arm']}, {k['failed']} failed; with everyone on it about {k['if_everyone']}")
+ob = get(f"{HYPO}/api/{TENANT}/incidents/{inc}/obvious")
+print(f"    the obvious fix: {ob.get('summary')}")
+if ob.get("cost"):
+    w = ob["cost"]
+    print(f"      while it stood: about {w['added_per_min']} more users a minute failing on {w['metric']} "
+          f"({w['exposed_per_min']} a minute got {w['arm']})")
 time.sleep(2)
 st, tags = fs.get(f"/api/v1/projects/{pid}/tags/")
 st, feat = fs.get(f"/api/v1/projects/{pid}/features/{fid}/")

@@ -161,7 +161,7 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 305, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 312, "planted": "94.5–96.8%", "real": "292/360"}
 
 
 def focus() -> str | None:
@@ -524,6 +524,19 @@ def incident_flagsmith(tenant: str, incident_id: str):
     g = _g(tenant)
     _guard(tools.get_incident, g, incident_id)
     return flagsmith.incident_card(g, incident_id)
+
+
+@app.get("/api/{tenant}/incidents/{incident_id}/obvious")
+def obvious_fix(tenant: str, incident_id: str):
+    """What the obvious fix would have done: undo the newest change before the incident, tried on a copy of the
+    graph. When the guilty flag has an experiment, also what every minute of the wrong fix costs in users."""
+    from . import proof
+    g = _g(tenant)
+    _guard(tools.get_incident, g, incident_id)
+    out = proof.obvious_fix(g, incident_id)
+    if out.get("obvious") and not out.get("same"):
+        out = {**out, "cost": flagsmith.wrong_fix_cost(g, incident_id)}
+    return out
 
 
 @app.get("/api/{tenant}/flagsmith/drift")

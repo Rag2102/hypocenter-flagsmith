@@ -19,7 +19,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-305%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-312%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 **Contents:** [What happened in our runs](#what-happened-in-our-runs) · [Try it](#try-it) ·
@@ -50,12 +50,13 @@ Rollout to approved fix took 125 s. With everyone on v2 over the same window, ab
 
 ## What happened in our runs
 
-Every run below was on self-hosted Flagsmith on 22 Nov 2026, and is logged step by step in
+Every run below was on self-hosted Flagsmith, on 22 Nov 2026 unless it says otherwise, and is logged step by step in
 [flagsmith/FINDINGS.md](flagsmith/FINDINGS.md).
 
 | Run | What happened |
 |---|---|
 | **Two flags, one guilty**<br>`make flagsmith-demo` | The judge was **77% sure on timing alone** and **over 99%** with Flagsmith's experiments. The decoy was cleared (5.2% vs 6.2%). Rollout to approved fix: **125 s**. With everyone on v2: about **413** failed checkouts. |
+| **What the obvious fix would have done**<br>`make flagsmith-demo`, 26 Nov | The obvious move turns off the newest change, the harmless label test. On a copy of the graph it **clears nothing**: checkout and payments keep failing, still explained by `new_payment_flow`. While it stood, v2 would have kept failing about **83 more shoppers a minute**. |
 | **A canary monitoring never noticed**<br>`make flagsmith-canary` | Monitoring peaked at 3.4% errors: **no page**. Caught about 55 s in: v2 shoppers failed **32% vs 0.5%**. **63** shoppers got v2 and **20** failed; with everyone on it, about **367**. |
 | **Stopped with no person**<br>`make flagsmith-canary AUTOSTOP=1` | **88 s** from rollout to verified recovery. **57** got v2 and **14** failed; with everyone on it, about **287**. |
 | **A clean canary, ramped**<br>`make flagsmith-ramp` | 5% → 20% in one approved step. **20 of 100** sampled users got the new label, and Flagsmith showed 20%. |
@@ -401,7 +402,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->305<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->312<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 ```
 

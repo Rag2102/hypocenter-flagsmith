@@ -136,6 +136,7 @@ function render(inc, out) {
     ${chainHtml(r, out)}
     ${impactHtml(r)}
     ${actionsShell()}
+    <div id="obvious-card"></div>
     ${timelineHtml(out.timeline, r)}
     ${r?.skeptic ? section("Skeptic · tried to knock the leader over", skeptic(r.skeptic), `<span class="label ${r.skeptic.verdict === "upheld" ? "ok" : "warn"}">${esc(r.skeptic.verdict)}</span>`, "skeptic") : ""}
     ${argumentHtml(r, out)}
@@ -168,6 +169,30 @@ function render(inc, out) {
   }));
   renderActions(inc);
   loadFlagsmithCard(inc.id);
+  loadObvious(inc.id);
+}
+
+/** The obvious fix, undoing the newest change before it broke, tried on a copy of the graph like any fix: what it
+ * would have cleared and what would still be failing. When it isn't the judge's fix and the guilty flag has an
+ * experiment, what every minute of it would cost in users. */
+async function loadObvious(id) {
+  const box = $("#obvious-card");
+  if (!box) return;
+  let o;
+  try { o = await tapi(`/incidents/${encodeURIComponent(id)}/obvious`); } catch { return; }
+  if (!o?.obvious || $("#obvious-card") !== box) return;
+  const wrong = !o.same;
+  const k = o.cost;
+  const tag = wrong ? `<span class="label ${o.verdict === "resolves" ? "ok" : "bad"}">${o.verdict === "clears nothing" ? "would have fixed nothing" : o.verdict === "partial" ? "would have fixed part of it" : "would have worked"}</span>`
+    : `<span class="label ok">same as Hypocenter's</span>`;
+  const left = wrong && o.then_is_hypocenters ? ` That's the change Hypocenter blames.` : "";
+  const cost = wrong && k ? `<div class="fs-cost"><p>While it stood, <b>${esc(k.flag)}</b> ${esc(k.arm)} would have kept failing about <b>${Math.round(k.added_per_min).toLocaleString()}</b> more users a minute on ${esc(k.metric)}
+      (${Math.round(k.exposed_per_min).toLocaleString()} a minute got ${esc(k.arm)}).</p>
+    <p class="small faint">The rate its experiment measured over ${Math.round(k.window_s)} s, above the users without it. ${k.source === "flagsmith" ? "Flagsmith's counts at its last refresh." : "Simulated experiment."}</p></div>` : "";
+  box.innerHTML = section("What the obvious fix would have done",
+    `<p class="small">${esc(o.summary)}${left}</p>${cost}
+     <p class="faint tiny">The obvious fix: undo the newest change before it broke (${esc(o.obvious.change)}, ${o.obvious.minutes_before} min before), the same "most recent change" rule that gets 50% on the planted faults. Tried on a GRAPH.COPY like every fix, then the copy is dropped.</p>`,
+    tag, "obvious");
 }
 
 /** The Flagsmith card: what Flagsmith contributed to this incident. Each flag among the suspects with its role in the

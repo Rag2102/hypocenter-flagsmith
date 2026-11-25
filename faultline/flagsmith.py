@@ -1145,3 +1145,23 @@ def cost(flags: list[dict], changes: list[dict], fixes: list[dict]) -> dict | No
             "failed": round(arm_n * ar), "added": max(0, round(arm_n * (ar - cr))),
             "failed_all": round(arm_n * ar + ctl_n * cr), "if_everyone": round((arm_n + ctl_n) * ar),
             "rollout_to_fix_s": (fix - at) if fix and at else None, "source": v.get("source")}
+
+
+def wrong_fix_cost(g: Graph, incident_id: str) -> dict | None:
+    """What each minute of a wrong fix costs: the guilty variant keeps failing its users at the rate its experiment
+    measured. Its failures above control, over the time the experiment had run at Flagsmith's last refresh."""
+    card = incident_card(g, incident_id)
+    k = card.get("cost")
+    lead = next((f for f in card["flags"] if f["role"] == "leader"), None)
+    if not k or not lead:
+        return None
+    row = g.read("""MATCH (e:Experiment {key: $key, service: $svc}) WHERE e.started_at IS NOT NULL
+                    RETURN e.started_at AS started, e.as_of AS as_of ORDER BY e.as_of DESC LIMIT 1""",
+                 {"key": lead["key"], "svc": lead["service"]})
+    window = (row[0]["as_of"] - row[0]["started"]) if row and row[0]["as_of"] else None
+    if not window or window < 30:
+        return None
+    per_min = 60 / window
+    return {"flag": k["flag"], "arm": k["arm"], "metric": k["metric"], "window_s": window,
+            "exposed_per_min": round(k["exposed"] * per_min, 1), "added_per_min": round(k["added"] * per_min, 1),
+            "source": k["source"]}

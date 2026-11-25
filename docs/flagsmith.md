@@ -242,6 +242,28 @@ same window, which is the variant's failure rate applied to every user in the ex
 at its last refresh. `flagsmith.cost` computes them; the card shows them only when Flagsmith says the variant is
 losing.
 
+## What the obvious fix would have done
+
+The obvious move in an incident is to undo the newest change before it broke. It's the "blame the most recent
+change" baseline, which gets the planted cause first in 50% of the eval's incidents. In the two-flag demo it's the
+wrong move, because the harmless label test is the newer change.
+
+The case file tries it like any fix (`proof.obvious_fix`, `GET /api/{tenant}/incidents/{id}/obvious`, MCP tool
+`obvious_fix`):
+1. Pick the newest change before the incident, and the fix that undoes it: a flag is turned off, a config reverted,
+   a deploy rolled back.
+2. If it's the change the judge blames, say so. The obvious fix is sometimes right, and the case file doesn't hide
+   that.
+3. Otherwise, prove it on a `GRAPH.COPY`, the same way as the real fix: what it clears, what keeps failing, and what
+   the judge on the copy says explains the rest.
+4. If the incident is already fixed, the copy is judged as it stood when the real fix was approved. The alerts that
+   cleared after that are firing again in the copy, so the wrong fix isn't credited with the real fix's recovery.
+5. When the guilty flag has an experiment, say what each minute of the wrong fix costs. The variant keeps failing its
+   users at the rate its experiment measured: failures above control, over the time the experiment had run at
+   Flagsmith's last refresh (`flagsmith.wrong_fix_cost`).
+
+Nothing is changed: not the real graph, and not Flagsmith.
+
 ## Connect your own Flagsmith
 
 `make connect` runs `python -m faultline.connect` in the app container and writes `connect.env`; `make connect-up`

@@ -350,3 +350,21 @@ run then. Test: `test_recovery_seen_before_the_fix_lands_still_tells_flagsmith`.
   caused 1 incident before (…): start at 5% or less, or a person overrides".
 - Flagsmith's features list truncates a tag to about 12 characters. "incident INC-501 (22 Nov)" showed as "incident
   INC…", so the label is now "INC-501 · 22 Nov".
+
+## What the obvious fix would have done (26 Nov 2026)
+
+`make flagsmith-demo` again, then `GET /api/kestrel/incidents/INC-501/obvious`:
+- The run: new_payment_flow v2 at 20%, the label test (checkout_copy_v2, 50/50) 5 s later. Confirmed 9 of 9; the
+  label test rejected on G3, G4, G5 and G9. 307 users got v2 and 90 failed (29.3% vs 0.7%); with everyone on it about
+  450. Rollout to verified recovery: 204 s.
+- **The obvious fix:** turn off checkout_copy_v2, the newest change, 0.9 min before it broke. On a copy of the graph
+  it clears nothing; checkout and payments keep failing, still explained by new_payment_flow (F-7000036), the change
+  Hypocenter blames.
+- **What it would have cost:** at Flagsmith's last refresh the experiment had run 64 s, with 307 users on v2. That is
+  about 288 users a minute getting v2, and about 83 a minute failing above control, for as long as the wrong fix stood.
+- **A gap found while building it:** asked after the real fix had worked, every alert had cleared, so the wrong fix
+  would have seemed to leave nothing failing. The copy is now judged as it stood when the real fix was approved
+  (alerts that cleared after that are firing again in the copy). Test:
+  `test_after_the_real_fix_worked_it_is_judged_as_of_that_decision`.
+- On Kestrel's planted incidents the obvious fix is the right one on INC-301, INC-302 and INC-304, and the case file
+  says so. On INC-305 (a failing host) it rolls back D-1059, which clears nothing.
