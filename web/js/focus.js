@@ -27,8 +27,33 @@ export function applyFocus() {
 }
 
 export const isLive = (i) => i.source === "alertmanager";
+// A project someone connected with `make connect` (tenant my_...), not the built-in demo.
+export const isOwn = () => String(state.tenant || "").startsWith("my_");
+
+function ownStart() {
+  const fs = state.health?.flagsmith || {};
+  $("#case").innerHTML = `<div class="start fade-in focus-start">
+    <span class="label">Hypocenter × your Flagsmith</span>
+    <h1 class="serif">Your Flagsmith project is connected. When something breaks, Hypocenter says which flag did it, and whether it's safe to turn off.</h1>
+    <div id="fs-live" class="fs-live"></div>
+    <section class="sec"><div class="label-row"><h3 class="label">What happens next</h3></div>
+      <ol class="loop">
+        <li><b>A flag changes in Flagsmith.</b> Hypocenter ${fs.changes === "webhook" ? "hears about it from Flagsmith's webhook" : "sees it within 15 s (it reads your flags; no public URL needed)"}.</li>
+        <li><b>An alert arrives</b> from Alertmanager, at <span class="mono">/api/${esc(state.tenant)}/alerts/alertmanager</span>. Hypocenter opens an incident,
+          names the flag (with Flagsmith's numbers when the flag has an experiment), and proves the fix on a copy of the graph.</li>
+        <li><b>You approve.</b> ${fs.read_only ? "Read-only: Hypocenter tells you exactly what to change in Flagsmith, sees you change it, and checks it landed"
+          : "Hypocenter turns the flag off in Flagsmith and checks what users are actually served"}. When the alerts clear, the fix is verified.</li>
+      </ol></section>
+    <section class="sec"><div class="label-row"><h3 class="label">Try it now</h3></div>
+      <p class="small">Turn a mapped flag on in Flagsmith, wait 20 s, then send one test alert:
+        <span class="mono">docs/try-it.md</span>, step 4. The incident appears on the left by itself.</p></section>
+    <p class="small faint">The built-in demo and the rest of Hypocenter are under <a class="link" href="/app?focus=off">Everything else</a>.</p>
+  </div>`;
+  return live();
+}
 
 export function focusStart() {
+  if (isOwn()) return ownStart();
   $("#case").innerHTML = `<div class="start fade-in focus-start">
     <span class="label">Hypocenter × Flagsmith</span>
     <h1 class="serif">Checkout just broke. Two flags changed in the last minute. Which one did it, and is it safe to turn off?</h1>
@@ -81,6 +106,7 @@ export async function live() {
       <span>${d.findings.length ? `${d.findings.length} flag${d.findings.length > 1 ? "s" : ""} where the configuration and what users get disagree`
         : `all ${d.flags} flags serve what their configuration says (${d.sample} users sampled)`}</span></div>
       ${d.findings.map((f) => `<div class="fl-drift small"><b>${esc(f.headline)}</b><br>${esc(f.causes[0])}.<br><span class="faint">Fix: ${esc(f.fixes[0])}.</span></div>`).join("")}` : ""}
+    ${fs.read_only ? `<div class="fl-row"><i class="dot ok"></i><b>Read-only</b> <span>Hypocenter never writes to Flagsmith</span></div>` : ""}
     ${latest ? `<button class="btn solid" id="fs-latest">Open the latest live incident · ${esc(latest.id)}</button>`
       : `<p class="small faint">No live incident yet.</p>`}
   </div>`;

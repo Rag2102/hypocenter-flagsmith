@@ -120,11 +120,30 @@ def test_live_fix_waits_for_monitoring_then_verifies(fresh):
         assert c.get("/api/kestrel/incidents/INC-501").json()["actions"][0]["verified"] is True
 
 
+def test_alerts_resolving_one_at_a_time_is_recovery_not_failure(fresh):
+    """Seen trying docs/try-it.md: Alertmanager resolves alerts one by one. The first one resolving, with the rest
+    still firing as the fix was proved to clear, used to mark the fix failed and reopen the incident."""
+    with _client() as c:
+        _deploy(c)
+        _fire(c)
+        act = c.get("/api/kestrel/incidents/INC-501").json()["actions"][0]
+        c.post(f"/api/kestrel/actions/{act['id']}", json={"approve": True, "who": "ade"})
+        decided = fresh.read("MATCH (a:Action {id: $id}) RETURN a.decided_at AS t", {"id": act["id"]})[0]["t"]
+        first = c.post("/api/kestrel/alerts/alertmanager", json={"status": "resolved", "alerts": [
+            _am("fp-1", "fraud-scoring", T0 + 180, end=decided + 300)]}).json()["reverified"][0]
+        assert first["verified"] is None and first["summary"].startswith("Recovering as predicted")
+        assert "which the fix was proved to clear" in first["summary"]
+        assert tools.get_incident(fresh, "INC-501")["status"] != "open"
+        rest = _fire(c, resolve_at=decided + 600)["reverified"][0]
+        assert rest["verified"] is True and rest["summary"].startswith("As predicted")
+
+
 def test_low_tier_alert_alone_does_not_open_an_incident(fresh):
     with _client() as c:
         out = c.post("/api/kestrel/alerts/alertmanager",
                      json={"alerts": [_am("fp-n", "notifications", T0, "queue backlog")]}).json()
     assert out["created"] and out["opened"] == []
+    assert out["waiting"][0]["service"] == "notifications" and "isn't user-facing" in out["waiting"][0]["reason"]
 
 
 def test_one_investigation_per_incident_at_a_time(fresh):

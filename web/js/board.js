@@ -2,7 +2,7 @@
 // right now, so you can see what is wrong before you open anything.
 import { $, $$, act, ago, esc, on, state, tapi } from "./util.js";
 import { label, loading, sev } from "./parts.js";
-import { isLive } from "./focus.js";
+import { isLive, isOwn } from "./focus.js";
 
 let shown = "";
 let builtinOpen = false;
@@ -34,7 +34,8 @@ function render() {
     </div>
     <div class="label-row">${label(state.focus ? "Live · from Flagsmith and monitoring" : "Open · judge's leading suspect")}<span class="label faint">${high} high confidence</span></div>
     <ul id="incident-list" class="board">
-      ${open.map((i) => row(i)).join("") || `<li class="faint small pad">${state.focus ? 'No live incident open. <span class="mono">make flagsmith-demo</span> starts one.' : "Nothing open."}</li>`}
+      ${open.map((i) => row(i)).join("") || `<li class="faint small pad">${!state.focus ? "Nothing open." : isOwn()
+        ? "No live incident open. An alert from your monitoring opens one." : 'No live incident open. <span class="mono">make flagsmith-demo</span> starts one.'}</li>`}
       ${done.length ? `<li class="divider">${label(`Resolved · ${done.length}`)}</li>` + done.slice(0, 6).map((i) => row(i)).join("") : ""}
     </ul>
     ${builtin.length ? `<details class="builtin"${builtinOpen ? " open" : ""}><summary>${label(`Built-in demo incidents · ${builtin.length}`)}</summary>

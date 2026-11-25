@@ -368,3 +368,31 @@ run then. Test: `test_recovery_seen_before_the_fix_lands_still_tells_flagsmith`.
   `test_after_the_real_fix_worked_it_is_judged_as_of_that_decision`.
 - On Kestrel's planted incidents the obvious fix is the right one on INC-301, INC-302 and INC-304, and the case file
   says so. On INC-305 (a failing host) it rolls back D-1059, which clears nothing.
+
+## The 10-minute guide, tried as a newcomer (26 Nov 2026)
+
+`docs/try-it.md` followed word for word: a fresh clone under another folder name, a new organisation (Lumen, project
+Lumen Shop, flags `instant_search` with `service: search` in its description and `one_click_pay`), a three-line
+services.yml, the local self-hosted Flagsmith.
+- `make connect`: 2 of 2 flags mapped (description, services.yml), polling, tenant `my_lumen_shop`.
+- `make connect-up`, flag on, alerts sent with the guide's commands: INC-501 opened, `instant_search` confirmed 9 of 9,
+  high confidence. Approved in the browser: Flagsmith reported the flag off. Recovery sent: verified. In Flagsmith:
+  the flag off, a Healthy Feature Health event, and the tag `INC-501 · 25 Nov` with the story.
+- The MCP command (`docker compose --project-directory ... exec`) answered `list_incidents` from the clone.
+- `make connect-down` and `docker compose down -v` left nothing running.
+
+**What it found, all fixed:**
+- **An alert on a backend service opened nothing, silently.** An incident opens when a user-facing service pages
+  (`tier: 1` or `exposed: true`); the guide's first version sent one alert on the flag's service. The reply now says
+  why under `waiting`, and the guide sends the flag's service, then the user-facing one above it.
+- **A working fix was marked failed for a moment.** The first of two alerts resolving, with the other still firing,
+  marked the fix "not what the graph copy predicted" and could reopen the incident. Alertmanager resolves alerts one
+  at a time, so this would happen on real incidents. Now, while everything still firing is what the fix was proved to
+  clear, it reads "Recovering as predicted on the graph copy". Test:
+  `test_alerts_resolving_one_at_a_time_is_recovery_not_failure`.
+- **The start page talked about the demo** ("make flagsmith-demo starts one") on someone's own project. On a
+  connected project it now says what Hypocenter is watching and how to start a test incident.
+- **An executed flag fix read "applied to the simulated system"**; on a linked tenant it now reads "applied in
+  Flagsmith".
+- **The guide's MCP command named the container `faultline-app-1`**, which only exists when the folder is called
+  faultline. It now uses `docker compose --project-directory`.

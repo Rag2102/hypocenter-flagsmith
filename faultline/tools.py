@@ -1982,21 +1982,36 @@ def verify_fix(g: Graph, action_id: str) -> dict:
             mine = [a for a in watched if a["id"] in predicted]
             held = bool(mine) and all(a["cleared_at"] is not None and a["cleared_at"] >= fixed_at for a in mine) \
                 and all(a["id"] in leaves for a in watched if a["cleared_at"] is None)
+        # Live monitoring resolves alerts one at a time. While everything still firing is what the fix was proved to
+        # clear, it is recovering, not failed: one resolved alert out of two must not reopen the incident.
+        still = [a for a in watched if a["cleared_at"] is None]
+        live = g.read("MATCH (i:Incident {id: $id}) RETURN i.source AS s", {"id": inc_id})[0]["s"] == "alertmanager"
+        recovering = (live and prediction is not None and bool(still)
+                      and all(a["id"] in predicted for a in still))
         # a fix works if everything cleared (whatever was predicted), or if exactly what was predicted happened
-        verdict = "verified" if all_clear or held else "not verified" if firing else "nothing to check"
+        verdict = ("verified" if all_clear or held else "recovering" if recovering else
+                   "not verified" if firing else "nothing to check")
         results.append({"incident": inc_id, "verdict": verdict, "cleared": cleared, "still_firing": firing,
                         "as_predicted": held})
     ok = bool(results) and all(r["verdict"] == "verified" for r in results)
+    waiting = not ok and bool(results) and all(r["verdict"] in ("verified", "recovering") for r in results)
     matched = bool(results) and all(r["as_predicted"] for r in results)
     lead = ("As predicted on the graph copy. " if prediction and matched else
+            "Recovering as predicted on the graph copy. " if waiting else
             "Not what the graph copy predicted. " if prediction else "")
     summary = lead + "; ".join(
         f"{r['incident']}: " + ("all alerts cleared (" + ", ".join(r["cleared"]) + ")" if r["verdict"] == "verified"
+                                else ("cleared " + ", ".join(r["cleared"]) + "; " if r["cleared"] else "")
+                                + "still firing " + ", ".join(r["still_firing"]) + ", which the fix was proved to clear"
+                                if r["verdict"] == "recovering"
                                 else "still firing: " + ", ".join(r["still_firing"]) if r["still_firing"]
                                 else "no alerts to check")
         for r in results)
     g.write("MATCH (a:Action {id: $id}) SET a.verified = $ok, a.verification = $summary",
-            {"id": action_id, "ok": ok, "summary": summary})
+            {"id": action_id, "ok": None if waiting else ok, "summary": summary})
+    if waiting:
+        return {"action": action_id, "verified": None, "summary": summary, "incidents": results,
+                "predicted": sorted(predicted)}
     for r in results:
         if r["verdict"] == "verified":
             g.write("MATCH (i:Incident {id: $id}) WHERE i.status IN ['open', 'mitigated'] SET i.status = 'mitigated'",

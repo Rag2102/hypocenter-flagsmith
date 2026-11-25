@@ -543,6 +543,13 @@ function actionsShell() {
   return `<div id="actions"></div>`;
 }
 
+/** Where an executed fix was applied: in Flagsmith for a flag on the linked tenant, otherwise the simulated system. */
+function appliedWhere(a) {
+  const fs = state.health?.flagsmith;
+  if (a.kind !== "disable_flag" || !fs?.linked || fs.tenant !== state.tenant) return " · applied to the simulated system";
+  return fs.read_only ? " · read-only: the change is made in Flagsmith by a person" : " · applied in Flagsmith";
+}
+
 function approveNote(a) {
   const fs = state.health?.flagsmith;
   if (a.kind === "disable_flag" && fs?.linked && fs.tenant === state.tenant) {
@@ -566,7 +573,7 @@ export function renderActions(inc) {
         <div class="s">${esc(a.summary)}</div>${a.status === "proposed" ? recordFor(a) : ""}${proofHtml(a)}
         ${a.status === "proposed" ? `<div class="btns"><button class="btn solid hot" data-a="${esc(a.id)}" data-ok="1">Approve fix</button><button class="btn quiet" data-a="${esc(a.id)}" data-ok="0">Reject</button></div>
             <p class="faint small">${approveNote(a)}</p>`
-          : `<div class="done">${esc(a.status)} by ${esc(a.decided_by || "?")}${a.status === "executed" ? " · applied to the simulated system" : ""}</div>
+          : `<div class="done">${esc(a.status)} by ${esc(a.decided_by || "?")}${a.status === "executed" ? appliedWhere(a) : ""}</div>
             ${a.standing ? `<div class="small ok">Approved under standing approval ${esc(a.standing)}: the owner was told, nobody was paged.</div>` : ""}
             ${crHtml(a.change_request)}
             ${a.applied ? `<div class="verify ${a.applied === "APPLIED" ? "ok" : a.applied === "NOT_APPLIED" ? "no" : "wait"}">${a.applied === "APPLIED" ? "✓" : a.applied === "NOT_APPLIED" ? "✗" : "…"} Landed (${esc(a.applied)}): ${esc(a.applied_detail)}</div>` : ""}

@@ -19,7 +19,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-312%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-313%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 **Contents:** [What happened in our runs](#what-happened-in-our-runs) · [Try it](#try-it) ·
@@ -89,8 +89,8 @@ The script does what a person would do, the rollout and the approval, and otherw
 - Flagsmith at **http://localhost:8000** (the login is in `flagsmith/local-credentials.env`);
 - Prometheus at **:9090**.
 
-`make flagsmith-down` stops it all. To run it on **your own Flagsmith and services**, see
-[On your own Flagsmith](#on-your-own-flagsmith).
+`make flagsmith-down` stops it all. To run it on **your own Flagsmith and services**, follow
+[Try it on your own Flagsmith in 10 minutes](docs/try-it.md).
 
 ## The story in three beats
 
@@ -283,6 +283,8 @@ experiment, and gives the fix (`make flagsmith-drift`):
 <a id="on-your-own-flagsmith"></a>
 ## On your own Flagsmith
 
+**Step by step, with a test incident:** [Try it on your own Flagsmith in 10 minutes](docs/try-it.md).
+
 ```bash
 cp services.example.yml services.yml       # your services and who calls whom: a few lines
 make connect FLAGSMITH_URL=https://api.flagsmith.com FLAGSMITH_API_KEY=<organisation API key>
@@ -402,7 +404,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->312<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->313<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 ```
 

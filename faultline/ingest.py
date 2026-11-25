@@ -178,6 +178,11 @@ def ingest_alertmanager(g: Graph, payload: dict) -> dict:
                      "at": sym["at"], "sev": "SEV1" if exposed else "SEV2"})
             opened.append(iid)
             attached += [{"alert": a["id"], "incident": iid} for a in new]
+    # Kept, but no incident yet: an incident opens on what users see. Say so, or a first try looks like nothing happened.
+    waiting = [{"alert": a["id"], "service": a["service"],
+                "reason": f"{a['service']} isn't user-facing (tier: 1 or exposed: true in services.yml). The alert is kept: "
+                          "an incident opens when a service users see pages too, and this alert is part of it"}
+               for a in firing if not any(x["alert"] == a["id"] for x in attached)]
 
     # a resolved alert can be the recovery a fix was waiting for
     reverified = []
@@ -188,7 +193,7 @@ def ingest_alertmanager(g: Graph, payload: dict) -> dict:
                 RETURN DISTINCT a.id AS id"""):
             reverified.append(tools.verify_fix(g, r["id"]))
     return {"created": created, "updated": updated, "ignored": ignored, "opened": opened,
-            "attached": attached, "reverified": reverified}
+            "attached": attached, "waiting": waiting, "reverified": reverified}
 
 
 # --- one investigation per incident at a time -------------------------------------------------------------
