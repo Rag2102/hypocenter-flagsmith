@@ -153,6 +153,23 @@ Anything else goes to a person, and the reason is recorded, for example "chance 
 the bar is stopped at the next refresh. The owner gets a notice, not a page. A flag with no experiment keeps the
 standing approval's usual terms.
 
+### Isn't checking this often "peeking"?
+
+Yes, and on purpose. Peeking is a problem when you're picking a winner to ship: check often enough, and a variant
+that's no better will look like a winner at some point, and you ship it to everyone. The watchdog makes the opposite
+call, a stop, and the two mistakes don't cost the same:
+- **A false stop** turns off a variant that serves at most 10% of users. They go back to control, which is what
+  they had before the rollout, and the rollout can start again.
+- **A missed stop** leaves real users failing until someone notices.
+
+So the watchdog checks as often as Flagsmith allows, and keeps the bar for acting alone strict:
+- **under 1%**, not the 5% that only alerts a person;
+- **never on Flagsmith's number alone:** the evidence gate must also confirm the flag from timing and the call path,
+  and the fix must be proved on a graph copy.
+
+Hypocenter never ships a winner on these numbers. Each step of the ramp needs a person, and the check before it
+asks only whether the variant's users fail more, not whether the variant is better.
+
 Every approval, by a person or a standing approval, goes through one path (`faultline/execute.py`). That path
 changes the flag in Flagsmith, checks it, and waits for monitoring on a real incident. Before this, an approval
 under a standing approval was only applied when the incident came in through the API's investigate route.

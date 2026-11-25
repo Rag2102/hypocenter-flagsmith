@@ -22,7 +22,8 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 <img alt="tests" src="https://img.shields.io/badge/tests-305%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-**Contents:** [Try it](#try-it) · [The story in three beats](#the-story-in-three-beats) ·
+**Contents:** [What happened in our runs](#what-happened-in-our-runs) · [Try it](#try-it) ·
+[The story in three beats](#the-story-in-three-beats) ·
 [How it fits together](#how-it-fits-together) · [In Flagsmith's own dashboard](#in-flagsmiths-own-dashboard) ·
 [What it's worth to a team](#what-its-worth-to-a-team) · [On your own Flagsmith](#on-your-own-flagsmith) ·
 [What we found in Flagsmith](#what-we-found-in-flagsmith) · [How Flagsmith does the work](#how-flagsmith-does-the-work) ·
@@ -46,6 +47,22 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 6. Hypocenter proposes the cleanup: a diff that deletes the class with the bug.
 
 Rollout to approved fix took 125 s. With everyone on v2 over the same window, about 413 checkouts would have failed.
+
+## What happened in our runs
+
+Every run below was on self-hosted Flagsmith on 22 Nov 2026, and is logged step by step in
+[flagsmith/FINDINGS.md](flagsmith/FINDINGS.md).
+
+| Run | What happened |
+|---|---|
+| **Two flags, one guilty**<br>`make flagsmith-demo` | The judge was **77% sure on timing alone** and **over 99%** with Flagsmith's experiments. The decoy was cleared (5.2% vs 6.2%). Rollout to approved fix: **125 s**. With everyone on v2: about **413** failed checkouts. |
+| **A canary monitoring never noticed**<br>`make flagsmith-canary` | Monitoring peaked at 3.4% errors: **no page**. Caught about 55 s in: v2 shoppers failed **32% vs 0.5%**. **63** shoppers got v2 and **20** failed; with everyone on it, about **367**. |
+| **Stopped with no person**<br>`make flagsmith-canary AUTOSTOP=1` | **88 s** from rollout to verified recovery. **57** got v2 and **14** failed; with everyone on it, about **287**. |
+| **A clean canary, ramped**<br>`make flagsmith-ramp` | 5% → 20% in one approved step. **20 of 100** sampled users got the new label, and Flagsmith showed 20%. |
+| **A kill switch that didn't kill**<br>`make flagsmith-drift` | The flag read *off*, but **100 of 100** sampled users still got it. The audit named the running 50/50 experiment and the fix. |
+| **A flag that remembers**<br>after the canary fix | Flagsmith now shows the tag **INC-501 · 22 Nov** on the flag. The next rollout at 20% was **refused**: 5% or less, unless a person overrides. |
+| **A project it had never seen**<br>`make connect`, Northwind | Polling saw the flag change **15 s** later. Confirmed **9 of 9** with no experiment. In read-only mode it **wrote nothing** to Flagsmith. |
+| **Planted faults with decoys**<br>`python -m faultline.eval` | The planted change ranked first in **<!-- claim:planted.range -->94.5–96.8%<!-- /claim -->** of held-out seeds. "Blame the most recent change" gets 50%. |
 
 ## Try it
 
@@ -141,6 +158,9 @@ Anything else waits for a person, with the reason written down. With `AUTOSTOP=1
 - the standing approval fired on the first look;
 - **88 s from rollout to verified recovery, with no one in the loop**;
 - 57 shoppers got v2 and 14 failed. With everyone on it, about 287 would have.
+
+Checking this often would be "peeking" if it were picking winners to ship. It only stops canaries, where a false
+stop costs little and a missed one costs users: [why that's safe](docs/flagsmith.md#isnt-checking-this-often-peeking).
 
 ### 3. Two flags look guilty, and Flagsmith's numbers name the right one
 
