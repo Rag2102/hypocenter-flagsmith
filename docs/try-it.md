@@ -138,6 +138,13 @@ In read-write mode, Flagsmith now shows two more things:
   cloud, experiments need a warehouse connected to the environment.
 - **Cleanup diffs.** `make connect-up CODE_DIR=../your-repo` lets Hypocenter propose the diff that deletes a broken
   variant's code after a verified fix.
+- **Fix only the users who fail.** Send traits with your SDK calls (`traits={"country": "JP"}`) and label your alerts
+  by the same thing (`country="JP"`). When every page is for one country, Hypocenter proposes turning the flag off for
+  that country only, with a Flagsmith segment override, and shows who got the flag. Without the trait on your
+  identities, the fix stays for everyone.
+- **Check flags before they ship.** Copy `.github/workflows/flag-check.yml` and `scripts/flag_check.py` into your
+  repository and set the secret `HYPOCENTER_URL`. Each pull request that touches a flag gets ship, review or hold,
+  with the reasons, as a comment.
 
 ## 6. Clean up
 

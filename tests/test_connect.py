@@ -47,6 +47,10 @@ class FakeFlagsmith:
             103: {"id": 103, "name": "dark_mode", "description": "UI theme", "tags": []},
             104: {"id": 104, "name": "legacy_cache", "description": "", "tags": []},
         }
+        self.audit = []          # a free plan: the audit log's API answers with no entries
+        self.identities = []     # [{"identifier": ..., "traits": {...}}], oldest first, as the admin API lists them
+        self.segments = []       # [{"id", "name", "rules"}]
+        self.overrides = {}      # feature id -> [{"segment", "priority", "enabled", "value"}]
         self.states = {fid: {"id": 900 + fid, "feature": fid, "enabled": False, "feature_state_value": "",
                              "identity": None, "feature_segment": None, "multivariate_feature_state_values": [],
                              "updated_at": _iso(time.time() - 3600)} for fid in self.features}
@@ -54,6 +58,22 @@ class FakeFlagsmith:
     def flip(self, name, enabled, at=None):
         fid = next(f for f, x in self.features.items() if x["name"] == name)
         self.states[fid].update(enabled=enabled, updated_at=_iso(at))
+
+    def _matches(self, seg_id, traits):
+        seg = next(x for x in self.segments if x["id"] == seg_id)
+        conds = [c for r in seg["rules"] for sub in r["rules"] for c in sub["conditions"]]
+        return all(str(traits.get(c["property"])) == str(c["value"]) for c in conds)
+
+    def evaluate(self, traits):
+        """Each flag for an identity: a matching segment override (lowest priority number first), else the
+        environment's state."""
+        out = []
+        for fid, r in self.states.items():
+            hit = next((o for o in sorted(self.overrides.get(fid, []), key=lambda o: o["priority"])
+                        if self._matches(o["segment"], traits)), None)
+            enabled, value = (hit["enabled"], hit["value"]) if hit else (r["enabled"], r["feature_state_value"])
+            out.append({"feature": {"name": self.features[fid]["name"]}, "enabled": enabled, "feature_state_value": value})
+        return out
 
     def __call__(self, method, path, body=None, auth=True, url=None, headers=None):
         u = urlparse(url or path)
@@ -72,6 +92,10 @@ class FakeFlagsmith:
         if method == "GET" and p.startswith("/api/v1/projects/7/features/"):
             fid = int(p.split("/")[6])
             return (200, {"results": []}) if p.endswith("/mv-options/") else (200, self.features[fid])
+        if method == "PATCH" and p.startswith("/api/v1/projects/7/tags/"):
+            t = next(x for x in self.tags if x["id"] == int(p.rstrip("/").split("/")[-1]))
+            t.update(body)
+            return 200, t
         if p == "/api/v1/projects/7/tags/":
             if method == "POST":
                 self.tags.append({"id": 100 + len(self.tags), **body})
@@ -97,9 +121,32 @@ class FakeFlagsmith:
             row = next(r for r in self.states.values() if r["id"] == int(p.rstrip("/").split("/")[-1]))
             row.update(body, updated_at=_iso())
             return 200, row
+        if method == "GET" and p == "/api/v1/projects/7/audit/":
+            rows = [x for x in self.audit if not q.get("search") or q["search"][0] in x["log"]]
+            return 200, {"count": len(rows), "next": None, "results": rows[: int((q.get("page_size") or [50])[0])]}
+        if method == "GET" and p == "/api/v1/environments/nw-prod/identities/":
+            size, page = int(q.get("page_size", ["100"])[0]), int(q.get("page", ["1"])[0])
+            rows = [{"id": i + 1, "identifier": x["identifier"]} for i, x in enumerate(self.identities)]
+            return 200, {"count": len(rows), "next": None, "results": rows[(page - 1) * size: page * size]}
         if method == "GET" and p == "/api/v1/identities/":
-            return 200, {"flags": [{"feature": {"name": self.features[fid]["name"]}, "enabled": r["enabled"],
-                                    "feature_state_value": r["feature_state_value"]} for fid, r in self.states.items()]}
+            who = next((x for x in self.identities if x["identifier"] == (q.get("identifier") or [""])[0]), None)
+            traits = (who or {}).get("traits") or {}
+            return 200, {"identifier": (q.get("identifier") or [""])[0], "flags": self.evaluate(traits),
+                         "traits": [{"trait_key": k, "trait_value": v} for k, v in traits.items()]}
+        if method == "POST" and p == "/api/v1/identities/":
+            traits = {t["trait_key"]: t["trait_value"] for t in body.get("traits") or []}
+            return 200, {"identifier": body["identifier"], "flags": self.evaluate(traits)}
+        if p == "/api/v1/projects/7/segments/":
+            if method == "POST":
+                self.segments.append({"id": 300 + len(self.segments), **body})
+                return 201, self.segments[-1]
+            return 200, {"results": [x for x in self.segments if not q.get("q") or q["q"][0] in x["name"]]}
+        if method == "POST" and p.endswith("/create-segment-override/"):
+            fid = int(p.split("/")[6])
+            self.overrides.setdefault(fid, []).append({
+                "segment": body["feature_segment"]["segment"], "priority": body["feature_segment"]["priority"],
+                "enabled": body["enabled"], "value": (body.get("feature_state_value") or {}).get("string_value", "")})
+            return 201, {"id": 77, **body}
         return 404, {}
 
     def writes(self):
@@ -113,6 +160,7 @@ def fake(monkeypatch, tmp_path):
         del os.environ[k]
     f = FakeFlagsmith()
     monkeypatch.setattr(flagsmith, "_http", f)
+    monkeypatch.setattr(flagsmith, "_audit_hidden", {})
     Graph(TENANT).drop()
     yield f
     Graph(TENANT).drop()
@@ -462,6 +510,7 @@ def test_a_flag_remembers_its_incident_in_flagsmith(fake, tmp_path):
     assert flagsmith.flag_history("ranking_boost") == []                    # its service:ranking tag isn't an incident
     again = flagsmith.remember_incident(Graph(TENANT), iid, "search_v3", "x")
     assert again["remembered"] and len(flagsmith.flag_history("search_v3")) == 1   # once per incident and flag
+    assert flagsmith.flag_history("search_v3")[0]["what"] == "x"                   # with the latest story
 
 
 def test_a_flag_with_a_past_incident_starts_small(fresh, monkeypatch):

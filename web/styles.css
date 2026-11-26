@@ -549,6 +549,7 @@ details.hyp > summary::-webkit-details-marker { display: none; }
 .fs-flag { padding: 10px 0; border-top: 1px solid var(--line); }
 .fs-flag:first-of-type { border-top: 0; }
 .fs-head { margin-bottom: 6px; }
+.fs-who { margin: 0 0 8px; }
 .fs-bars { display: grid; gap: 4px; margin: 4px 0 6px; }
 .fs-row { display: grid; grid-template-columns: 78px 1fr 48px 56px; align-items: center; gap: 8px; font-size: 12.5px; }
 .fs-arm { color: var(--muted); font: 500 11.5px/1 var(--mono); }
@@ -578,6 +579,15 @@ details.builtin summary::before { content: "▸ "; color: var(--dim); }
 details.builtin[open] summary::before { content: "▾ "; }
 .fs-cost { margin: 8px 0 2px; padding: 8px 10px; border-left: 2px solid var(--accent-line); background: var(--accent-soft); }
 .fs-cost p { margin: 0 0 4px; font-size: 13px; } .fs-cost p:last-child { margin: 0; }
+/* who got the guilty variant, by trait; the failing segment marked */
+.aff-trait { margin: 8px 0 10px; }
+.aff-k { color: var(--muted); font-size: 11.5px; margin-bottom: 4px; }
+.aff-row { display: grid; grid-template-columns: minmax(90px, 140px) 1fr 40px 56px; align-items: center; gap: 8px; font-size: 12.5px; padding: 1px 0; }
+.aff-bar { display: block; height: 8px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.aff-bar i { display: block; height: 100%; background: var(--muted); border-radius: 3px; }
+.aff-row.failing .aff-bar i { background: var(--accent); }
+.fix-scope { margin: 6px 0 4px; padding: 8px 10px; border-left: 2px solid var(--accent-line); background: var(--accent-soft); }
+.fix-scope .btns { margin-top: 6px; }
 .fs-clean { margin: 10px 0 0; padding: 8px 10px; border-left: 2px solid var(--green-line); background: var(--green-soft); }
 .fs-clean p { margin: 0 0 4px; } .fs-clean ul { margin: 2px 0 6px; padding-left: 16px; }
 .fl-drift { margin: 0 0 2px 15px; padding: 6px 9px; border-left: 2px solid var(--accent-line); background: var(--accent-soft); }

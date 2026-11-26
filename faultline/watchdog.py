@@ -35,6 +35,7 @@ _lock = threading.Lock()
 _refreshed: dict[int, float] = {}
 _drift_at = 0.0
 _raised: dict[str, dict] = {}          # fingerprint -> the alert as raised (so it can be resolved with the same start)
+_stood_down: set[str] = set()           # guardrail fingerprints resolved after a fix for one segment: not raised again
 status = {"running": False, "ticks": 0, "last_tick": None, "watching": [], "raised": [], "cleared": [], "errors": []}
 
 
@@ -113,9 +114,15 @@ def tick(tenant: str | None = None) -> dict:
                 continue
             svc = flagsmith.service_of(feature["name"], feature.get("description"), c["services"])
             options = feature.get("mv") or {}
-            # recovery first: an alert raised for an arm nobody is served any more is resolved
+            # recovery first: an alert raised for an arm nobody is served any more is resolved. So is one for a variant
+            # fixed for the one segment where it failed (flagsmith.segment_fixed): the experiment's numbers are
+            # cumulative and can't show that fix working, and the per-segment pages watch the rest
+            seg_fix = flagsmith.segment_fixed(Graph(tenant), feature["name"],
+                                              flagsmith._ts(e.get("started_at")) if e.get("started_at") else 0) if svc else None
             for fp, a in list(_raised.items()):
-                if a["experiment"] == e["id"] and not _serving(e, a["arm"], options):
+                if a["experiment"] == e["id"] and (seg_fix or not _serving(e, a["arm"], options)):
+                    if seg_fix:
+                        _stood_down.add(fp)
                     if c["read_only"] and svc:
                         # a person stopped the variant in Flagsmith: that is Flagsmith's report the fix landed
                         g = Graph(tenant)
@@ -154,7 +161,7 @@ def tick(tenant: str | None = None) -> dict:
                         row = _retry_autostop(tenant, feature["name"], svc)
                         if row:
                             status["autostop"] = (status.get("autostop", []) + [row])[-20:]
-                    if arm["verdict"] != "worse" or fp in _raised or not _serving(e, arm["arm"], options):
+                    if arm["verdict"] != "worse" or fp in _raised or fp in _stood_down or not _serving(e, arm["arm"], options):
                         continue
                     summary = (f"Flagsmith guardrail: {feature['name']} {arm['arm']} shoppers fail "
                                f"{arm['arm_rate']:.1%} vs {arm['control_rate']:.1%} without it on {m.get('name')} "

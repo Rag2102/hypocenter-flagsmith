@@ -4,9 +4,12 @@ One file, three roles (ROLE=checkout|payments|provider), stdlib HTTP plus the of
 prometheus_client.
 
 payments reads `new_payment_flow` for each shopper through the Flagsmith SDK (get_experiment_flag, which also records
-the exposure). v1 uses the old provider client. v2 uses the new one, which has a real bug: a units typo in its timeout
-(see NewProviderClient). Every request is counted on /metrics, so Prometheus sees what users see; checkout reports
-`checkout_error` to Flagsmith for the shopper whose checkout failed, so Flagsmith's experiment sees it too.
+the exposure), with the shopper's traits (country, platform), so segments can target them. v1 uses the old provider
+client. v2 uses the new one, which has a real bug: a units typo in its timeout (see NewProviderClient). With
+V2_BUG=currency it has a different one instead: it sends every amount in minor units as if every currency had cents,
+so a yen charge is 100 times too large and only Japanese shoppers fail. Every request is counted on /metrics by
+outcome and country, so Prometheus sees what users see; checkout reports `checkout_error` to Flagsmith for the shopper
+whose checkout failed, so Flagsmith's experiment sees it too.
 """
 from __future__ import annotations
 
@@ -27,8 +30,11 @@ PORT = int(os.environ.get("PORT", "8080"))
 PAYMENTS = os.environ.get("PAYMENTS_URL", "http://payments:8080")
 PROVIDER = os.environ.get("PROVIDER_URL", "http://provider:8080")
 PROVIDER_TIMEOUT_MS = 3000          # the provider's documented p99.9 is under 2 s
+V2_BUG = os.environ.get("V2_BUG", "timeout")          # timeout (the main story) or currency (one country fails)
+ZERO_DECIMAL = {"JPY", "KRW"}                         # currencies with no minor unit
+CHARGE_LIMIT = {"JPY": 1_000_000, "USD": 10_000, "INR": 800_000, "GBP": 8_000, "EUR": 9_000}
 
-REQUESTS = Counter(f"{ROLE}_requests_total", f"{ROLE} requests by outcome", ["outcome"])
+REQUESTS = Counter(f"{ROLE}_requests_total", f"{ROLE} requests by outcome", ["outcome", "country"])
 LATENCY = Histogram(f"{ROLE}_request_seconds", f"{ROLE} request latency")
 _flagsmith = None
 
@@ -63,6 +69,11 @@ class NewProviderClient:
 
     def charge(self, order: dict) -> dict:
         body = {**order, "idempotency_key": f"{order['user']}:{order['order_id']}"}
+        if V2_BUG == "currency":
+            # BUG: amounts go out in minor units, as if every currency had cents. Yen has none: 100x too much.
+            body = {**body, "amount_minor": round(float(order["amount"]) * 100)}
+            body.pop("amount", None)
+            return post(f"{PROVIDER}/charge", body, timeout=PROVIDER_TIMEOUT_MS / 1000)
         # BUG: milliseconds to seconds is / 1000. This is 0.3 s, so every provider call slower than that times out.
         return post(f"{PROVIDER}/charge", body, timeout=PROVIDER_TIMEOUT_MS / 10000)
 
@@ -99,14 +110,14 @@ class Handler(BaseHTTPRequestHandler):
             code, out = 500, {"error": f"{type(e).__name__}: {e}"[:200]}
         LATENCY.observe(time.monotonic() - t0)
         if ROLE != "provider":
-            REQUESTS.labels("ok" if code < 400 else "error").inc()
+            REQUESTS.labels("ok" if code < 400 else "error", (body.get("traits") or {}).get("country", "unknown")).inc()
         self.reply(code, out)
 
 
 def checkout(body: dict) -> tuple[int, dict]:
     user = body["user"]
     # The pay button's label is A/B tested (checkout_copy_v2). It changes what the shopper reads, nothing else.
-    copy = flagsmith().get_experiment_flag("checkout_copy_v2", identifier=user)
+    copy = flagsmith().get_experiment_flag("checkout_copy_v2", identifier=user, traits=body.get("traits"))
     label = copy.value if copy.enabled and copy.value else "Pay now"
     try:
         paid = post(f"{PAYMENTS}/pay", body, timeout=10)
@@ -120,7 +131,7 @@ def checkout(body: dict) -> tuple[int, dict]:
 
 
 def payments(body: dict) -> tuple[int, dict]:
-    flag = flagsmith().get_experiment_flag("new_payment_flow", identifier=body["user"])
+    flag = flagsmith().get_experiment_flag("new_payment_flow", identifier=body["user"], traits=body.get("traits"))
     flow = flag.value if flag.enabled and flag.value in CLIENTS else "v1"
     try:
         return 200, {"flow": flow, **CLIENTS[flow].charge(body)}
@@ -141,7 +152,11 @@ def provider(body: dict) -> tuple[int, dict]:
     time.sleep(min(wait, 2.5))
     if flaky:
         return 503, {"error": "provider unavailable"}
-    return 200, {"charged": body.get("amount"), "latency_ms": round(wait * 1000)}
+    cur = body.get("currency", "USD")
+    amount = (float(body["amount_minor"]) / (1 if cur in ZERO_DECIMAL else 100)) if "amount_minor" in body else float(body.get("amount") or 0)
+    if amount > CHARGE_LIMIT.get(cur, 10_000):
+        return 402, {"error": f"amount {amount:,.0f} {cur} is over the per-charge limit"}
+    return 200, {"charged": amount, "currency": cur, "latency_ms": round(wait * 1000)}
 
 
 if __name__ == "__main__":

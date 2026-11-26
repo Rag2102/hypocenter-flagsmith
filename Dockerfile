@@ -5,6 +5,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY faultline ./faultline
 COPY web ./web
 COPY tests ./tests
+COPY scripts ./scripts
 # the Results page reads its numbers from these, and tests check the pages against them
 COPY docs ./docs
 COPY README.md ./

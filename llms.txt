@@ -28,6 +28,7 @@ Rules an agent working here should keep:
 - [faultline/reasoning.py](faultline/reasoning.py): the argument as a subgraph (Hypothesis, Evidence, CITES) and the CAUSED_BY chain
 - [faultline/proof.py](faultline/proof.py): a fix proved on a GRAPH.COPY before approval
 - [faultline/preflight.py](faultline/preflight.py): the pre-deploy check, ship / review / hold before a change goes out
+- [faultline/flagcheck.py](faultline/flagcheck.py): the same check for each flag a pull request touches (`scripts/flag_check.py`, `POST /api/{tenant}/flagcheck`, MCP `flag_check`)
 
 ## Agents and interfaces
 

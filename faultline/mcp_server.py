@@ -70,6 +70,39 @@ def obvious_fix(incident_id: str) -> str:
     return json.dumps(out, default=str)
 
 
+@server.tool(annotations=READ, description=(
+    "Who changed each flag among an incident's suspects, from Flagsmith (its webhook, an experiment's rollout segment, "
+    "or the audit log): the person or API key, when, and the owning team. For the guilty flag, the first person to ask."))
+def who_changed_it(incident_id: str) -> str:
+    from .db import Graph
+    from . import flagsmith
+    card = flagsmith.incident_card(Graph(TENANT), incident_id)
+    return json.dumps([{"flag": f["key"], "role": f["role"], "change": f["change"], **(f.get("changed_by") or {})}
+                       for f in card["flags"]], default=str)
+
+
+@server.tool(annotations=READ, description=(
+    "Who got the guilty flag's variant: identities sampled from Flagsmith when the verdict landed, counted by trait "
+    "(country, platform...), with the segment monitoring says is failing. Kept with the incident: after the fix nobody "
+    "gets the variant."))
+def who_got_it(incident_id: str) -> str:
+    from .db import Graph
+    from . import flagsmith
+    out = flagsmith.affected(Graph(TENANT), incident_id) or {"available": False}
+    return json.dumps({k: v for k, v in out.items() if k != "identities"} | {"identities": len(out.get("identities") or [])},
+                      default=str)
+
+
+@server.tool(annotations=READ, description=(
+    "Before a change that touches feature flags ships (a pull request a coding agent is about to open): ship, review "
+    "or hold for each flag, with every reason: the service's blast radius, incidents the flag caused before, its "
+    "experiment's verdict now, open incidents pointing at it, and the first step a guarded rollout should take."))
+def flag_check(flags: list[str], summary: str = "") -> str:
+    from .db import Graph
+    from . import flagcheck
+    return json.dumps(flagcheck.check(Graph(TENANT), flags, summary), default=str)
+
+
 @server.tool(annotations=READ, description="The same incident judged with the search capped at 1, 2, ... 5 hops below the symptom: what a one-hop look blames, and the depth from which the verdict stops changing.")
 def depth_sweep(incident_id: str) -> str:
     return _call("depth_sweep", incident_id=incident_id)
@@ -252,7 +285,8 @@ def flag_drift(run: bool = False) -> str:
 def guarded_rollout(flag: str, percent: float, metric: str = "checkout_error", variant: str | None = None,
                     hypothesis: str | None = None, override_hold: bool = False) -> str:
     from . import flagsmith
-    return json.dumps(flagsmith.guarded_rollout(TENANT, flag, percent, metric, variant, hypothesis, override_hold), default=str)
+    return json.dumps(flagsmith.guarded_rollout(TENANT, flag, percent, metric, variant, hypothesis, override_hold,
+                                                "Claude Code, through Hypocenter's guarded_rollout"), default=str)
 
 
 def ramp_rollout(flag: str, percent: float | None = None) -> str:

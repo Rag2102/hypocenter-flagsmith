@@ -8,6 +8,7 @@ set `cleared_at`, which is exactly what `verify_fix` reads, so a fix is verified
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import threading
 import time
@@ -59,7 +60,7 @@ def record_change(g: Graph, kind: str, service: str, summary: str, at, author: s
         MATCH (s:Service {name: $svc})
         OPTIONAL MATCH (p:Person {handle: $author})
         CREATE (c:Change {id: $id, kind: $kind, at: $at, summary: $summary, risk: $risk, version: $version,
-                          key: $key, old: $old, new: $new, source: 'ci'})-[:CHANGED]->(s)
+                          key: $key, old: $old, new: $new, source: 'ci', author: $author})-[:CHANGED]->(s)
         FOREACH (_ IN CASE WHEN p IS NULL THEN [] ELSE [1] END | CREATE (p)-[:MADE]->(c))""",
             {"svc": service, "author": author, "id": cid, "kind": kind, "at": _ts(at), "summary": summary,
              "risk": risk if risk in ("low", "medium", "high") else "medium", "version": version, "key": key,
@@ -75,6 +76,18 @@ def _alert_id(a: dict) -> str:
     # resolved post carries the same start time as the firing one. Hashed to 8 characters (A-1F3C09B2).
     key = (a.get("fingerprint") or repr(sorted((a.get("labels") or {}).items()))) + str(a.get("startsAt"))
     return "A-" + hashlib.sha1(key.encode()).hexdigest()[:8].upper()
+
+
+# Labels every alert has (or that say where it ran, not who it hurt). Any other label is a dimension of the failure:
+# country=JP, platform=ios, plan=enterprise. When every alert of an incident shares one, the failure is in that slice of
+# users, and a flag's fix can be for that slice only (flagsmith.segment_scope).
+ROUTING_LABELS = {"alertname", "service", "app", "job", "service_name", "severity", "instance", "pod", "container",
+                  "namespace", "cluster", "node", "endpoint", "team", "prometheus", "env", "environment", "le", "quantile"}
+
+
+def dimensions(labels: dict) -> dict:
+    return {str(k)[:40]: str(v)[:80] for k, v in sorted((labels or {}).items())
+            if k not in ROUTING_LABELS and not str(k).startswith("__") and v not in (None, "")}
 
 
 def _service_of(labels: dict) -> str | None:
@@ -131,11 +144,11 @@ def ingest_alertmanager(g: Graph, payload: dict) -> dict:
             MATCH (s:Service {name: $svc})
             MERGE (x:Alert {id: $id})
             ON CREATE SET x.at = $at, x.severity = $sev, x.signal = $signal, x.source = 'alertmanager',
-                          x.received_at = $received
+                          x.received_at = $received, x.dims = $dims
             SET x.cleared_at = CASE WHEN $cleared IS NULL THEN x.cleared_at ELSE $cleared END
             MERGE (x)-[:FIRED_ON]->(s)""",
                 {"svc": svc, "id": aid, "at": at, "sev": sev, "signal": str(signal)[:200], "cleared": cleared,
-                 "received": int(time.time())})   # when it reached Hypocenter (a page arrives well after its start)
+                 "received": int(time.time()), "dims": json.dumps(dimensions(labels)) if dimensions(labels) else None})   # when it reached Hypocenter (a page arrives well after its start)
         (updated if existed else created).append(aid)
         if not resolved and not existed and sev == "page":
             firing.append({"id": aid, "service": svc, "at": at, "signal": str(signal)[:200]})
@@ -178,6 +191,13 @@ def ingest_alertmanager(g: Graph, payload: dict) -> dict:
                      "at": sym["at"], "sev": "SEV1" if exposed else "SEV2"})
             opened.append(iid)
             attached += [{"alert": a["id"], "incident": iid} for a in new]
+    # an alert joining an incident can end a fix's scope to one segment (flagsmith.rescope)
+    for inc_id in sorted({x["incident"] for x in attached if x["incident"] not in opened}):
+        try:
+            from . import flagsmith
+            flagsmith.rescope(g, inc_id)
+        except Exception:     # noqa: BLE001 - never lose an alert over refining a fix
+            pass
     # Kept, but no incident yet: an incident opens on what users see. Say so, or a first try looks like nothing happened.
     waiting = [{"alert": a["id"], "service": a["service"],
                 "reason": f"{a['service']} isn't user-facing (tier: 1 or exposed: true in services.yml). The alert is kept: "
@@ -220,3 +240,32 @@ def exclusive(tenant: str, incident_id: str):
         def __exit__(self, *exc):
             lock.release()
     return _Held()
+
+
+_queued: set[str] = set()
+
+
+def look_again_after(tenant: str, incident_id: str, investigate) -> bool:
+    """The incident changed (its failure climbed) while an investigation of it was running: investigate once more
+    when that one ends, so the new symptom and its alerts are judged. At most one queued look per incident."""
+    key = f"{tenant}/{incident_id}"
+    with _guard:
+        if key in _queued:
+            return False
+        _queued.add(key)
+        lock = _locks.setdefault(key, threading.Lock())
+
+    def run():
+        try:
+            if lock.acquire(timeout=300):
+                try:
+                    _queued.discard(key)
+                    investigate(tenant, incident_id)
+                finally:
+                    lock.release()
+        except Exception:          # noqa: BLE001 - a background second look must never take the server down
+            pass
+        finally:
+            _queued.discard(key)
+    threading.Thread(target=run, daemon=True, name=f"look-again-{incident_id}").start()
+    return True

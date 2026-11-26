@@ -396,3 +396,66 @@ services.yml, the local self-hosted Flagsmith.
   Flagsmith".
 - **The guide's MCP command named the container `faultline-app-1`**, which only exists when the folder is called
   faultline. It now uses `docker compose --project-directory`.
+
+## Who changed it, who got it, and a fix for one country (26 Nov 2026)
+
+`make flagsmith-segment`: v2's provider client sends every amount in minor units, as if every currency had cents,
+so a yen charge is 100 times too large. v2 at 20% in every country; Japan is 8% of shoppers. Shoppers send their
+country and platform as Flagsmith traits, and Prometheus has per-country alert rules for this run only.
+
+**Monitoring.** The whole checkout path stayed at about 1.5–2% errors, under the aggregate alerts' thresholds. Japan
+failed 10–18%, and only the per-country rules paged, with `country=JP` on every alert.
+
+**Who got it**, read from Flagsmith when the verdict landed: 86 of the 400 newest identities got v2 (US 35, IN 19,
+GB 17, DE 8, JP 7), and Japan was marked failing. Flagsmith's experiment counted 146 on v2 in all.
+
+**The fix** was proposed for Japan only: "of the 86 users in Flagsmith's sample who get v2, 79 are outside country =
+JP and nothing pages for them". Approved, it created the segment `hypocenter INC-501: country = JP` and an override
+at priority 0 serving v1, above the experiment's own segment. Then the checks: 100 of 100 identities with
+`country = JP` got v1, and of 100 with `country = US`, 21 still got v2 (the 20% split). Flagsmith reported it, so it
+was APPLIED. The guardrail watchdog stood down for v2 18 s after the fix. When Japan's pages resolved, the fix was
+verified ("all alerts cleared"), Feature Health went back to Healthy, and the flag's Flagsmith tag `INC-501 · 26 Nov`
+says it was fixed for Japan only. No cleanup was proposed: v2 still serves everyone else. 278 s from the rollout to
+the verified recovery. The cost card: 146 users got v2 and 12 failed.
+
+**What we learned about Flagsmith, checked before relying on it:**
+- **A segment override at priority 0 beats a running experiment.** Flagsmith runs an experiment as a segment
+  override (`experiment-<id>-rollout`, priority 12 here). With a 50/50 label experiment running, a priority-0
+  override for `country = JP` gave 60 of 60 JP identities the control value, and US identities kept the 50/50 split.
+  So a fix can be for one segment while the experiment goes on for everyone else.
+- **The audit log is invisible to the API on the free plan.** `GET /api/v1/projects/{id}/audit/` answers 200 with
+  `count: 0`, though the entries are in the database: `audit_log_visibility_days` is 0 on the free plan, cloud or
+  self-hosted, and unlimited on Scale-Up, Enterprise or with a self-hosted licence. Hypocenter says "not visible on
+  this plan", not "nobody".
+- **Starting an experiment sends no webhook.** Creating and starting experiment 38 sent no `FLAG_UPDATED`. Changing
+  a rollout does send one (zeroing the old label test's rollout did, with `changed_by` the user's email), for the
+  `experiment-<id>-rollout` segment state. The experiment object has no creator either. So on a free plan nobody can
+  say who started an experiment, except Hypocenter when it started it (`guarded_rollout` records who asked). The case
+  file says so in those words.
+
+**What the runs found in Hypocenter, all fixed:**
+- **The guardrail watchdog opened the incident first** in one run, with an alert that has no country, so the fix was
+  first proposed for everyone. When the per-country pages joined, it was narrowed to Japan. The watchdog's alert no
+  longer counts toward "which segment is failing": it's the experiment across all its users.
+- **A segment fix could never verify.** Flagsmith's experiment numbers are cumulative, so the guardrail alert kept
+  firing on the failures from before the fix. After a segment fix lands, the watchdog stands down for that
+  experiment's variant, and the per-country pages watch everyone else. A later experiment on the same flag is watched
+  as usual.
+- **A climb during a running investigation was dropped.** The watchdog's investigation was still waiting on
+  Flagsmith's refresh when checkout paged, so the second look was refused as busy, and the case kept its first, partial
+  proof. Now it runs when the first one ends. Test: `test_a_climb_during_a_running_investigation_is_looked_at_again`.
+- **A fix proposed again kept its first proof.** The second look found the fix already proposed and kept the proof
+  made at the first look, when only payments had paged. So while checkout's page for Japan was still draining, the
+  fix read "not what the graph copy predicted" for a moment, until that page resolved too. A fix proposed again is now
+  proved again on the incident as it stands.
+- **A scope can stop holding.** In the tests, an alert without the country joined after the fix was proposed for
+  Japan. The scope is now checked whenever an alert joins and again at approval; if it no longer holds, the fix is
+  widened to everyone and says why.
+- **The scope box rendered at the top of the page**, because the class name `.scope` was already the graph's
+  positioned toggle. It's `.fix-scope` now.
+
+**The CI check** on a real diff (this session's shop change, which reads both flags with traits): it found
+`new_payment_flow` and `checkout_copy_v2` through their SDK calls and answered *review* for both:
+- `new_payment_flow`: it caused 2 incidents before, read back from its Flagsmith tags (`INC-501 · 22 Nov`,
+  `INC-501 · 25 Nov`), so roll it out guarded from 5%; and payments is the #2 chokepoint;
+- `checkout_copy_v2`: checkout is the #1 chokepoint.

@@ -12,6 +12,9 @@ import urllib.request
 import uuid
 
 CHECKOUT = os.environ.get("CHECKOUT_URL", "http://checkout:8080")
+# Who shops: a country (with its currency) and a platform, sent as Flagsmith traits so segments can target them.
+COUNTRIES = [("US", "USD", 45), ("IN", "INR", 20), ("GB", "GBP", 15), ("DE", "EUR", 12), ("JP", "JPY", 8)]
+PLATFORMS = [("web", 50), ("ios", 30), ("android", 20)]
 CONCURRENCY = int(os.environ.get("CONCURRENCY", "8"))
 PAUSE = float(os.environ.get("PAUSE_S", "0.05"))
 done = {"ok": 0, "error": 0}
@@ -21,10 +24,15 @@ lock = threading.Lock()
 def shop(worker: int) -> None:
     rng = random.Random(worker)
     while True:
-        cart = [{"sku": f"SKU-{rng.randint(100, 999)}", "price": f"{rng.randint(1, 199)}.{rng.randint(0, 99):02d}"}
-                for _ in range(rng.randint(1, 4))]
+        country, currency, _ = rng.choices(COUNTRIES, weights=[c[2] for c in COUNTRIES])[0]
+        platform = rng.choices(PLATFORMS, weights=[p[1] for p in PLATFORMS])[0][0]
+        # prices in the shopper's currency: yen has no minor unit
+        price = (lambda: f"{rng.randint(3, 300) * 100}") if currency == "JPY" else (lambda: f"{rng.randint(1, 199)}.{rng.randint(0, 99):02d}")
+        cart = [{"sku": f"SKU-{rng.randint(100, 999)}", "price": price()} for _ in range(rng.randint(1, 4))]
+        total = sum(float(i["price"]) for i in cart)
         body = {"user": f"shopper-{uuid.uuid4().hex[:12]}", "order_id": uuid.uuid4().hex[:10], "cart": cart,
-                "amount": f"{sum(float(i['price']) for i in cart):.2f}"}
+                "amount": f"{total:.0f}" if currency == "JPY" else f"{total:.2f}", "currency": currency,
+                "traits": {"country": country, "platform": platform}}
         req = urllib.request.Request(f"{CHECKOUT}/checkout", data=json.dumps(body).encode(), method="POST",
                                      headers={"Content-Type": "application/json"})
         try:

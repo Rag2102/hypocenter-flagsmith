@@ -1,0 +1,27 @@
+# Error ratio per country: what an aggregate alert misses when one country breaks. Japan is 8% of shoppers, so its
+# checkouts can all fail while the whole path stays under alerts.yml's thresholds. Each alert carries a country label,
+# and Hypocenter reads it: when every alert of an incident is for one country, the fix can be for that country only.
+# The minimum traffic (0.2 requests a second) keeps a country with a handful of shoppers from paging on one failure.
+groups:
+  - name: kestrel-shop-by-country
+    rules:
+      - alert: PaymentsErrorsByCountry
+        expr: |
+          (sum by (country) (rate(payments_requests_total{outcome="error"}[30s]))
+            / sum by (country) (rate(payments_requests_total[30s])) > 0.04)
+          and sum by (country) (rate(payments_requests_total[30s])) > 0.2
+        for: 10s
+        keep_firing_for: 30s
+        labels: {service: payments, severity: critical}
+        annotations:
+          summary: 'payments failing {{ $value | humanizePercentage }} of charges in {{ $labels.country }}'
+      - alert: CheckoutErrorsByCountry
+        expr: |
+          (sum by (country) (rate(checkout_requests_total{outcome="error"}[1m]))
+            / sum by (country) (rate(checkout_requests_total[1m])) > 0.03)
+          and sum by (country) (rate(checkout_requests_total[1m])) > 0.2
+        for: 20s
+        keep_firing_for: 30s
+        labels: {service: checkout, severity: critical}
+        annotations:
+          summary: 'checkout failures {{ $value | humanizePercentage }} in {{ $labels.country }} (SLO 1%)'

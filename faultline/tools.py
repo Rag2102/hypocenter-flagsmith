@@ -137,7 +137,7 @@ def changes_near(g: Graph, services: list[str], start: int, window_min: int = WI
         OPTIONAL MATCH (p:Person)-[:MADE]->(c)
         RETURN c.id AS id, c.kind AS kind, c.at AS at, c.summary AS summary, c.risk AS risk,
                c.version AS version, c.key AS key, c.old AS old, c.new AS new,
-               s.name AS service, p.handle AS author
+               s.name AS service, coalesce(p.handle, c.author) AS author
         ORDER BY c.at DESC""",
                   {"svcs": services, "from": start - window_min * 60, "to": start + AFTER_GRACE_MIN * 60})
 
@@ -961,8 +961,12 @@ def propose_action(g: Graph, incident_id: str, kind: str, target: str, summary: 
               (a)-[:TARGETS]->({name: $target})
         RETURN a.id AS id, a.summary AS summary""", {"inc": incident_id, "kind": kind, "target": target})
     if same:  # re-running an investigation must not stack duplicate proposals
+        # ...but the incident may have grown since (a climb, more alerts): prove the fix again on what's there now,
+        # or verification would compare recovery with a prediction that never saw the later alerts
+        from . import proof
+        preview = proof.attach(g, same[0]["id"])
         return {"id": same[0]["id"], "kind": kind, "target": target, "summary": same[0]["summary"],
-                "status": "proposed", "already_proposed": True}
+                "status": "proposed", "already_proposed": True, "preview": preview}
     aid = "ACT-" + uuid.uuid4().hex[:8].upper()
     g.write("""
         MATCH (i:Incident {id: $inc}), (s) WHERE (s:Service OR s:Node) AND s.name = $target
@@ -979,10 +983,20 @@ def propose_action(g: Graph, incident_id: str, kind: str, target: str, summary: 
         g.write("""
             MATCH (a:Action {id: $id}), (i:Incident) WHERE i.id IN $ids AND i.status = 'open'
             CREATE (a)-[:FOR]->(i)""", {"id": aid, "ids": linked})
+    scope = None
+    if kind == "disable_flag":
+        # a flag in Flagsmith whose failure is confined to one segment: the fix is for that segment only
+        try:
+            from . import flagsmith
+            scope = flagsmith.scope_action(g, aid)
+        except Exception:       # noqa: BLE001 - narrowing a fix is a refinement: never lose the proposal over it
+            scope = None
+        if scope:
+            summary = g.read("MATCH (a:Action {id: $id}) RETURN a.summary AS s", {"id": aid})[0]["s"]
     from . import proof          # proof uses the judge, which lives here: imported when first needed
     preview = proof.attach(g, aid)
     return {"id": aid, "kind": kind, "target": target, "summary": summary, "status": "proposed",
-            "covers": [incident_id] + linked, "preview": preview}
+            "covers": [incident_id] + linked, "preview": preview, **({"segment": scope} if scope else {})}
 
 
 def list_actions(g: Graph, incident_id: str) -> list[dict]:
@@ -996,12 +1010,14 @@ def list_actions(g: Graph, incident_id: str) -> list[dict]:
         RETURN a.id AS id, a.kind AS kind, a.summary AS summary, a.reason AS reason, a.status AS status,
                a.at AS at, a.decided_by AS decided_by, s.name AS target, a.change_id AS change_id, covers,
                a.verified AS verified, a.verification AS verification, a.preview AS preview,
-               a.applied AS applied, a.applied_detail AS applied_detail, sa.id AS standing,
+               a.applied AS applied, a.applied_detail AS applied_detail, sa.id AS standing, a.segment AS segment,
+               a.widened AS widened,
                CASE WHEN cr IS NULL THEN null ELSE {id: cr.id, branch: cr.branch, path: cr.path, title: cr.title,
                     diff: cr.diff, body: cr.body, status: cr.status} END AS change_request
         ORDER BY a.at""", {"inc": incident_id})
     for r in rows:
         r["preview"] = json.loads(r["preview"]) if r["preview"] else None
+        r["segment"] = json.loads(r["segment"]) if r["segment"] else None
         r["covers"] = sorted(r["covers"])
     return rows
 

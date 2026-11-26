@@ -115,7 +115,9 @@ def obvious_fix(g: Graph, incident_id: str) -> dict:
                 "summary": "No change landed before this incident, so there was no obvious change to undo."}
     naive = min(before, key=lambda s: s["minutes_before"])
     c = naive["change"]
-    sig = (g.tenant, incident_id, c["id"], tools._label(lead), len(r.get("alerts") or []))
+    scoped = g.read("""MATCH (a:Action {kind: 'disable_flag'})-[:FOR]->(:Incident {id: $id}) WHERE a.segment IS NOT NULL
+                       RETURN count(a) AS n""", {"id": incident_id})[0]["n"]
+    sig = (g.tenant, incident_id, c["id"], tools._label(lead), len(r.get("alerts") or []), scoped)
     if sig in _obvious_cache:
         return _obvious_cache[sig]
     obvious = {"change": c["id"], "kind": c.get("kind"), "key": c.get("key"), "service": naive["service"],
@@ -127,6 +129,14 @@ def obvious_fix(g: Graph, incident_id: str) -> dict:
     if out["same"]:
         out["summary"] = (f"The obvious fix, to {what} (the newest change, {naive['minutes_before']:g} min before), "
                           f"is the right one this time: the judge blames the same change.")
+        # the same change, but Hypocenter's fix may be narrower: off for the one segment that fails
+        seg = g.read("""MATCH (a:Action {kind: 'disable_flag'})-[:FOR]->(:Incident {id: $id}) WHERE a.segment IS NOT NULL
+                        AND a.status IN ['proposed', 'executed'] RETURN a.segment AS seg LIMIT 1""", {"id": incident_id})
+        if seg:
+            sc = json.loads(seg[0]["seg"])
+            out["narrower"] = sc
+            out["summary"] += (f" Hypocenter's fix is narrower: off for {sc['trait']} = {sc['value']} only, so the "
+                               f"{sc['outside']} of {sc['got']} sampled users elsewhere who get {sc['arm']} keep it.")
     else:
         # once the real fix was approved, its alerts cleared: judge the copy as it stood at that decision
         done = g.read("""MATCH (a:Action {status: 'executed'})-[:FOR]->(:Incident {id: $id}) WHERE a.decided_at IS NOT NULL

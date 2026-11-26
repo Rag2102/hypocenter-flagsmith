@@ -136,6 +136,7 @@ function render(inc, out) {
     ${chainHtml(r, out)}
     ${impactHtml(r)}
     ${actionsShell()}
+    <div id="affected-card"></div>
     <div id="obvious-card"></div>
     ${timelineHtml(out.timeline, r)}
     ${r?.skeptic ? section("Skeptic · tried to knock the leader over", skeptic(r.skeptic), `<span class="label ${r.skeptic.verdict === "upheld" ? "ok" : "warn"}">${esc(r.skeptic.verdict)}</span>`, "skeptic") : ""}
@@ -169,7 +170,38 @@ function render(inc, out) {
   }));
   renderActions(inc);
   loadFlagsmithCard(inc.id);
+  loadAffected(inc.id);
   loadObvious(inc.id);
+}
+
+/** Who got the guilty variant, from Flagsmith's identities: a sample read when the verdict landed, counted by trait,
+ * with the segment monitoring says is failing marked. The CSV lists the identities, for support or a status page. */
+async function loadAffected(id) {
+  const box = $("#affected-card");
+  if (!box) return;
+  let a;
+  try { a = await tapi(`/incidents/${encodeURIComponent(id)}/affected`); } catch { return; }
+  if ($("#affected-card") !== box || !a) return;
+  if (!a.available) {
+    if (a.flag) box.innerHTML = section("Who got it", `<p class="faint small">${esc(a.why)}</p>`, "", "affected");
+    return;
+  }
+  const fail = Object.entries(a.failing || {}).map(([k, v]) => `${esc(k)} = ${esc(v)}`).join(", ");
+  const table = (t) => {
+    const top = Math.max(...t.values.map((v) => v.got), 1);
+    return `<div class="aff-trait"><div class="aff-k mono">${esc(t.trait)}</div>${t.values.map((v) => `<div class="aff-row${v.failing ? " failing" : ""}">
+        <span class="aff-v">${esc(v.value)}${v.failing ? ' <span class="label bad">failing</span>' : ""}</span>
+        <span class="aff-bar"><i style="width:${Math.max(2, Math.round(100 * v.got / top))}%"></i></span>
+        <span class="num">${v.got}</span><span class="faint small">of ${v.users}</span></div>`).join("")}</div>`;
+  };
+  const scale = a.exposed ? ` Flagsmith's experiment counted <b>${a.exposed.toLocaleString()}</b> users on ${esc(a.arm)} in all.` : "";
+  const csv = `/api/${encodeURIComponent(state.tenant)}/incidents/${encodeURIComponent(id)}/affected.csv`;
+  box.innerHTML = section("Who got it",
+    `<p class="small"><b>${a.got}</b> of ${a.sample} ${a.how === "newest" ? "of the newest" : "sampled"} identities in Flagsmith get <b>${esc(a.flag)}</b> ${esc(a.arm)}.${scale}
+      ${fail ? ` Every alert is for <b>${fail}</b>: the failure is in that segment.` : ""}</p>
+     ${(a.traits || []).map(table).join("") || `<p class="faint small">Their identities carry no traits to group them by (country, platform, plan): send traits with the SDK call and segments show here.</p>`}
+     <p class="faint tiny">Read from Flagsmith when the verdict landed, before the fix: each identity's traits and what it was served, through the same flags API the services use. ${a.got ? `<a class="link" href="${csv}">The ${a.got} identities as CSV</a>, for support or a status page.` : ""}</p>`,
+    fail ? `<span class="label bad">${fail}</span>` : "", "affected");
 }
 
 /** The obvious fix, undoing the newest change before it broke, tried on a copy of the graph like any fix: what it
@@ -184,7 +216,7 @@ async function loadObvious(id) {
   const wrong = !o.same;
   const k = o.cost;
   const tag = wrong ? `<span class="label ${o.verdict === "resolves" ? "ok" : "bad"}">${o.verdict === "clears nothing" ? "would have fixed nothing" : o.verdict === "partial" ? "would have fixed part of it" : "would have worked"}</span>`
-    : `<span class="label ok">same as Hypocenter's</span>`;
+    : `<span class="label ok">${o.narrower ? "same change, wider fix" : "same as Hypocenter's"}</span>`;
   const left = wrong && o.then_is_hypocenters ? ` That's the change Hypocenter blames.` : "";
   const cost = wrong && k ? `<div class="fs-cost"><p>While it stood, <b>${esc(k.flag)}</b> ${esc(k.arm)} would have kept failing about <b>${Math.round(k.added_per_min).toLocaleString()}</b> more users a minute on ${esc(k.metric)}
       (${Math.round(k.exposed_per_min).toLocaleString()} a minute got ${esc(k.arm)}).</p>
@@ -223,7 +255,22 @@ function flagRow(f) {
        · chance it's better ${pct(v.chance_to_win)} <span class="faint">(${v.computed_by === "hypocenter" ? "computed by Hypocenter from Flagsmith's counts: Flagsmith's engine returned none" : v.source === "flagsmith" ? "Flagsmith's Bayesian engine" : "simulated"})</span></p>`;
   return `<div class="fs-flag">
     <div class="fs-head"><b>${esc(f.key)}</b> ${word} <span class="faint small">${esc(f.change)} on ${esc(f.service)}${f.experiment?.split ? ` · ${esc(f.experiment.split)}` : ""}${f.failed?.length && f.role !== "leader" ? ` · fails ${esc(f.failed.join(", "))}` : ""}</span></div>
-    ${verdict}</div>`;
+    ${whoHtml(f)}${verdict}</div>`;
+}
+/** Who changed the flag, from Flagsmith (its webhook, or its audit log), and who to ask first. */
+function whoHtml(f) {
+  const w = f.changed_by;
+  if (!w) return "";
+  const did = w.did || (f.experiment?.id ? "started its experiment" : "changed it");
+  const what = did[0].toUpperCase() + did.slice(1);
+  if (!w.who) return `<p class="fs-who small faint">Who ${f.experiment?.id ? "started its experiment" : "changed it"}: not known. ${esc(w.why || "")}</p>`;
+  const kind = w.kind === "hypocenter" ? `Hypocenter's approved fix ${esc(w.fix || "")}, with the API key <b>${esc(w.who)}</b>`
+    : w.kind === "api_key" ? `the API key <b>${esc(w.who)}</b> <span class="faint">(a script, CI or Terraform)</span>`
+    : `<b>${esc(w.name || w.who)}</b>${w.name ? ` <span class="faint">(${esc(w.who)})</span>` : ""}`;
+  const ask = f.role === "leader" && w.kind !== "hypocenter"
+    ? (w.kind === "person" ? ` Ask them first: they know what the change was meant to do${w.owner ? `, before paging ${esc(w.owner)}` : ""}.`
+      : w.owner ? ` Whoever runs that key knows why; the flag's service is owned by ${esc(w.owner)}.` : "") : "";
+  return `<p class="fs-who small">${what}: ${kind} at ${when(w.at)} <span class="faint">· from ${esc(w.said_by)}${w.audit_log ? `: “${esc(w.audit_log)}”` : ""}</span>.${ask}</p>`;
 }
 /** After a verified fix: the proposed change that deletes the bad variant's code (Piranha-style), for its owner. */
 function cleanupHtml(k) {
@@ -255,7 +302,7 @@ async function loadFlagsmithCard(id) {
     ? `<li>Caught by the <b>guardrail watchdog</b> from Flagsmith's numbers at ${when(c.caught.watchdog_at)}${c.caught.lead_s != null ? `, ${Math.round(c.caught.lead_s)} s before monitoring paged` : ", and monitoring never paged"}</li>`
     : c.caught ? `<li>Paged by monitoring at ${when(c.caught.monitoring_at)}</li>` : "";
   const health = (c.health || []).map((h) => `<li>Feature Health <span class="label ${h.health === "healthy" ? "ok" : "bad"}">${esc(h.health)}</span> at ${when(h.at)}: ${esc(h.title)}${h.reported ? "" : ' <span class="faint">(not delivered)</span>'}</li>`).join("");
-  const fixes = (c.fixes || []).filter((x) => x.status === "executed").map((x) => `<li>Fix ${esc(x.action)}: ${esc(x.how || "")}${x.served ? ` · users served now: ${Object.entries(x.served).map(([k, n]) => `${n} of ${x.sample} on ${esc(k)}`).join(", ")}` : ""}${x.config?.via ? ` · Flagsmith's MCP server (<span class="mono">${esc(x.config.via)}</span>): ${esc(x.config.says)}` : ""}
+  const fixes = (c.fixes || []).filter((x) => x.status === "executed").map((x) => `<li>Fix ${esc(x.action)}: ${esc(x.how || "")}${x.served ? ` · users served now: ${Object.entries(x.served).map(([k, n]) => `${n} of ${x.sample} on ${esc(k)}`).join(", ")}` : ""}${x.outside?.served ? ` · outside the segment (${Object.entries(x.outside.traits).map(([k, v]) => `${esc(k)} = ${esc(v)}`).join(", ")}): ${Object.entries(x.outside.served).map(([k, n]) => `${n} on ${esc(k)}`).join(", ")}` : ""}${x.config?.via ? ` · Flagsmith's MCP server (<span class="mono">${esc(x.config.via)}</span>): ${esc(x.config.says)}` : x.segment ? ` · ${esc(x.config?.says || "")}` : ""}
       · <span class="label ${x.applied === "APPLIED" ? "ok" : "bad"}">${esc((x.applied || "?").toLowerCase().replace("_", " "))}</span>${x.verified ? ' <span class="label ok">verified</span>' : ""}</li>`).join("");
   box.innerHTML = section("Flagsmith · what the flags' own experiments say",
     `${c.flags.map(flagRow).join("")}${costHtml(c.cost)}${caught || health || fixes ? `<ul class="fs-trail small">${caught}${health}${fixes}</ul>` : ""}${(c.cleanup || []).map(cleanupHtml).join("")}`,
@@ -570,7 +617,7 @@ export function renderActions(inc) {
   box.innerHTML = `
     ${acts.length ? section("Proposed fixes", acts.map((a) => `<div class="action ${esc(a.status)}">
         <div class="ak label">${esc(a.id)} · ${esc(a.kind)} · ${esc(a.target)}${(a.covers || []).length > 1 ? ` · covers ${a.covers.map(esc).join(", ")}` : ""}</div>
-        <div class="s">${esc(a.summary)}</div>${a.status === "proposed" ? recordFor(a) : ""}${proofHtml(a)}
+        <div class="s">${esc(a.summary)}</div>${scopeHtml(a)}${a.status === "proposed" ? recordFor(a) : ""}${proofHtml(a)}
         ${a.status === "proposed" ? `<div class="btns"><button class="btn solid hot" data-a="${esc(a.id)}" data-ok="1">Approve fix</button><button class="btn quiet" data-a="${esc(a.id)}" data-ok="0">Reject</button></div>
             <p class="faint small">${approveNote(a)}</p>`
           : `<div class="done">${esc(a.status)} by ${esc(a.decided_by || "?")}${a.status === "executed" ? appliedWhere(a) : ""}</div>
@@ -584,11 +631,17 @@ export function renderActions(inc) {
       <textarea id="lesson">${esc(f ? (f.change_id ? `${f.change_id} on ${f.root_cause_service} caused this. ` : `Infrastructure failure on ${f.root_cause_service}. `) : "")}</textarea>
       <div class="go-row"><button id="resolve" class="btn solid">Resolve and remember</button><span class="faint small">Writes ROOT_CAUSE and a Lesson. The next similar incident cites it.</span></div>`)
     : inc.status === "resolved" ? section("Resolved", `<p class="faint small">This incident is in the agents' memory now.</p>`) : ""}`;
+  $$("button[data-widen]", box).forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true;
+    await tapi(`/actions/${b.dataset.widen}/widen`, { method: "POST" });
+    renderActions(await tapi(`/incidents/${inc.id}`));
+  }));
   $$("button[data-a]", box).forEach((b) => b.addEventListener("click", async () => {
     b.disabled = true;
     await tapi(`/actions/${b.dataset.a}`, { method: "POST", body: JSON.stringify({ approve: b.dataset.ok === "1", who: "you" }) });
     renderActions(await tapi(`/incidents/${inc.id}`));
     loadFlagsmithCard(inc.id);
+    loadAffected(inc.id);
     act.refreshBoard?.();
     act.refreshMemory?.();
   }));
@@ -607,6 +660,14 @@ export function renderActions(inc) {
     act.refreshBoard?.();
     act.refreshMemory?.();
   });
+}
+
+/** A flag fix for one segment only: why, how many keep the new version, and the way back to a fix for everyone. */
+function scopeHtml(a) {
+  const sc = a.segment;
+  if (!sc) return "";
+  return `<div class="fix-scope small"><b>Only ${esc(sc.trait)} = ${esc(sc.value)}.</b> ${esc(sc.why)}
+    ${a.status === "proposed" ? `<div class="btns"><button class="btn quiet" data-widen="${esc(a.id)}">Turn it off for everyone instead</button></div>` : ""}</div>`;
 }
 
 /** The approved fix as the change a team would merge: branch, diff, and why. Checked twice afterwards: did it land

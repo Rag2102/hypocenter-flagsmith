@@ -15,6 +15,9 @@ Alertmanager sends the recovery, Hypocenter verifies it and marks the flag healt
     flagsmith/.venv/bin/python flagsmith/demo_incident.py canary            # 5%: the watchdog catches it
     flagsmith/.venv/bin/python flagsmith/demo_incident.py canary autostop   # and a standing approval stops it
     flagsmith/.venv/bin/python flagsmith/demo_incident.py ramp              # a clean canary taken 5% -> 20%
+    flagsmith/.venv/bin/python flagsmith/demo_incident.py segment           # one country fails: fixed for it only
+                                                                             # (make flagsmith-segment: V2_BUG=currency,
+                                                                             # per-country alert rules)
 """
 from __future__ import annotations
 
@@ -33,6 +36,7 @@ CANARY = "canary" in ARGS          # one flag at 5%: monitoring stays quiet, the
 AUTOSTOP = "autostop" in ARGS      # with canary: a standing approval stops it, no person in the loop (two thresholds)
 RAMP = "ramp" in ARGS              # a harmless flag's clean canary, taken one step up (5% -> 20%) after its guardrail
 DRIFT = "drift" in ARGS            # the kill switch that doesn't kill, found by the drift audit
+SEGMENT = "segment" in ARGS        # v2 breaks yen charges only: Japan pages, the fix is for Japan only
 LIMIT_S = next((int(a) for a in ARGS if a.isdigit()), 600)
 s = json.load(open("state.json.cache"))
 ek, pid, fid = s["env_key"], s["project"], s["feature"]
@@ -112,6 +116,11 @@ for e in exps.get("results", exps):
                 "multivariate_feature_state_values": [{"multivariate_feature_option": m["multivariate_feature_option"],
                                                        "percentage_allocation": 0} for m in roll["multivariate_feature_state_values"]]})
         fs.post(f"/api/v1/environments/{ek}/experiments/{e['id']}/complete/")
+st, segs = fs.get(f"/api/v1/projects/{pid}/segments/?q=hypocenter")
+for x in (segs.get("results", []) if isinstance(segs, dict) else []):
+    if x["name"].startswith("hypocenter INC-"):
+        fs.call("DELETE", f"/api/v1/projects/{pid}/segments/{x['id']}/")
+        print(f"    removed segment '{x['name']}' (an earlier run's fix)")
 wait("a quiet baseline (nothing firing, errors under 2%)",
      lambda: not firing() and max(error_rates().values()) < 0.02, every=5,
      show=lambda: f"{time.time() - t0:4.0f}s settling: error rates {error_rates()}, firing {firing()}")
@@ -220,6 +229,11 @@ if CANARY:
     print(f"    Flagsmith experiment {out['experiment']} started: {out['variant']} for {out['percent']:g}%, "
           f"guardrail {out['guardrail']} must not increase")
     exp, started = {"id": out["experiment"]}, {"started_at": out["started_at"]}
+elif SEGMENT:
+    say(1, "Flagsmith: payments' new_payment_flow v2 goes to 20% of shoppers, in every country")
+    print("    (this run's v2 sends amounts in minor units: right for dollars, 100x too much for yen)")
+    exp, started = experiment(fid, s["mv_v2"], "v1", 20, "new_payment_flow v2 at 20%",
+                              "The v2 payment flow does not increase checkout errors.")
 else:
     say(1, "Flagsmith: payments' new_payment_flow v2 goes to 20% of shoppers")
     exp, started = experiment(fid, s["mv_v2"], "v1", 20, "new_payment_flow v2 at 20%",
@@ -265,6 +279,29 @@ for row in gate.get("sweep") or []:
 decoy = next((r for r in gate.get("sweep") or [] if "checkout_copy_v2" in (r.get("detail") or "")), None)
 if decoy:
     print("    the decoy:", decoy["detail"][:400])
+
+
+def who_and_whom():
+    """Who changed the guilty flag (Flagsmith's webhook) and who got it (Flagsmith's identities, by trait)."""
+    card = get(f"{HYPO}/api/{TENANT}/incidents/{inc}/flagsmith")
+    lead = next((f for f in card.get("flags") or [] if f["role"] == "leader"), None)
+    w = (lead or {}).get("changed_by") or {}
+    if w.get("who"):
+        print(f"    who changed it: {w['who']} ({w['kind']}), from {w['said_by']}; owner {w.get('owner')}")
+    elif w:
+        print(f"    who changed it: not known: {w.get('why')}")
+    a = get(f"{HYPO}/api/{TENANT}/incidents/{inc}/affected")
+    if a.get("available"):
+        print(f"    who got it: {a['got']} of the {a['sample']} newest identities get {a['flag']} {a['arm']}"
+              + (f"; failing: {a['failing']}" if a.get("failing") else ""))
+        for t in a.get("traits") or []:
+            print(f"      {t['trait']:<9} " + ", ".join(f"{v['value']} {v['got']}/{v['users']}{' FAILING' if v['failing'] else ''}"
+                                                   for v in t["values"]))
+    elif a.get("why"):
+        print(f"    who got it: {a['why']}")
+
+
+who_and_whom()
 
 # 3. Feature Health -------------------------------------------------------------------------------------------------
 say(3, "Flagsmith Feature Health for new_payment_flow")
@@ -324,10 +361,21 @@ else:
             print(f"    suspect {row['label']:<44} {row['status']:<10} {'fails ' + ', '.join(row['failed']) if row['failed'] else ''}")
         actions = [a for a in (now_case.get("actions") or []) if a.get("status") == "proposed"] or actions
         aid = next(a["id"] for a in actions if a["kind"] == "disable_flag")
+    prop = next((a for a in get(f"{HYPO}/api/{TENANT}/incidents/{inc}").get("actions") or [] if a["id"] == aid), {})
+    print(f"    proposed: {prop.get('summary')}")
+    if prop.get("segment"):
+        print(f"      why only there: {prop['segment']['why']}")
+    elif prop.get("widened"):
+        print(f"      {prop['widened']}")
     dec = post(f"{HYPO}/api/{TENANT}/actions/{aid}", {"approve": True, "who": "ade"})
     fsr = dec.get("flagsmith") or {}
     print(f"    {aid}: {dec.get('status')} | Flagsmith: {fsr.get('how')} | served now {fsr.get('served')} | "
           f"{(dec.get('applied') or {}).get('state')}: {(dec.get('applied') or {}).get('detail')}")
+    if fsr.get("outside"):
+        o = fsr["outside"]
+        print(f"    outside the segment ({o['traits']}): served {o['served']}: they keep v2")
+    if fsr.get("widened"):
+        print(f"    {fsr['widened']}")
 
 # 5. recovery, as monitoring sees it ---------------------------------------------------------------------------------
 say(5, "watching: nobody gets v2 any more, so the watchdog resolves its alert and Hypocenter verifies the fix" if CANARY

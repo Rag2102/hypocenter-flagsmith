@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://16-4-94-72.sslip.io"><img alt="live demo" src="https://img.shields.io/badge/live%20demo-16--4--94--72.sslip.io-ff6b4a"></a>
   <a href="judge-check-clean-clone.txt"><img alt="make judge-check: passes on a fresh clone" src="https://img.shields.io/badge/make%20judge--check-passes%20on%20a%20fresh%20clone-2ea44f"></a>
-  <a href="#reproduce-it"><img alt="tests: 313 passing" src="https://img.shields.io/badge/tests-313%20passing-2ea44f"></a>
+  <a href="#reproduce-it"><img alt="tests: 333 passing" src="https://img.shields.io/badge/tests-333%20passing-2ea44f"></a>
   <a href="mutants.txt"><img alt="mutants: 28 of 28 caught" src="https://img.shields.io/badge/mutants-28%20of%2028%20caught-2ea44f"></a>
   <a href="#proof-at-a-glance"><img alt="RCAEval: 360 real failures" src="https://img.shields.io/badge/RCAEval-360%20real%20failures-ff6b4a"></a>
   <a href="#falkordb-feature-map"><img alt="FalkorDB v4.14.10, 8 of 8 algorithms" src="https://img.shields.io/badge/FalkorDB-v4.14.10%20%C2%B7%208%2F8%20algorithms-ff6b4a"></a>
@@ -314,7 +314,7 @@ The Python package is still called `faultline` (the project's working name); eve
 | Command | What it checks | Time |
 |---|---|---|
 | `make judge-check` | build, start, every test, then the product on scratch graphs: verdicts, depth, unknowns, fix proofs, the evidence gate, the pre-deploy check, the read-only user per tenant, the README's numbers, Break it, the planted eval, isolation | ~2 min |
-| `docker compose run --rm app pytest -q` | the <!-- claim:tests -->313<!-- /claim --> tests, against a real FalkorDB on separate test graphs | ~1 min |
+| `docker compose run --rm app pytest -q` | the <!-- claim:tests -->333<!-- /claim --> tests, against a real FalkorDB on separate test graphs | ~1 min |
 | `make mutants` | 28 safeguards broken one at a time on a scratch copy; a test must catch each | ~2 min |
 | CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml), GitHub Actions) | on every push: the tests against a real FalkorDB, then `make claims` | ~3 min |
 | `make claims` | every number tagged in this README against the file that measured it (`faultline/claims.py`; the live ones run in `tests/test_claims.py`) | seconds |
@@ -1070,6 +1070,7 @@ faultline/db.py          FalkorDB access, per-tenant graphs, query trace, read-o
 faultline/seed.py        the synthetic companies (deterministic)
 faultline/tools.py       graph tools, the judge, the evidence gate, actions, memory
 faultline/preflight.py   the pre-deploy check: ship, review or hold before a change goes out
+faultline/flagcheck.py   the same check for each flag a pull request touches, with the flag's own record
 faultline/claims.py      `make claims`: every number tagged in the README against the file that measured it
 faultline/public_postmortems.py  imports the public post-mortem list locally (never committed); matches incidents to it
 faultline/scale.py       scale benchmark: 1,000-3,000 synthetic services, query latencies, judge accuracy
@@ -1101,6 +1102,7 @@ faultline/owners.py      fetches Online Boutique's real owners and commit histor
 deploy/                  public deployment: Caddy (HTTPS) + docker-compose.public.yml, see DEPLOY.md
 demo/fire.sh             plays a live incident in through the webhooks
 scripts/preflight.sh     the pre-deploy check from CI: exit 1 on hold
+scripts/flag_check.py    the flags a pull request's diff touches, checked and commented on (.github/workflows/flag-check.yml)
 llms.txt                 the repository, mapped for agents
 web/index.html           the page: header, three tabs, command bar, graph, case file
 web/js/                  ES modules, no build step: util, parts (shared HTML), graph (Cytoscape: whole

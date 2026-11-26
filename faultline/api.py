@@ -44,7 +44,8 @@ LIMITS = [("/investigate", 20, 60), ("/investigate/stream", 20, 60), ("/upload",
           ("/preflight", 30, 60), ("/page", 20, 60), ("/ack", 30, 60), ("/escalate", 20, 60), ("/pages/tick", 30, 60),
           ("/standing", 10, 60), ("/revoke", 10, 60), ("/flagsmith/webhook", 120, 60), ("/flagsmith/sync", 6, 60),
           ("/watchdog/tick", 6, 60), ("/flagsmith/rollouts", 6, 60),
-          ("/flagsmith/drift", 4, 60)]
+          ("/flagsmith/drift", 4, 60), ("/widen", 20, 60), ("/affected", 30, 60), ("/affected.csv", 10, 60),
+          ("/flagcheck", 30, 60)]
 _hits: dict[tuple[str, str], deque] = {}
 
 
@@ -161,7 +162,7 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 313, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 333, "planted": "94.5–96.8%", "real": "292/360"}
 
 
 def focus() -> str | None:
@@ -261,6 +262,26 @@ def preflight_get(tenant: str, service: str, kind: str = "deploy", summary: str 
     """Before a change ships: what breaks if it goes wrong, and ship, review or hold, with every reason."""
     g = _g(tenant)
     return {**_guard(preflight.preflight, g, service, kind, summary[:300]), "traces": g.trace.queries}
+
+
+class FlagCheckIn(BaseModel):
+    flags: list[str] = Field(min_length=1, max_length=50)
+    summary: str = Field(default="", max_length=300)
+    services: dict[str, str] | None = None
+
+
+@app.get("/api/{tenant}/flags")
+def flags_known(tenant: str):
+    """Every flag this tenant knows, with the service that reads it (for CI: which strings in a diff are flags)."""
+    from . import flagcheck
+    return {"flags": flagcheck.known_flags(_g(tenant))}
+
+
+@app.post("/api/{tenant}/flagcheck")
+def flag_check(tenant: str, body: FlagCheckIn):
+    """Before a pull request that touches flags merges: ship, review or hold per flag (scripts/flag_check.py)."""
+    from . import flagcheck
+    return _guard(flagcheck.check, _g(tenant), body.flags, body.summary, body.services)
 
 
 @app.post("/api/{tenant}/preflight")
@@ -449,6 +470,8 @@ def alertmanager(tenant: str, body: AMPayload):
             with ingest.exclusive(tenant, iid):
                 run = agent.investigate(tenant, iid)
         except ingest.Busy:
+            if iid in climbed:         # one is running on the old symptom: look again when it ends
+                out["investigations"].append({"incident": iid, "queued": ingest.look_again_after(tenant, iid, agent.investigate)})
             continue
         f = run["findings"]
         out["investigations"].append({
@@ -484,6 +507,7 @@ class RolloutIn(BaseModel):
     variant: str | None = Field(default=None, max_length=120)
     hypothesis: str | None = Field(default=None, max_length=300)
     override_hold: bool = False
+    who: str | None = Field(default=None, max_length=120)
 
 
 class RampIn(BaseModel):
@@ -505,7 +529,7 @@ def guarded_rollout(tenant: str, body: RolloutIn):
     """Start a guarded rollout: preflight, then a Flagsmith experiment with a guardrail the watchdog watches."""
     _g(tenant)
     out = flagsmith.guarded_rollout(tenant, body.flag, body.percent, body.metric, body.variant, body.hypothesis,
-                                    body.override_hold)
+                                    body.override_hold, body.who)
     if not out.get("started"):
         raise HTTPException(409, out.get("reason", "not started"))
     return out
@@ -524,6 +548,40 @@ def incident_flagsmith(tenant: str, incident_id: str):
     g = _g(tenant)
     _guard(tools.get_incident, g, incident_id)
     return flagsmith.incident_card(g, incident_id)
+
+
+@app.get("/api/{tenant}/incidents/{incident_id}/affected")
+def affected(tenant: str, incident_id: str):
+    """Who got the guilty flag's variant, by trait, from Flagsmith's identities: read when the verdict lands and kept
+    with the incident. With alerts labelled by a dimension (country=JP), which segment is failing."""
+    g = _g(tenant)
+    _guard(tools.get_incident, g, incident_id)
+    return _guard(flagsmith.affected, g, incident_id) or {"available": False, "why": "no flag in Flagsmith leads this incident"}
+
+
+@app.get("/api/{tenant}/incidents/{incident_id}/affected.csv")
+def affected_csv(tenant: str, incident_id: str):
+    """The identities in the sample that got the variant, with their traits: for support, or a status page."""
+    import csv
+    import io
+    g = _g(tenant)
+    _guard(tools.get_incident, g, incident_id)
+    a = flagsmith.affected(g, incident_id) or {}
+    rows = a.get("identities") or []
+    keys = sorted({k for r in rows for k in r["traits"]})
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["identity", "flag", "served", *keys])
+    for r in rows:
+        w.writerow([r["identity"], a.get("flag"), a.get("arm"), *[r["traits"].get(k, "") for k in keys]])
+    return PlainTextResponse(buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{incident_id}-affected.csv"'})
+
+
+@app.post("/api/{tenant}/actions/{action_id}/widen")
+def widen(tenant: str, action_id: str):
+    """A fix proposed for one segment, widened to everyone before approval."""
+    return _guard(flagsmith.widen_action, _g(tenant), action_id)
 
 
 @app.get("/api/{tenant}/incidents/{incident_id}/obvious")

@@ -42,6 +42,7 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime
 
@@ -209,10 +210,13 @@ def ingest_webhook(body: bytes, signature: str | None) -> dict:
     payload = json.loads(body or b"{}")
     ch = change_from_webhook(payload, c["services"])
     if ch is None:
+        started = experiment_author_from_webhook(payload)
+        if started:
+            return {"recorded": False, **note_experiment_author(Graph(c["tenant"]), **started)}
         return {"recorded": False, "reason": "not an environment-wide flag change"}
     if not ch["service"]:
         return {"recorded": False, "reason": f"no service mapped for flag {ch['key']} (FLAGSMITH_SERVICES)"}
-    return record_flag_change(Graph(c["tenant"]), ch, via="webhook")
+    return record_flag_change(Graph(c["tenant"]), {**ch, "author_source": "webhook" if ch["author"] else None}, via="webhook")
 
 
 def record_flag_change(g: Graph, ch: dict, via: str) -> dict:
@@ -221,7 +225,10 @@ def record_flag_change(g: Graph, ch: dict, via: str) -> dict:
     from . import ingest
     rec = ingest.record_change(g, "flag", ch["service"], ch["summary"], ch["at"], ch["author"], None, ch["key"],
                                ch["old"], ch["new"], ch["risk"])
-    g.write("MATCH (c:Change {id: $id}) SET c.source = 'flagsmith', c.via = $via", {"id": rec["id"], "via": via})
+    g.write("""MATCH (c:Change {id: $id}) SET c.source = 'flagsmith', c.via = $via, c.author_source = $src,
+                                              c.author_why = $why, c.audit_log = $log""",
+            {"id": rec["id"], "via": via, "src": ch.get("author_source"), "why": ch.get("author_why"),
+             "log": ch.get("audit_log")})
     report_rollout(g, ch["service"], ch["key"], ch["new"], ch["at"])
     return {"recorded": True, **rec, "change": ch, "landed": reland(g, ch["service"], ch["key"])}
 
@@ -232,6 +239,121 @@ def reland(g: Graph, service: str, key: str) -> list[dict]:
     return [tools.verify_applied(g, a["id"]) for a in g.read(
         """MATCH (cr:ChangeRequest {service: $svc, key: $key})-[:FOR]->(a:Action {status: 'executed'})
            WHERE coalesce(a.applied, 'UNKNOWN') <> 'APPLIED' RETURN a.id AS id""", {"svc": service, "key": key})]
+
+
+# --- in: who changed it -------------------------------------------------------------------------------------------
+# The first question in any incident about a change: who made it, and when. Flagsmith says it in these places, and
+# Hypocenter reads the first one available:
+#   - a FLAG_UPDATED webhook's `changed_by`: the user's email, or the API key's name (every plan)
+#   - for an experiment: the experiment object doesn't record who started it, and starting one sends no webhook
+#     (checked on 2.293.0). Changing its rollout does: Flagsmith runs an experiment as a segment override named
+#     experiment-<id>-rollout, and the webhook for that segment's state carries `changed_by`. So a webhook can say who
+#     changed an experiment's rollout, and Hypocenter says exactly that. Who started it is known when Hypocenter started
+#     it (guarded_rollout records who asked), or from the audit log
+#   - the project's audit log, for polled changes and experiment starts. Its API shows entries only on plans that
+#     include the audit log (Scale-Up, Enterprise, a self-hosted licence): on a free plan it answers 200 with none
+
+EXPERIMENT_SEGMENT = re.compile(r"^experiment-(\d+)-rollout$")
+
+
+def experiment_author_from_webhook(payload: dict) -> dict | None:
+    """Who started an experiment: the webhook for its rollout segment's state carries it."""
+    if payload.get("event_type") != "FLAG_UPDATED":
+        return None
+    d = payload.get("data") or {}
+    seg = (((d.get("new_state") or {}).get("feature_segment") or {}).get("segment")) or {}
+    m = EXPERIMENT_SEGMENT.match(str(seg.get("name") or ""))
+    if not m or not d.get("changed_by"):
+        return None
+    key = (((d.get("new_state") or {}).get("feature")) or {}).get("name")
+    return {"experiment": int(m.group(1)), "author": str(d["changed_by"])[:120], "at": _ts(d.get("timestamp")), "key": key}
+
+
+def note_experiment_author(g: Graph, experiment: int, author: str, at: int, key: str | None = None,
+                           source: str = "rollout_webhook") -> dict:
+    """Who started an experiment (guarded_rollout, the audit log) or first changed its rollout (a webhook), put on the
+    experiment's change whether it exists yet or not. The first one seen is kept; Hypocenter's own fix, which changes
+    the rollout too, is not an author."""
+    if source == "rollout_webhook" and key and g.read(
+            """MATCH (a:Action {kind: 'disable_flag', status: 'executed'})-[:REVERTS]->(:Change {key: $key})
+               WHERE a.decided_at >= $at - 120 RETURN a.id AS id LIMIT 1""", {"key": key, "at": at}):
+        return {"reason": f"experiment {experiment}'s rollout changed by Hypocenter's own fix", "experiment": experiment}
+    g.write("MERGE (x:ExperimentAuthor {experiment: $e}) ON CREATE SET x.author = $who, x.at = $at, x.source = $src",
+            {"e": experiment, "who": author, "at": at, "src": source})
+    g.write("""MATCH (c:Change {id: $id}), (x:ExperimentAuthor {experiment: $e}) WHERE c.author IS NULL
+               SET c.author = x.author, c.author_source = x.source, c.author_at = x.at""",
+            {"id": f"F-{EXPERIMENT_CHANGE_BASE + experiment}", "e": experiment})
+    return {"reason": f"experiment {experiment}'s rollout changed by {author}", "experiment": experiment, "author": author}
+
+
+_audit_hidden: dict[str, bool] = {}
+
+
+def audit_author(feature: str, at: int, window_s: int = 180) -> dict:
+    """Who made a change, from Flagsmith's audit log: the entry mentioning `feature` (a flag's name, or an experiment's)
+    nearest the change. An empty audit log is said as 'not visible on this plan', not as 'nobody'."""
+    c = cfg()
+    if _audit_hidden.get(c["project"]):
+        return {"author": None, "why": "Flagsmith's audit log isn't visible to the API on this plan (it is on Scale-Up, "
+                                       "Enterprise or a self-hosted licence); a webhook says who instead (PUBLIC_URL)"}
+    env_id = _env_id()
+    q = urllib.parse.urlencode({"search": feature, "page_size": 50, **({"environments": env_id} if env_id else {})})
+    st, r = _call("GET", f"/api/v1/projects/{c['project']}/audit/?{q}")
+    if st != 200:
+        return {"author": None, "why": f"Flagsmith's audit log answered HTTP {st}"}
+    rows = _rows(r)
+    if not rows:
+        st, any_ = _call("GET", f"/api/v1/projects/{c['project']}/audit/?page_size=1")
+        if st == 200 and not _rows(any_):
+            _audit_hidden[c["project"]] = True
+            return audit_author(feature, at, window_s)
+        return {"author": None, "why": f"no audit log entry about {feature}"}
+    near = [x for x in rows if feature in (x.get("log") or "") and not x.get("is_system_event")
+            and abs(_ts(x.get("created_date")) - at) <= window_s]
+    if not near:
+        return {"author": None, "why": f"no audit log entry about {feature} within {window_s // 60} min of the change"}
+    x = min(near, key=lambda x: abs(_ts(x.get("created_date")) - at))
+    a = x.get("author") or {}
+    who = a.get("email") or " ".join(p for p in (a.get("first_name"), a.get("last_name")) if p) or "an API key"
+    return {"author": who[:120], "log": (x.get("log") or "")[:300], "audit_id": x.get("id"), "why": None}
+
+
+def who_changed(g: Graph, change_id: str) -> dict | None:
+    """Who made a change, where Hypocenter learned it, and who to ask first. None for a change that isn't there."""
+    from . import tools
+    rows = g.read("""
+        MATCH (c:Change {id: $id})-[:CHANGED]->(s:Service)
+        OPTIONAL MATCH (p:Person)-[:MADE]->(c)
+        RETURN c.author AS author, p.handle AS handle, p.name AS name, c.author_source AS src, c.author_why AS why,
+               c.audit_log AS log, c.via AS via, c.source AS source, c.at AS at, c.key AS key, s.name AS service,
+               c.experiment AS experiment, c.author_at AS author_at""", {"id": change_id})
+    if not rows:
+        return None
+    r = rows[0]
+    try:
+        owner = tools.who_owns(g, r["service"]).get("team")
+    except KeyError:
+        owner = None
+    who = r["handle"] or r["author"]
+    if not who:
+        why = r["why"] or ("polling sees what a flag is, not who changed it; a webhook says who (PUBLIC_URL)" if r["via"] == "poll"
+                           else "Flagsmith sends no webhook when an experiment starts (only when its rollout changes), "
+                                "and its audit log isn't read yet" if r["experiment"] else "nobody is recorded for it")
+        return {"change": change_id, "who": None, "why": why, "owner": owner, "at": r["at"]}
+    # Hypocenter's own fix comes back through the webhook under the API key's name: say what it was
+    fix = g.read("""MATCH (a:Action {kind: 'disable_flag', status: 'executed'})-[:REVERTS]->(:Change {key: $key})
+                    WHERE a.decided_at >= $at - 120 AND a.decided_at <= $at + 5 RETURN a.id AS id LIMIT 1""",
+                 {"key": r["key"], "at": r["at"]}) if r["key"] and r["source"] == "flagsmith" else []
+    kind = "hypocenter" if fix else "person" if r["handle"] or "@" in who else "api_key"
+    source = r["src"] or ("graph" if r["handle"] else "ci")
+    said = {"webhook": "Flagsmith's webhook", "audit_log": "Flagsmith's audit log", "graph": "the change record",
+            "ci": "the change record", "rollout_webhook": "Flagsmith's webhook when its rollout changed",
+            "guarded_rollout": "Hypocenter's guarded_rollout"}.get(source, source)
+    did = ("changed its experiment's rollout" if source == "rollout_webhook" else
+           "started its experiment" if r["experiment"] else "changed it")
+    return {"change": change_id, "who": who, "name": r["name"], "kind": kind, "source": source, "said_by": said,
+            "did": did, "audit_log": r["log"], "at": r["author_at"] or r["at"], "owner": owner,
+            "fix": fix[0]["id"] if fix else None, "experiment": r["experiment"]}
 
 
 # --- in: polling, when Flagsmith can't reach Hypocenter ----------------------------------------------------------
@@ -297,8 +419,12 @@ def poll_changes(tenant: str | None = None) -> dict:
             if not svc:
                 out["unmapped"].append(feature["name"])
             else:
+                at = _ts(row.get("updated_at"))
+                who = audit_author(feature["name"], at)
                 ch = {"kind": "flag", "service": svc, "key": feature["name"], "old": before, "new": now,
-                      "at": _ts(row.get("updated_at")), "author": None, "summary": f"{feature['name']}: {before} → {now}"[:300],
+                      "at": at, "author": who["author"], "author_source": "audit_log" if who["author"] else None,
+                      "author_why": who.get("why"), "audit_log": who.get("log"),
+                      "summary": f"{feature['name']}: {before} → {now}"[:300],
                       "risk": "high" if before == "off" or "%" in now else "medium"}
                 out["changes"].append(record_flag_change(g, ch, via="poll"))
         if before != now:
@@ -311,7 +437,7 @@ def report_rollout(g: Graph, service: str, key: str, state: str, at: int) -> Non
     """What the flag now is, as Flagsmith reports it: the second channel verify_applied reads (on/off as true/false,
     to match the change request a disable_flag action writes)."""
     g.write("CREATE (:Rollout {service: $svc, key: $key, value: $value, state: $state, at: $at, source: 'flagsmith'})",
-            {"svc": service, "key": key, "value": "false" if state == "off" else "true", "state": state, "at": at})
+            {"svc": service, "key": key, "value": "false" if state.startswith("off") else "true", "state": state, "at": at})
 
 
 # --- in: experiments -------------------------------------------------------------------------------------------
@@ -499,6 +625,19 @@ def _sync_one(g: Graph, listed: dict, metrics: dict, refresh: bool, wait_s: floa
                                    f"on: {(roll.get('feature_state_value') or {}).get('value', '')} for everyone",
                                    f"on: {split}" if split else "on", "high", cid)
         g.write("MATCH (c:Change {id: $id}) SET c.source = 'flagsmith', c.experiment = $e", {"id": cid, "e": str(e["id"])})
+        # who started it or changed its rollout, if that arrived first (note_experiment_author); else the audit log
+        g.write("""MATCH (c:Change {id: $id}), (x:ExperimentAuthor {experiment: $e}) WHERE c.author IS NULL
+                   SET c.author = x.author, c.author_source = x.source, c.author_at = x.at""", {"id": cid, "e": int(e["id"])})
+        if not g.read("MATCH (c:Change {id: $id}) WHERE c.author IS NOT NULL OR c.author_why IS NOT NULL RETURN c.id AS id", {"id": cid}):
+            who = audit_author(str(e.get("name") or ""), _ts(e["started_at"]))
+            if who["author"]:
+                note_experiment_author(g, int(e["id"]), who["author"], _ts(e["started_at"]), feature["name"], "audit_log")
+            else:
+                hidden = "isn't visible" in (who.get("why") or "")
+                g.write("MATCH (c:Change {id: $id}) SET c.author_why = $why", {"id": cid, "why": (
+                    "Flagsmith sends no webhook when an experiment starts (only when its rollout changes), and its audit "
+                    + ("log isn't visible to the API on this plan (it is on Scale-Up, Enterprise or a self-hosted licence)"
+                       if hidden else "log has no entry for it"))})
         out["changes"].append(rec["id"])
     base = f"/api/v1/environments/{env}/experiments/{e['id']}"
     st, res = _fresh_results(base, wait_s) if refresh else _call("GET", base + "/results/")
@@ -595,15 +734,20 @@ def _experiment_on(feature_id: int) -> dict | None:
     return live[0] if live else None
 
 
-def served(feature: str, sample: int = 200, prefix: str = "hypocenter-verify") -> dict:
+def served(feature: str, sample: int = 200, prefix: str = "hypocenter-verify", traits: dict | None = None) -> dict:
     """What users are actually served now: evaluate the flag for a sample of identities through the same flags API
-    the services use. The strongest check that a fix landed: not a setting read back, the value people get."""
+    the services use. The strongest check that a fix landed: not a setting read back, the value people get. With
+    traits, the sample identities carry them (country=JP), so a segment's override is what they are evaluated by."""
     env = cfg()["environment"]
     if cfg()["read_only"]:
         return {"ok": False, "status": 403, "reason": "read-only: evaluating identities would create them in Flagsmith"}
     counts: dict[str, int] = {}
     for i in range(sample):
-        st, r = _call("GET", f"/api/v1/identities/?identifier={prefix}-{i}", auth=False, headers={"X-Environment-Key": env})
+        if traits:
+            st, r = _call("POST", "/api/v1/identities/", {"identifier": f"{prefix}-{i}", "traits": [
+                {"trait_key": k, "trait_value": v} for k, v in traits.items()]}, auth=False, headers={"X-Environment-Key": env})
+        else:
+            st, r = _call("GET", f"/api/v1/identities/?identifier={prefix}-{i}", auth=False, headers={"X-Environment-Key": env})
         if st != 200:
             return {"ok": False, "status": st}
         flag = next((f for f in (r or {}).get("flags", []) if (f.get("feature") or {}).get("name") == feature), None)
@@ -684,7 +828,7 @@ def _env_id() -> int | None:
     return _env_ids[env]
 
 
-def manual_fix(feature: str, arm: str | None = None) -> dict:
+def manual_fix(feature: str, arm: str | None = None, seg: dict | None = None) -> dict:
     """Read-only mode: what the person should change in Flagsmith, said exactly. Hypocenter sees the change (webhook or
     polling) and checks it landed; with an experiment, the watchdog sees the variant stop being served."""
     c = cfg()
@@ -692,13 +836,309 @@ def manual_fix(feature: str, arm: str | None = None) -> dict:
     f = next((x for x in _rows(feats) if x.get("name") == feature), None) if st == 200 else None
     exp = _experiment_on(f["id"]) if f else None
     where = f" ({c['dashboard']}/project/{c['project']}/environment/{c['environment']}/features)" if c["dashboard"] else ""
-    if exp:
+    if seg:
+        how = (f"read-only: in Flagsmith, create a segment {seg['trait']} = {seg['value']} and give {feature} an override "
+               f"for it at priority 0 that serves {'the control value' if exp else 'the flag off'}{where}. Everyone else keeps "
+               f"{arm or 'the flag'}. Hypocenter sees the alerts clear")
+    elif exp:
         how = (f"read-only: in Flagsmith, set {arm or 'the variant'} to 0% in experiment {exp['id']} on {feature}{where}. "
                f"Turning the flag off doesn't stop an experiment's variant. Hypocenter checks it when the variant stops being served")
     else:
         how = f"read-only: in Flagsmith, turn {feature} off{where}. Hypocenter sees the change and checks it landed"
     return {"applied": False, "read_only": True, "feature": feature, "how": how,
             "experiment": exp["id"] if exp else None}
+
+
+# --- who was affected, and a fix for only them ---------------------------------------------------------------------
+# Flagsmith knows who is served what: every identity with its traits (country, platform, plan), and what each one
+# gets. Read when the verdict lands, before the fix, because afterwards nobody gets the variant any more:
+#   - who got the guilty variant, by trait, from a sample of identities (the newest Flagsmith has);
+#   - with monitoring's dimensions (alerts labelled country=JP), whether the failure is confined to one segment;
+#   - if it is, the fix is a segment override at priority 0 for that segment only. It is evaluated before every other
+#     override, an experiment's included (Flagsmith runs an experiment as the segment experiment-<id>-rollout:
+#     checked on 2.293.0, a priority-0 override serves its value to the segment while the experiment goes on for
+#     everyone else). Everyone else keeps the new version; the person approving can still widen it to everyone.
+
+AFFECTED_SAMPLE = int(os.environ.get("HYPOCENTER_AFFECTED_SAMPLE", "400"))
+AFFECTED_TRAIT_VALUES = 12      # a trait with more distinct values than this is an id, not a segment
+
+
+def _newest_identities(n: int) -> tuple[list[str], str]:
+    """Up to n identifiers, newest first (the admin API lists identities oldest first, with a count). Flagsmith cloud
+    keeps identities at the edge, listed in no particular order: there it's a sample, and said so."""
+    env = cfg()["environment"]
+    size = 100
+    st, r = _call("GET", f"/api/v1/environments/{env}/identities/?page_size=1")
+    out: list[str] = []
+    if st == 200 and isinstance(r, dict) and r.get("count"):
+        page = -(-r["count"] // size)
+        while page >= 1 and len(out) < n:
+            st, r = _call("GET", f"/api/v1/environments/{env}/identities/?page_size={size}&page={page}")
+            if st != 200:
+                break
+            out += [x["identifier"] for x in reversed(_rows(r)) if not str(x.get("identifier", "")).startswith("hypocenter-")]
+            page -= 1
+        return out[:n], "newest"
+    st, r = _call("GET", f"/api/v1/environments/{env}/edge-identities/?page_size={size}")
+    while st == 200 and len(out) < n:
+        out += [x.get("identifier") for x in _rows(r) if x.get("identifier") and not x["identifier"].startswith("hypocenter-")]
+        key = (r or {}).get("last_evaluated_key") if isinstance(r, dict) else None
+        if not key:
+            break
+        st, r = _call("GET", f"/api/v1/environments/{env}/edge-identities/?page_size={size}&last_evaluated_key={urllib.parse.quote(str(key))}")
+    return out[:n], "sample"
+
+
+def _served_to(identifier: str, feature: str) -> dict | None:
+    """What one identity is served, with its traits (a read: the identity exists already)."""
+    q = urllib.parse.urlencode({"identifier": identifier})
+    st, r = _call("GET", f"/api/v1/identities/?{q}", auth=False, headers={"X-Environment-Key": cfg()["environment"]})
+    if st != 200 or not isinstance(r, dict):
+        return None
+    flag = next((f for f in r.get("flags") or [] if (f.get("feature") or {}).get("name") == feature), None)
+    return {"identity": identifier, "served": "off" if not flag or not flag.get("enabled") else str(flag.get("feature_state_value")),
+            "traits": {t.get("trait_key"): t.get("trait_value") for t in r.get("traits") or [] if t.get("trait_key")}}
+
+
+def _guilty_values(lead: dict) -> tuple[str | None, set[str] | None]:
+    """The arm a flag's experiment blames and the values that mean someone gets it. A plain flag turned on: anything
+    but off (None)."""
+    v = next((v for v in lead.get("verdicts") or [] if v.get("verdict") == "worse"), None)
+    if v:
+        values = {v["arm"]}
+        st, feats = _call("GET", f"/api/v1/projects/{cfg()['project']}/features/?search={urllib.parse.quote(lead['key'])}")
+        f = next((x for x in _rows(feats) if x.get("name") == lead["key"]), None) if st == 200 else None
+        for o in ((_feature(f["id"]) or {}).get("mv") or {}).values() if f else []:
+            if v["arm"] in (o.get("key"), o.get("string_value")):
+                values |= {str(x) for x in (o.get("key"), o.get("string_value"), o.get("integer_value")) if x is not None}
+        return v["arm"], values
+    split = re.findall(r"([^,:]+?) for \d", lead.get("summary") or "")
+    return (split[0].strip(), {x.strip() for x in split}) if split else (None, None)
+
+
+def incident_dimensions(g: Graph, incident_id: str) -> dict:
+    """The labels every alert of the incident shares beyond routing (ingest.dimensions): {'country': 'JP'} when every
+    page is for Japan. Empty when any alert has none: then monitoring sees the whole path failing. The alerts firing
+    now decide it (what a fix is for is what's failing); once none are, all of the incident's alerts."""
+    rows = g.read("""
+        MATCH (i:Incident {id: $id})-[:SYMPTOM_ON]->(sym:Service)
+        MATCH (a:Alert)-[:FIRED_ON]->(s:Service) WHERE a.at >= i.started - 600 AND a.at <= i.started + 3600
+              AND (s = sym OR (sym)-[:CALLS*1..5]->(s)) AND (a.cleared_at IS NULL OR a.cleared_at >= i.started)
+              AND NOT coalesce(a.signal, '') STARTS WITH 'Flagsmith guardrail'
+        RETURN DISTINCT a.id AS id, a.dims AS dims, a.cleared_at IS NULL AS firing""", {"id": incident_id})
+    # the guardrail watchdog's alert is the experiment across all its users: it says nothing about any one segment
+    rows = [r for r in rows if r["firing"]] or rows
+    dims = [json.loads(r["dims"]) if r["dims"] else {} for r in rows]
+    if not dims:
+        return {}
+    return {k: v for k, v in dims[0].items() if all(d.get(k) == v for d in dims[1:])}
+
+
+def affected(g: Graph, incident_id: str, refresh: bool = False) -> dict | None:
+    """Who got the guilty flag's variant: a sample of identities from Flagsmith, each with what it is served and its
+    traits, counted by trait. Kept with the incident (the fix stops the variant, so it can only be read before)."""
+    if not linked(g.tenant):
+        return None
+    snap = g.read("MATCH (x:Affected {incident: $id}) RETURN x.data AS d", {"id": incident_id})
+    if snap and not refresh:
+        return _with_failing(g, incident_id, json.loads(snap[0]["d"]))
+    card = incident_card(g, incident_id)
+    lead = next((f for f in card["flags"] if f["role"] == "leader"), None)
+    if not lead:
+        return None
+    if any(x["status"] == "executed" for x in card["fixes"]):
+        return _with_failing(g, incident_id, json.loads(snap[0]["d"])) if snap else {
+            "available": False, "flag": lead["key"],
+            "why": "the fix already stopped the variant: who got it is read when the verdict lands, before the fix"}
+    arm, guilty = _guilty_values(lead)
+    ids, how = _newest_identities(AFFECTED_SAMPLE)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(8) as ex:
+        rows = [r for r in ex.map(lambda i: _served_to(i, lead["key"]), ids) if r]
+    hit = (lambda v: v in guilty) if guilty else (lambda v: v != "off")
+    got = [r for r in rows if hit(r["served"])]
+    failing = incident_dimensions(g, incident_id)
+    traits = []
+    for k in sorted({k for r in rows for k in r["traits"]}):
+        vals: dict[str, dict] = {}
+        for r in rows:
+            if r["traits"].get(k) is None:
+                continue
+            d = vals.setdefault(str(r["traits"][k]), {"value": str(r["traits"][k]), "users": 0, "got": 0})
+            d["users"] += 1
+            d["got"] += hit(r["served"])
+        if 1 < len(vals) <= AFFECTED_TRAIT_VALUES and sum(d["users"] for d in vals.values()) >= len(rows) / 2:
+            for d in vals.values():
+                d["failing"] = failing.get(k) == d["value"]
+            traits.append({"trait": k, "values": sorted(vals.values(), key=lambda d: (-d["got"], d["value"]))})
+    exposed = (card.get("cost") or {}).get("exposed")
+    data = {"available": True, "flag": lead["key"], "service": lead["service"], "arm": arm or "on", "sample": len(rows),
+            "how": how, "got": len(got), "share": round(len(got) / len(rows), 3) if rows else None,
+            "exposed": exposed, "failing": failing, "traits": traits, "at": int(time.time()),
+            "identities": [{"identity": r["identity"], "traits": r["traits"]} for r in got]}
+    g.write("MERGE (x:Affected {incident: $id}) SET x.data = $d, x.at = $at",
+            {"id": incident_id, "d": json.dumps(data), "at": data["at"]})
+    return data
+
+
+def _with_failing(g: Graph, incident_id: str, data: dict) -> dict:
+    """Which segment monitoring says is failing, now: alerts keep arriving after who-got-it was read."""
+    if not data.get("available"):
+        return data
+    failing = incident_dimensions(g, incident_id)
+    for t in data.get("traits") or []:
+        for v in t["values"]:
+            v["failing"] = failing.get(t["trait"]) == v["value"]
+    return {**data, "failing": failing}
+
+
+def segment_scope(g: Graph, incident_id: str) -> dict | None:
+    """Is the failure confined to one segment? Every alert carries the same dimension (country=JP), the flag's
+    identities have that trait, and the variant also goes to users outside it, for whom nothing pages. Then a fix for
+    that segment only stops the failures and keeps the new version for everyone else."""
+    dims = incident_dimensions(g, incident_id)
+    if not dims:
+        return None
+    aff = affected(g, incident_id)
+    if not aff or not aff.get("available"):
+        return None
+    for k, v in dims.items():
+        t = next((t for t in aff["traits"] if t["trait"] == k), None)
+        if not t:
+            continue
+        inside = sum(x["got"] for x in t["values"] if x["value"] == v)
+        outside = sum(x["got"] for x in t["values"] if x["value"] != v)
+        if inside and outside:
+            arm = aff["arm"]
+            return {"trait": k, "value": v, "inside": inside, "outside": outside, "got": aff["got"], "sample": aff["sample"],
+                    "arm": arm, "flag": aff["flag"], "others": [x["value"] for x in t["values"] if x["value"] != v and x["got"]],
+                    "why": f"Every alert in {incident_id} is for {k} = {v}. Of the {aff['got']} users in Flagsmith's sample "
+                           f"who get {arm}, {outside} are outside {k} = {v} and nothing pages for them: they keep {arm}."}
+    return None
+
+
+def scope_action(g: Graph, action_id: str) -> dict | None:
+    """A proposed disable_flag narrowed to the failing segment, when segment_scope finds one. The person approving
+    sees the scope and can widen it to everyone (widen_action)."""
+    if not linked(g.tenant):
+        return None
+    a = g.read("""MATCH (a:Action {id: $id, kind: 'disable_flag', status: 'proposed'})-[:FOR]->(i:Incident),
+                        (a)-[:REVERTS]->(c:Change {kind: 'flag'})
+                  RETURN i.id AS inc, c.key AS key, a.summary AS summary, a.segment AS seg LIMIT 1""", {"id": action_id})
+    if not a or not a[0]["key"] or a[0]["seg"]:
+        return None
+    affected(g, a[0]["inc"])            # who gets the variant, read now: after the fix nobody does
+    sc = segment_scope(g, a[0]["inc"])
+    if not sc:
+        return None
+    summary = (f"Turn off {sc['flag']}{' ' + sc['arm'] if sc['arm'] != 'on' else ''} for {sc['trait']} = {sc['value']} "
+               f"only (a Flagsmith segment override); everyone else keeps it")
+    g.write("MATCH (a:Action {id: $id}) SET a.segment = $seg, a.full_summary = a.summary, a.summary = $s",
+            {"id": action_id, "seg": json.dumps(sc), "s": summary})
+    return sc
+
+
+def rescope(g: Graph, incident_id: str) -> list[dict]:
+    """A new alert joined the incident. A fix proposed for one segment still stands only if every alert is still for
+    that segment: if not, it is widened to everyone, and the action says why. A fix proposed for everyone (the incident
+    opened on the guardrail watchdog, then monitoring paged for one country) is narrowed, unless a person widened it."""
+    out = []
+    for a in g.read("""MATCH (a:Action {kind: 'disable_flag', status: 'proposed'})-[:FOR]->(:Incident {id: $id})
+                       RETURN a.id AS id, a.segment AS seg, a.widened AS widened""", {"id": incident_id}):
+        if not a["seg"]:
+            sc = None if a["widened"] else scope_action(g, a["id"])
+            if sc:
+                out.append({"action": a["id"], "narrowed": f"{sc['trait']} = {sc['value']}"})
+            continue
+        seg = json.loads(a["seg"])
+        if incident_dimensions(g, incident_id).get(seg["trait"]) != seg["value"]:
+            why = f"widened to everyone: not every alert is for {seg['trait']} = {seg['value']} any more"
+            g.write("""MATCH (a:Action {id: $id}) SET a.segment = NULL, a.summary = coalesce(a.full_summary, a.summary),
+                                                    a.widened = $why""", {"id": a["id"], "why": why})
+            out.append({"action": a["id"], "widened": why})
+    return out
+
+
+def segment_fixed(g: Graph, key: str, since: int = 0) -> dict | None:
+    """A fix for one segment on this flag that landed since `since` (the experiment's start): the guardrail watchdog
+    stands down for that experiment's variant. Flagsmith's experiment numbers are cumulative, so they still hold the
+    failures from before the fix and can't show it worked; monitoring's per-segment pages, which scoped the fix, watch
+    everyone else. A later experiment on the same flag is watched as usual."""
+    r = g.read("""MATCH (a:Action {kind: 'disable_flag', status: 'executed', applied: 'APPLIED'})-[:REVERTS]->(:Change {key: $key})
+                  WHERE a.segment IS NOT NULL AND a.decided_at >= $since
+                  RETURN a.id AS id, a.segment AS seg ORDER BY a.decided_at DESC LIMIT 1""",
+               {"key": key, "since": since})
+    return {"action": r[0]["id"], **json.loads(r[0]["seg"])} if r else None
+
+
+def widen_action(g: Graph, action_id: str) -> dict:
+    """Turn a segment-only fix back into the fix for everyone, before it is approved."""
+    a = g.read("MATCH (a:Action {id: $id}) RETURN a.status AS st, a.segment AS seg, a.full_summary AS full", {"id": action_id})
+    if not a:
+        raise KeyError(f"no action {action_id}")
+    if a[0]["st"] != "proposed":
+        raise ValueError(f"{action_id} is already {a[0]['st']}")
+    if a[0]["seg"]:
+        g.write("""MATCH (a:Action {id: $id}) SET a.segment = NULL, a.summary = coalesce(a.full_summary, a.summary),
+                                                a.widened = 'widened to everyone by a person'""", {"id": action_id})
+    return {"id": action_id, "segment": None, "summary": a[0]["full"]}
+
+
+def _segment_named(name: str, trait: str, value: str) -> tuple[int, dict | None]:
+    """The project segment `name` (trait = value), created if it isn't there."""
+    c = cfg()
+    st, segs = _call("GET", f"/api/v1/projects/{c['project']}/segments/?{urllib.parse.urlencode({'q': name})}")
+    seg = next((x for x in _rows(segs) if x.get("name") == name), None) if st == 200 else None
+    if seg:
+        return 200, seg
+    return _call("POST", f"/api/v1/projects/{c['project']}/segments/", {
+        "name": name, "project": int(c["project"]) if str(c["project"]).isdigit() else c["project"],
+        "description": f"Created by Hypocenter: the users a fix is for ({trait} = {value})",
+        "rules": [{"type": "ALL", "conditions": [], "rules": [
+            {"type": "ANY", "rules": [], "conditions": [{"property": trait, "operator": "EQUAL", "value": value}]}]}]})
+
+
+def disable_for_segment(feature: str, arm: str | None, seg: dict, incident_id: str) -> dict:
+    """The surgical fix: a segment for the failing users and an override at priority 0 that serves them what they had
+    before (the experiment's control value, or the flag off). Then two samples through the flags API: users in the
+    segment must get none of the variant, and users outside it still get it."""
+    c = cfg()
+    env, k, v = c["environment"], seg["trait"], seg["value"]
+    st, feats = _call("GET", f"/api/v1/projects/{c['project']}/features/?search={urllib.parse.quote(feature)}")
+    f = next((x for x in _rows(feats) if x.get("name") == feature), None) if st == 200 else None
+    if not f:
+        return {"applied": False, "reason": f"no flag {feature} in Flagsmith"}
+    exp = _experiment_on(f["id"])
+    if exp:
+        control = (exp.get("experiment_rollout") or {}).get("feature_state_value") or {}
+        control = control.get("value") if isinstance(control, dict) else control
+    else:
+        control = f.get("initial_value") if f.get("type") == "MULTIVARIATE" else None
+    name = f"hypocenter {incident_id}: {k} = {v}"[:200]
+    st, sg = _segment_named(name, k, v)
+    if st not in (200, 201) or not isinstance(sg, dict):
+        return {"applied": False, "status": st, "feature": feature, "reason": f"couldn't create segment '{name}': HTTP {st}"}
+    body = {"enabled": control is not None, "feature_segment": {"segment": sg["id"], "priority": 0}}
+    if control is not None:
+        body["feature_state_value"] = {"type": "unicode", "string_value": str(control)}
+    st, ov = _call("POST", f"/api/v1/environments/{env}/features/{f['id']}/create-segment-override/", body)
+    if st not in (200, 201) and "already" not in json.dumps(ov).lower():
+        return {"applied": False, "status": st, "feature": feature, "reason": f"segment override refused: HTTP {st} {str(ov)[:200]}"}
+    then = "off" if control is None else str(control)
+    inside = served(feature, 100, prefix=f"hypocenter-verify-{k}-{v}", traits={k: v})
+    others = [x for x in seg.get("others") or [] if x != v]
+    outside = served(feature, 100, prefix=f"hypocenter-verify-not-{k}-{v}", traits={k: others[0]}) if others else None
+    bad = {val: n for val, n in (inside.get("served") or {}).items() if val != then}
+    kept = sum(n for val, n in ((outside or {}).get("served") or {}).items() if val != then) if outside else None
+    over = (f", above {exp.get('name') or 'its experiment'}" if exp else "")
+    how = (f"turned {arm or feature} off for {k} = {v} only: segment '{name}' with an override at priority 0 serving "
+           f"{then}{over}. Everyone else keeps {arm or 'the flag'}")
+    return {"applied": inside.get("ok", False) and not bad, "status": st, "feature": feature, "how": how,
+            "served": inside.get("served"), "sample": inside.get("sample"), "still_bad": bad,
+            "outside": {"traits": {k: others[0]}, "served": outside.get("served"), "kept": kept} if outside else None,
+            "segment": {"id": sg["id"], "name": name, "trait": k, "value": v},
+            "config": {"ok": True, "says": f"segment override '{name}' at priority 0{over}"},
+            "state": f"off for {k} = {v}"}
 
 
 # --- the incident loop: verdict, fix, recovery ---------------------------------------------------------------
@@ -750,21 +1190,35 @@ def apply_disable(g: Graph, action_id: str) -> dict | None:
     a = g.read("""
         MATCH (a:Action {id: $id, kind: 'disable_flag'})-[:TARGETS]->(s)
         OPTIONAL MATCH (a)-[:REVERTS]->(c:Change)
-        RETURN s.name AS service, c.key AS key, a.decided_at AS at""", {"id": action_id})
+        OPTIONAL MATCH (a)-[:FOR]->(i:Incident)
+        RETURN s.name AS service, c.key AS key, a.decided_at AS at, a.segment AS seg, collect(i.id)[0] AS inc""",
+               {"id": action_id})
     if not a or not a[0]["key"]:
         return None
     svc, key = a[0]["service"], a[0]["key"]
+    seg = json.loads(a[0]["seg"]) if a[0]["seg"] else None
+    widened = None
+    if seg and incident_dimensions(g, a[0]["inc"]).get(seg["trait"]) != seg["value"]:
+        # approved after more alerts came in: the segment-only fix no longer covers the incident
+        widened = f"widened to everyone at approval: not every alert is for {seg['trait']} = {seg['value']} any more"
+        g.write("MATCH (a:Action {id: $id}) SET a.segment = NULL, a.widened = $w", {"id": action_id, "w": widened})
+        seg = None
     worse = [v for v in experiment_verdicts(g, svc, key) if v["verdict"] == "worse"]
     if cfg()["read_only"]:
-        res = manual_fix(key, worse[0]["arm"] if worse else None)
+        res = manual_fix(key, worse[0]["arm"] if worse else None, seg)
         g.write("MATCH (a:Action {id: $id}) SET a.flagsmith = $r, a.verification = $how",
                 {"id": action_id, "r": json.dumps(res, default=str), "how": res["how"]})
         return res
-    res = disable_flag(key, worse[0]["arm"] if worse else None)
+    if seg:
+        res = disable_for_segment(key, worse[0]["arm"] if worse else None, seg, a[0]["inc"] or action_id)
+    else:
+        res = disable_flag(key, worse[0]["arm"] if worse else None)
+    if widened:
+        res["widened"] = widened
     if res.get("reason", "").startswith("no flag"):
         return None
     if res.get("applied"):
-        report_rollout(g, svc, key, "off", a[0]["at"] or int(time.time()))
+        report_rollout(g, svc, key, res.get("state") if seg else "off", a[0]["at"] or int(time.time()))
     g.write("MATCH (a:Action {id: $id}) SET a.flagsmith = $r", {"id": action_id, "r": json.dumps(res, default=str)})
     return res
 
@@ -774,7 +1228,7 @@ def after_recovery(g: Graph, verification: dict) -> dict | None:
     if not linked(g.tenant) or verification.get("verified") is not True:
         return None
     a = g.read("""MATCH (a:Action {id: $id, kind: 'disable_flag'}) OPTIONAL MATCH (a)-[:REVERTS]->(c:Change)
-                  RETURN c.key AS key, a.applied AS applied""", {"id": verification.get("action")})
+                  RETURN c.key AS key, a.applied AS applied, a.segment AS seg""", {"id": verification.get("action")})
     if not a or not a[0]["key"]:
         return None
     if a[0]["applied"] != "APPLIED":
@@ -783,17 +1237,23 @@ def after_recovery(g: Graph, verification: dict) -> dict | None:
                                            f"the flag's guilty variant was stopped.", "Hypocenter: recovered")
     inc = g.read("MATCH (:Action {id: $id})-[:FOR]->(i:Incident) RETURN i.id AS id LIMIT 1", {"id": verification.get("action")})
     _note_health(g, a[0]["key"], "healthy", "Hypocenter: recovered", out.get("reported", False), inc[0]["id"] if inc else None)
+    seg = json.loads(a[0]["seg"]) if a[0]["seg"] else None
     if inc:
-        # the variant is proved broken and turned off: propose deleting its code (Piranha-style), for the owner
-        try:
-            from . import cleanup, tools
-            svc = g.read("MATCH (:Action {id: $id})-[:TARGETS]->(s:Service) RETURN s.name AS s", {"id": verification["action"]})[0]["s"]
-            worse = [v for v in experiment_verdicts(g, svc, a[0]["key"]) if v["verdict"] == "worse"]
-            own = tools.who_owns(g, svc) or {}
-            out["cleanup"] = cleanup.propose(g, inc[0]["id"], svc, a[0]["key"], worse[0]["arm"] if worse else None,
-                                             own.get("team") if isinstance(own, dict) else None)
-        except Exception as e:      # noqa: BLE001 - a cleanup proposal must never undo a verified recovery
-            out["cleanup"] = {"created": False, "reason": f"{type(e).__name__}: {e}"[:200]}
+        from . import cleanup, tools
+        svc = g.read("MATCH (:Action {id: $id})-[:TARGETS]->(s:Service) RETURN s.name AS s", {"id": verification["action"]})[0]["s"]
+        worse = [v for v in experiment_verdicts(g, svc, a[0]["key"]) if v["verdict"] == "worse"]
+        if seg:
+            # fixed for one segment: the variant still serves everyone else, so its code stays
+            out["cleanup"] = {"created": False, "reason": f"the variant still serves everyone outside {seg['trait']} = "
+                                                          f"{seg['value']}: its code stays until the bug is fixed"}
+        else:
+            # the variant is proved broken and turned off: propose deleting its code (Piranha-style), for the owner
+            try:
+                own = tools.who_owns(g, svc) or {}
+                out["cleanup"] = cleanup.propose(g, inc[0]["id"], svc, a[0]["key"], worse[0]["arm"] if worse else None,
+                                                 own.get("team") if isinstance(own, dict) else None)
+            except Exception as e:      # noqa: BLE001 - a cleanup proposal must never undo a verified recovery
+                out["cleanup"] = {"created": False, "reason": f"{type(e).__name__}: {e}"[:200]}
         try:
             v = worse[0] if worse else None
             fix = json.loads(g.read("MATCH (a:Action {id: $id}) RETURN a.flagsmith AS f", {"id": verification["action"]})[0]["f"] or "{}")
@@ -837,6 +1297,9 @@ def remember_incident(g: Graph, incident_id: str, key: str, text: str) -> dict:
                         {"label": label, "color": INCIDENT_COLOR, "description": text[:500]})
         if st not in (200, 201):
             return {"remembered": False, "reason": f"Flagsmith refused the tag: HTTP {st}"}
+    elif (tag.get("description") or "") != text[:500]:
+        # the same label is the same incident looked at again (or, in a demo reset, its id reused): the latest story
+        _call("PATCH", f"/api/v1/projects/{c['project']}/tags/{tag['id']}/", {"description": text[:500]})
     have = [t if isinstance(t, int) else t.get("id") for t in f.get("tags") or []]
     if tag["id"] not in have:
         st, _ = _call("PATCH", f"/api/v1/projects/{c['project']}/features/{f['id']}/", {"tags": have + [tag["id"]]})
@@ -865,7 +1328,7 @@ def _metric(name: str) -> dict | None:
 
 
 def guarded_rollout(tenant: str, flag: str, percent: float, metric: str = "checkout_error", variant: str | None = None,
-                    hypothesis: str | None = None, override_hold: bool = False) -> dict:
+                    hypothesis: str | None = None, override_hold: bool = False, who: str | None = None) -> dict:
     """Roll out a flag's variant to `percent` of users as a guarded experiment, so the watchdog can stop a bad one
     while it is still small:
 
@@ -932,6 +1395,9 @@ def guarded_rollout(tenant: str, flag: str, percent: float, metric: str = "check
     st, started = _call("POST", f"/api/v1/environments/{env}/experiments/{exp['id']}/start/")
     if st != 200:
         return {"started": False, "reason": f"Flagsmith refused to start experiment {exp['id']}: HTTP {st}", "experiment": exp["id"]}
+    # Flagsmith won't say who started it (no webhook on start): Hypocenter knows, it was asked
+    note_experiment_author(Graph(tenant), int(exp["id"]), (who or "a person, through Hypocenter's guarded_rollout")[:120],
+                           _ts(started.get("started_at")) or int(time.time()), flag, "guarded_rollout")
     return {"started": True, "experiment": exp["id"], "flag": flag, "service": svc, "variant": opt.get("key"), "history": history,
             "percent": percent, "control": control, "guardrail": metric, "started_at": started.get("started_at"),
             "preflight": _brief(check),
@@ -1090,6 +1556,7 @@ def incident_card(g: Graph, incident_id: str) -> dict:
         flags.append({"change": r["id"], "key": r["key"], "service": r["service"], "summary": r["summary"],
                       "from_flagsmith": r["source"] == "flagsmith", "role": role[r["id"]]["status"],
                       "failed": role[r["id"]]["failed"], "experiment": {k: m.get(k) for k in ("id", "name", "split", "status", "started")},
+                      "changed_by": who_changed(g, r["id"]), "at": r["at"],
                       "verdicts": [{k: v.get(k) for k in ("arm", "metric", "verdict", "arm_rate", "control_rate", "arm_n",
                                                           "control_n", "lift", "ci_low", "ci_high", "chance_to_win", "source",
                                                           "computed_by")}
@@ -1119,7 +1586,8 @@ def incident_card(g: Graph, incident_id: str) -> dict:
         fs = json.loads(a["fs"]) if a["fs"] else None
         fixes.append({"action": a["id"], "status": a["status"], "applied": a["applied"], "verified": a["verified"],
                       "how": (fs or {}).get("how"), "served": (fs or {}).get("served"), "sample": (fs or {}).get("sample"),
-                      "config": (fs or {}).get("config"),
+                      "config": (fs or {}).get("config"), "outside": (fs or {}).get("outside"),
+                      "segment": (fs or {}).get("segment"),
                       "read_only": bool((fs or {}).get("read_only")), "at": a["at"]})
     dash = None
     if c["dashboard"] and c["project"] and c["environment"]:

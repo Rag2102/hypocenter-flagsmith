@@ -1,0 +1,53 @@
+# Before a pull request that touches a feature flag merges: Hypocenter's verdict on each flag it touches (ship, review
+# or hold, with every reason), as a comment on the pull request and in the job summary. A hold fails the check.
+#
+# Your own Hypocenter: set the repository secret HYPOCENTER_URL (and HYPOCENTER_TOKEN if it asks for one) and the
+# variable HYPOCENTER_TENANT. Without them the job runs Hypocenter here, on its demo graph (the tenant kestrel), so
+# this repository's own pull requests show the check working: the shop in flagsmith/shop reads new_payment_flow
+# (payments) and checkout_copy_v2 (checkout).
+name: flag-check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write      # one comment, kept up to date
+
+jobs:
+  flags:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      falkordb:
+        image: falkordb/falkordb:v4.14.10
+        ports:
+          - 6379:6379
+    env:
+      HYPOCENTER_URL: ${{ secrets.HYPOCENTER_URL }}
+      HYPOCENTER_TOKEN: ${{ secrets.HYPOCENTER_TOKEN }}
+      TENANT: ${{ vars.HYPOCENTER_TENANT || 'kestrel' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Hypocenter on the demo graph (no HYPOCENTER_URL set)
+        if: env.HYPOCENTER_URL == ''
+        env:
+          FALKOR_HOST: localhost
+          FALKOR_PORT: "6379"
+        run: |
+          pip install -q -r requirements.txt
+          nohup uvicorn faultline.api:app --port 8090 > hypocenter.log 2>&1 &
+          bash scripts/wait-for.sh http://localhost:8090/api/health 180
+          echo "HYPOCENTER_URL=http://localhost:8090" >> "$GITHUB_ENV"
+      - name: The flags this pull request touches
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          FLAGS: ${{ vars.HYPOCENTER_FLAGS || 'new_payment_flow=payments,checkout_copy_v2=checkout' }}
+        run: python scripts/flag_check.py --base "origin/${{ github.base_ref }}"

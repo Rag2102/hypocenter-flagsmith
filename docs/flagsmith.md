@@ -20,6 +20,10 @@ Flagsmith gotcha, are in [`flagsmith/FINDINGS.md`](../flagsmith/FINDINGS.md). Th
 | Case-file card | `GET /api/{tenant}/incidents/{id}/flagsmith` | everything above for one incident, read from the graph alone, and what the guilty flag cost (below) |
 | Polling | `flagsmith.poll_changes`, every watchdog tick | without a webhook: the environment's flag states, compared with the last look; a change is recorded exactly as a webhook's would be |
 | Connect | `make connect` (`faultline/connect.py`) | your Flagsmith and your services: below |
+| Who changed it | `flagsmith.who_changed`, on the card | the person or API key behind the guilty flag change, from Flagsmith: below |
+| Who got it | `GET /api/{tenant}/incidents/{id}/affected` (and `.csv`) | who was served the guilty variant, by trait, read before the fix: below |
+| Fix for one segment | `flagsmith.scope_action`, `disable_for_segment` | when every page is for one segment, a segment override for it only: below |
+| Before a pull request merges | `scripts/flag_check.py`, `POST /api/{tenant}/flagcheck` | ship, review or hold for each flag a diff touches: below |
 
 ## G9: the flag's own experiment
 
@@ -129,9 +133,9 @@ claude mcp add --transport http flagsmith http://localhost:8001/mcp --header "Au
 
 | Annotation | Tools |
 |---|---|
-| read-only | the 34 investigation tools, and `rollout_status` |
+| read-only | 40 tools: the investigation tools, `rollout_status`, and for flags `obvious_fix`, `who_changed_it`, `who_got_it` and `flag_check` (a coding agent about to open a pull request that touches a flag) |
 | proposes (no change to production) | `propose_action` |
-| **changes things** (destructive, ask first) | `guarded_rollout` |
+| **changes things** (destructive, ask first) | `guarded_rollout`, `ramp_rollout` |
 
 With `FAULTLINE_PUBLIC=1` the tools that write aren't registered. The HTTP routes that change things, and the
 watchdog tick, need `X-Hypocenter-Token`.
@@ -264,6 +268,105 @@ The case file tries it like any fix (`proof.obvious_fix`, `GET /api/{tenant}/inc
 
 Nothing is changed: not the real graph, and not Flagsmith.
 
+## Who changed it
+
+Every incident about a change starts with the same question: who made it? The card answers it for each flag among the
+suspects (`flagsmith.who_changed`): the person or the API key, when, where Hypocenter learned it, and for the guilty
+flag, "ask them first: they know what the change was meant to do", before the owning team is paged. Flagsmith says it
+in three places, and Hypocenter reads the first one available:
+
+1. **The webhook** (every plan). `FLAG_UPDATED` carries `changed_by`: the user's email, or the API key's name. A key
+   is shown as a key (a script, CI or Terraform). Hypocenter's own approved fix comes back the same way, and is shown as
+   that fix, not as a stranger.
+2. **For an experiment, it depends.** The experiment object doesn't record who started it, and starting one sends no
+   webhook (checked on 2.293.0). Changing its rollout does: Flagsmith runs an experiment as a segment override named
+   `experiment-<id>-rollout`, and the webhook for that segment's state carries `changed_by`. So:
+   - started through Hypocenter's `guarded_rollout`: Hypocenter records who asked;
+   - otherwise, a rollout webhook says who **changed its rollout**, and the card says exactly that. Hypocenter's own
+     fix, which changes the rollout too, isn't counted;
+   - who started it is read from the audit log, by the experiment's name.
+3. **The audit log**, for changes seen by polling and for experiment starts. Its API shows entries only on plans that
+   include the audit log (Scale-Up, Enterprise, a self-hosted licence). On a free plan, cloud or self-hosted, it
+   answers 200 with no entries, though the entries are stored (checked on 2.293.0). Hypocenter says that, rather than
+   "nobody".
+
+## Who got it
+
+Flagsmith knows who is served what: every identity, its traits (country, platform, plan) and what it gets. When the
+verdict lands, `flagsmith.affected` reads a sample (the newest 400 identities, `HYPOCENTER_AFFECTED_SAMPLE`; on
+Flagsmith cloud, where identities live at the edge, a sample in no particular order, and it says so): each identity's
+traits and the value it's served, through the same flags API the services use. It counts who gets the guilty variant
+by trait, keeps it with the incident, and marks the segment monitoring says is failing.
+
+It has to be read then: once the fix lands nobody gets the variant, so afterwards the case file shows what was read
+before. The identities that got it are a CSV for support or a status page
+(`GET /api/{tenant}/incidents/{id}/affected.csv`). The experiment's own exposure count, when there is one, gives the
+total.
+
+Traits come from your services: pass them with the SDK call, as the demo shop does
+(`get_experiment_flag(name, identifier=user, traits={"country": "JP", "platform": "ios"})`).
+
+## A fix for only the segment that fails
+
+A bug in a new variant often hits one slice of users: one country's currency, one platform, one plan. Turning the
+flag off for everyone stops it, and also takes the new version away from everyone it works for. When the evidence
+says the failure is confined to one segment, Hypocenter proposes the fix for that segment only.
+
+**The evidence.** Monitoring labels alerts by the slice it measures: `country=JP`, `platform=ios`. Hypocenter keeps
+any label beyond routing (`alertname`, `service`, `severity`, `instance` and the like) as the alert's dimensions
+(`ingest.dimensions`). The fix is scoped when all three hold:
+1. every alert firing in the incident carries the same dimension (`country = JP`). The guardrail watchdog's alert
+   doesn't count either way: it's the experiment across all its users, and says nothing about one segment;
+2. the flag's identities in Flagsmith have that trait;
+3. the variant also goes to users outside the segment, for whom nothing pages. Otherwise a segment fix is the same as
+   the full one.
+
+**The fix** (`flagsmith.disable_for_segment`, on approval): a project segment `hypocenter INC-…: country = JP` and an
+override on the flag for it at **priority 0**, serving what those users had before (the experiment's control value,
+or the flag off). Flagsmith runs an experiment as a segment override too (`experiment-<id>-rollout`, priority 12 in
+our runs). A priority-0 override is evaluated first, so the segment gets the control value while the experiment goes
+on for everyone else. We checked this on 2.293.0 before relying on it: with a 50/50 experiment running, 60 of 60
+identities with `country = JP` got the control value, and identities elsewhere kept the 50/50 split. Then two
+samples through the flags API: 100 identities with the trait must get none of the variant, and 100 outside it still
+get it.
+
+**It stays honest.**
+- The scope is checked again whenever an alert joins the incident (`flagsmith.rescope`), and again at approval. If not
+  every alert is for that segment any more, the fix is widened to everyone, and the action says why.
+- A fix first proposed for everyone is narrowed when the per-segment pages arrive, unless a person widened it.
+- The person approving sees the scope and why, and can turn it into the fix for everyone with one click
+  (`POST /api/{tenant}/actions/{id}/widen`).
+- After recovery, the flag is marked healthy and remembers the incident. There is no cleanup proposal: the variant
+  still serves everyone else, so its code stays until the bug is fixed.
+- In read-only mode, Hypocenter says exactly which segment and override to create.
+
+`make flagsmith-segment` runs it live. v2's provider client has a second bug in that run: it sends every amount in
+minor units, as if every currency had cents, so a yen charge is 100 times too large. Japan is 8% of shoppers, so the
+whole checkout path stays under the aggregate alerts' thresholds. The per-country alert rules
+(`flagsmith/monitoring/segment-alerts.yml`, loaded only in this run) page for Japan alone.
+
+## Before a pull request merges: the flags it touches
+
+`scripts/flag_check.py` reads a pull request's diff and finds the flags in its changed lines:
+- the flags Hypocenter knows (from changes, experiments and the linked project's mapping, `GET /api/{tenant}/flags`);
+- the ones in `services.yml` or `--flags`;
+- any flag read through a Flagsmith SDK call (`get_experiment_flag("x")`, `is_feature_enabled("x")`,
+  `getValue("x")` and the like).
+
+For each one it asks Hypocenter (`POST /api/{tenant}/flagcheck`, `faultline/flagcheck.py`):
+- the pre-deploy check of the service that reads the flag (blast radius, chokepoints, what's changing on it now);
+- the incidents the flag caused before, from the graph and from its `INC-…` tags in Flagsmith;
+- whether its running experiment says its users fail more right now;
+- whether an open incident's verdict points at it.
+
+The answer is ship, review or hold per flag, plus the first step a guarded rollout should take: 5% for a flag with a
+past incident. An unmapped flag is *unknown*, not safe.
+
+`.github/workflows/flag-check.yml` runs it on every pull request. It writes the answer to the job summary, keeps one
+comment on the pull request up to date, and fails the check on hold (`STRICT=1` also fails on review). Point it at your
+Hypocenter with the secret `HYPOCENTER_URL` and the variable `HYPOCENTER_TENANT`. Without them, the job runs Hypocenter
+on its demo graph, so this repository's own pull requests show it working.
+
 ## Connect your own Flagsmith
 
 `make connect` runs `python -m faultline.connect` in the app container and writes `connect.env`; `make connect-up`
@@ -318,6 +421,11 @@ See [`flagsmith/second_project.py`](../flagsmith/second_project.py) and FINDINGS
 | `HealthReport` | each Feature Health report Hypocenter made | the card |
 | `Alert.received_at` | when an alert reached Hypocenter | "who caught it first" |
 | `FlagState {env, feature, state}` | polling: each flag's last seen state | the next poll's comparison |
+| `Change.author`, `author_source` | the webhook's `changed_by`, an experiment's rollout segment, or the audit log | "who changed it" |
+| `ExperimentAuthor {experiment}` | the first webhook for an experiment's rollout segment | the experiment's change |
+| `Affected {incident}` | identities sampled from Flagsmith when the verdict lands | "who got it", the segment fix |
+| `Alert.dims` | an alert's labels beyond routing (`country`, `platform`) | which segment is failing |
+| `Action.segment` | a fix scoped to one segment, with why | the approval, `disable_for_segment` |
 
 ## Configuration
 
@@ -364,3 +472,15 @@ See [`flagsmith/second_project.py`](../flagsmith/second_project.py) and FINDINGS
 - a flag turned on, off and on again;
 - cleared alerts from an earlier incident;
 - the cost.
+
+`tests/test_who_changed.py`: the webhook's author, an experiment's author from its rollout segment (either order, and
+not overwritten by later changes), and the audit log on a plan that shows it and on one that doesn't.
+
+`tests/test_affected.py`: who got it by trait, kept after the fix; a failure in one country fixed for it only, with the
+override at priority 0 and everyone else keeping the flag; no shared dimension, a fix for everyone; a scope widened
+when a new alert breaks it, at approval, and by a person; a fix for everyone narrowed when per-country pages arrive;
+read-only.
+
+`tests/test_flagcheck.py`: the flags in a diff (known, from services.yml, and read through an SDK call), a flag with a
+past incident (review, start at 5%), a flag whose experiment says its users fail now (hold), an unmapped flag
+(unknown), and the routes CI calls.

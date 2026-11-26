@@ -21,7 +21,7 @@ APP     = docker compose run --rm app
 SUITES  = --suites re2,re3 --systems ob,ss,tt
 BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/baselines:/b:ro" faultline-baselines
 
-.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind
+.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind
 
 eval: up data signals faultline baselines compare
 
@@ -97,6 +97,12 @@ flagsmith-canary: flagsmith-up   ## a 5% canary: monitoring stays quiet, the gua
 	$(SHOP) up -d --build
 	$(SHOP) up -d --force-recreate prometheus alertmanager
 	cd flagsmith && .venv/bin/python demo_incident.py canary $(if $(AUTOSTOP),autostop,)
+
+flagsmith-segment: flagsmith-up   ## one country breaks (v2's yen bug): Japan pages, the fix is a segment override for Japan only
+	docker exec faultline-app-1 python -c "from faultline import seed; seed.build('kestrel', force=True)"
+	V2_BUG=currency $(SHOP) up -d --build
+	SEGMENT_RULES=segment-alerts.yml $(SHOP) up -d --force-recreate prometheus alertmanager
+	cd flagsmith && .venv/bin/python demo_incident.py segment
 
 flagsmith-ramp: flagsmith-up   ## a harmless flag's clean 5% canary, taken one step up to 20% once its guardrail is clean
 	$(SHOP) up -d --build

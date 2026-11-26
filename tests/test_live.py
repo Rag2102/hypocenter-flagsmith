@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -289,3 +290,21 @@ def test_a_failure_that_climbs_joins_the_open_incident(fresh):
         assert later["attached"][0]["incident"] == "INC-501" and later["attached"][0]["climbed_to"] == "checkout"
         inc = c.get("/api/kestrel/incidents/INC-501").json()
         assert inc["symptom"] == "checkout" and inc["title"].startswith("checkout:")
+
+
+def test_a_climb_during_a_running_investigation_is_looked_at_again(fresh):
+    """The guardrail watchdog opened the incident and its investigation is still running (waiting on Flagsmith) when
+    checkout pages: the climb isn't dropped, a second look runs once the first ends."""
+    from faultline import ingest
+    with _client() as c:
+        c.post("/api/kestrel/alerts/alertmanager", json={"alerts": [_am("fp-pay", "payments", T0 + 60, "payments failing 7%")]})
+        before = len(c.get("/api/kestrel/incidents/INC-501").json()["investigations"])
+        with ingest.exclusive("kestrel", "INC-501"):              # an investigation is running
+            later = c.post("/api/kestrel/alerts/alertmanager",
+                           json={"alerts": [_am("fp-chk", "checkout", T0 + 120, "checkout failures 6%")]}).json()
+            assert later["investigations"] == [{"incident": "INC-501", "queued": True}]
+        for _ in range(100):                                       # it runs when the first one ends
+            if len(c.get("/api/kestrel/incidents/INC-501").json()["investigations"]) > before:
+                break
+            time.sleep(0.1)
+        assert len(c.get("/api/kestrel/incidents/INC-501").json()["investigations"]) == before + 1
