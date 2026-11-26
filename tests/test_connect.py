@@ -1,5 +1,6 @@
 """Bring your own Flagsmith: `make connect` on a project that isn't the demo (none of Kestrel's names), changes by
 polling, a verdict without any experiment, read-only mode, and what a guilty flag cost."""
+import json
 import os
 import time
 from datetime import datetime, timezone
@@ -570,3 +571,44 @@ def test_a_flag_with_a_past_incident_starts_small(fresh, monkeypatch):
     assert not out["started"] and out["reason"].startswith("new_payment_flow has caused 1 incident before (incident INC-501")
     assert "start at 5% or less" in out["reason"]
     assert flagsmith.guarded_rollout("kestrel", "new_payment_flow", 5)["started"]
+
+
+def test_the_api_key_and_webhook_secret_never_leave(fake, tmp_path, caplog):
+    """A whole incident on a connected project, then everything Hypocenter shows or stores is searched for the
+    organisation API key and the webhook secret: every graph property, every API response a person or a client reads,
+    every MCP tool an agent can call (run_cypher included), and the logs. Only connect.env may hold them."""
+    import logging
+    from faultline import agent, api, watchdog
+    caplog.set_level(logging.DEBUG)
+    key = "ser.SENTINEL-KEY-4b1d9c0e7a"
+    r = connect.connect("https://flagsmith.example", key, SERVICES, project="Northwind Search", environment="prod",
+                        out=tmp_path / "connect.env", public_url="https://hypocenter.example")
+    secret = os.environ["FLAGSMITH_WEBHOOK_SECRET"]
+    assert secret and key in (tmp_path / "connect.env").read_text()             # connect.env does hold them, locally
+    flagsmith.poll_changes()
+    fake.flip("search_v3", True, at=time.time() - 90)
+    flagsmith.poll_changes()
+    client = TestClient(api.app)
+    iid = _incident(client, TENANT)
+    _approve(client, TENANT, iid)
+    watchdog.tick(TENANT)
+    seen = [json.dumps(r, default=str)]
+    seen += [json.dumps(row, default=str) for row in Graph(TENANT).read("MATCH (n) RETURN labels(n) AS l, properties(n) AS p")]
+    seen += [json.dumps(row, default=str) for row in Graph(TENANT).read("MATCH ()-[e]->() RETURN type(e) AS t, properties(e) AS p")]
+    for path in ("incidents", f"incidents/{iid}", f"incidents/{iid}/case", f"incidents/{iid}/gate", f"incidents/{iid}/flagsmith",
+                 f"incidents/{iid}/timeline", f"incidents/{iid}/obvious", f"incidents/{iid}/postmortem.md", "flagsmith",
+                 "flagsmith/watchdog", "flagsmith/drift", "flags", "board", "oncall", "memory"):
+        got = client.get(f"/api/{TENANT}/{path}")
+        seen.append(f"{path} {got.status_code} {got.text}")
+    for tool, args in (("rank_suspects", {"incident_id": iid}), ("evidence_gate", {"incident_id": iid}),
+                       ("who_changed_it", {"incident_id": iid}), ("who_got_it", {"incident_id": iid}),
+                       ("obvious_fix", {"incident_id": iid}), ("argument", {"incident_id": iid}),
+                       ("run_cypher", {"query": "MATCH (n) RETURN properties(n) AS p LIMIT 500"})):
+        res, _, err = agent.call_tool(TENANT, tool, args)
+        seen.append(f"{tool} {json.dumps(res, default=str)} {err}")
+    seen += [rec.getMessage() for rec in caplog.records]
+    text = "\n".join(seen)
+    assert len(text) > 10_000                                                     # it did look at a lot
+    leaks = [chunk[max(0, chunk.find(key[4:]) - 300):chunk.find(key[4:]) + 60] for chunk in seen if key[4:] in chunk]
+    assert not leaks, f"the API key leaked: {leaks[:3]}"
+    assert secret not in text, "the webhook secret leaked"

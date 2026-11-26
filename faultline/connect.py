@@ -322,7 +322,16 @@ def connect(url: str, api_key: str, services_text: str, *, project: str | None =
             "changes": {"mode": changes, "webhook": hook, "reachable": _health(public_url) if hook else None},
             "experiments": {"available": exp_ok, "status": st, "live": len(live), "total": len(exps),
                             "lower_is_better": [m["name"] for m in mets if m.get("direction") == "down"]},
-            "mcp": mcp, "read_only": read_only, "env": env_out, "written": str(out) if out else None}
+            "mcp": mcp, "read_only": read_only, "env": {k: _masked(k, v) for k, v in env_out.items()},
+            "written": str(out) if out else None}
+
+
+SECRETS = ("FLAGSMITH_API_KEY", "FLAGSMITH_WEBHOOK_SECRET")
+
+
+def _masked(k: str, v: str) -> str:
+    """The report carries no secret: the key and the webhook secret are written to connect.env only."""
+    return (f"<hidden: {len(v)} characters, in connect.env>" if v else "") if k in SECRETS else v
 
 
 def render(r: dict) -> str:

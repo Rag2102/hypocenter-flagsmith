@@ -407,3 +407,46 @@ def test_the_blame_eval_runs_on_flagsmiths_own_stats():
     rng = np.random.default_rng(1)
     cnt = blame_eval.simulate(rng, 3, 30, 500, 0.2, 0.01, 0.3)
     assert all(blame_eval.watch(engine, cnt, i, 30, "spent")[0] for i in range(3))   # a bad canary is paged
+
+
+def test_the_sample_ratio_check_is_flagsmiths_test():
+    """Flagsmith's srm_p_value, the same chi-squared test: an even split is fine, a 5% arm that lost most users isn't."""
+    assert flagsmith.srm_p([500, 500], [0.5, 0.5]) == 1.0
+    assert round(flagsmith.srm_p([391, 8188], [0.05, 0.95]), 3) == 0.060          # experiment 43 on 26 Nov: fine
+    assert flagsmith.srm_p([40, 1960], [0.05, 0.95]) < flagsmith.SRM_BROKEN       # 40 where 100 were expected
+    from faultline import blame_eval
+    if blame_eval.STATS_PATH.exists():                                            # and it agrees with Flagsmith's own
+        stats = blame_eval.load_flagsmith_stats()
+        for obs, sh in (([391, 8188], [0.05, 0.95]), ([40, 1960], [0.05, 0.95]), ([30, 50, 20], [0.3, 0.5, 0.2])):
+            assert abs(flagsmith.srm_p(obs, sh) - stats.srm_p_value(obs, sh)) < 1e-12
+
+
+def test_a_broken_split_neither_blames_nor_clears():
+    mr = {"variants": {"control": {"n": 1960, "sum": 20, "sum_squares": 20}, "v2": {"n": 60, "sum": 1, "sum_squares": 1}},
+          "inference": {"v2": {"chance_to_win": 0.6, "lift": 1.4, "ci_low": -1, "ci_high": 4}}}
+    payload = {"srm_p_value": None, "metrics": [mr]}
+    split = flagsmith.split_check(payload, {"v2": 0.05, "control": 0.95})
+    assert split["source"] == "hypocenter" and split["p"] < flagsmith.SRM_BROKEN
+    [arm] = flagsmith.interpret(mr, split=split)
+    assert arm["verdict"] == "broken_split" and arm["srm_p"] == split["p"]
+    assert flagsmith.interpret(mr)[0]["verdict"] == "no_difference"               # what it said before: cleared
+    assert flagsmith.split_check({**payload, "srm_p_value": 0.4}, None) == {"p": 0.4, "source": "flagsmith"}
+    assert flagsmith.split_check(payload, {"v2": 0.5, "other": 0.5}) is None      # the split doesn't name the arms
+    small = {"metrics": [{"variants": {"control": {"n": 95}, "v2": {"n": 4}}}]}
+    assert flagsmith.split_check(small, {"v2": 0.04, "control": 0.96}) is None    # under 5 expected in v2
+    check = tools._flag_check({"key": "new_payment_flow", "id": "F-1"}, [{**arm, "metric": "checkout_error"}])
+    assert check["passed"] and "weren't split as the experiment says" in check["detail"]
+    assert "timing and path evidence only" in check["detail"] and check["experiment"]["verdict"] == "broken_split"
+
+
+def test_the_split_is_only_tested_while_it_stands(fresh):
+    """Flagsmith's counts are totals since the start: after a ramp or a change, no one split describes them."""
+    feature = {"mv": {7: {"key": "v2"}}}
+    exp = lambda pct: {"id": 9901, "experiment_rollout": {"multivariate_feature_state_values": [  # noqa: E731
+        {"multivariate_feature_option": 7, "percentage_allocation": pct}]}}
+    assert flagsmith.steady_shares(fresh, exp(5), feature) == {"v2": 0.05, "control": 0.95}
+    assert flagsmith.steady_shares(fresh, exp(5), feature) == {"v2": 0.05, "control": 0.95}
+    assert flagsmith.steady_shares(fresh, exp(20), feature) is None               # changed since first seen
+    assert flagsmith.steady_shares(fresh, exp(0), feature) is None                # the fix: v2 at 0%
+    fresh.write("CREATE (:Ramp {experiment: '9902', flag: 'x', variant: 'v2', from: 5, to: 20, at: 1})")
+    assert flagsmith.steady_shares(fresh, {**exp(20), "id": 9902}, feature) is None   # ramped

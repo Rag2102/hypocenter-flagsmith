@@ -502,7 +502,7 @@ rival. A fresh tenant scored 9 of 9, twice.
 
 Hypocenter blames a flag only when the flag's Flagsmith experiment says its users fail more (G9), and the watchdog
 pages a person when a running canary's experiment says so. How often does that go wrong? `make blame-eval` simulates
-the experiments and asks, **39,600** times, with Flagsmith's own engine (`experimentation/stats.py`, copied at run time
+the experiments and asks, **46,800** times, with Flagsmith's own engine (`experimentation/stats.py`, copied at run time
 from the `flagsmith/flagsmith` image, 2.293.0; its results floor and the flip for lower-is-better metrics mirrored from
 `_infer_treatment`) and Hypocenter's own code (`flagsmith.interpret`, and the watchdog's timing: a first look 45 s in,
 then one refresh every 5 minutes, Flagsmith's limit). Identities arrive at random and fail with their arm's rate. The
@@ -516,11 +516,14 @@ variants failing 3, 10 and 40 times as often. Seed 7, 400 experiments per cell; 
 | | the 5% spent over the looks (now) | paged **3.3%**; stopped 1.0% |
 | | read once, at the end | 3.0% |
 | Two flags changed minutes apart, one with a bug (10,800) | blame the newest change | the innocent flag **50.7%** |
-| | Hypocenter's experiment check, when the incident is read | right **78.1%**; the innocent flag **2.4%** (1.9% alongside the guilty one, which G9 sends to a person); too early to judge, timing only 11.2%; both cleared 8.2% |
-| The buggy canary, watched (same 10,800) | before | caught within 30 minutes **98.0%**, median 6 min |
+| | Hypocenter's experiment check, when the incident is read | right **78.0%**; the innocent flag **2.4%** (1.9% alongside the guilty one, which G9 sends to a person); too early to judge, timing only 11.2%; both cleared 8.4% |
+| The buggy canary, watched (same 10,800) | before | caught within 30 minutes **97.9%**, median 6 min |
 | | now | caught within 30 minutes **90.0%**, median 6 min |
 | Something else broke, two harmless flags changed (3,600) | blame the newest change | an innocent flag **100%** |
 | | Hypocenter's experiment check | an innocent flag **4.3%**; too early, timing only 14.5% |
+| A buggy variant whose failing users crash before their exposure is recorded (7,200) | without the split check | the guilty flag cleared **45.9%**; blamed 43.5% |
+| | with it (now) | cleared **28.3%**; split found broken 60.9%, judged on timing and path; blamed 1.5% |
+| Harmless canaries (the 10,800 above) | the split check | called broken **0.1%** |
 
 **What it found, fixed:** the watchdog read Flagsmith's "losing" verdict (chance to beat control under 5%) afresh at
 every refresh. Each look is a fresh chance for a harmless canary to look bad by luck, so over an hour's 12 looks it
@@ -538,7 +541,34 @@ identities an arm) spend nothing: the first version counted them too, and caught
 minute, was paged within 30 minutes 43% of the time, against 75% before. Strong bugs (10 and 40 times) on 500 or more
 identities a minute are caught every time, as fast as before.
 
+**A split that lies, found and fixed.** An experiment can only be trusted if users were split as it says. Flagsmith
+checks that (sample ratio mismatch, `srm_p_value` in every result), but on every experiment we made it returned
+nothing: its check reads the split from the environment's default allocation (a TODO in its code says it should read
+the experiment's), and an experiment that sets its split on its own rollout, as Hypocenter's do, gets none. So a
+variant whose failing users crash before their exposure is sent looks healthy: they vanish from it, and in the
+simulation its experiment cleared the guilty flag 45.9% of the time (90% of the failing users lost, 10 and 40 times the
+base rate, read 10 minutes in). Hypocenter now uses Flagsmith's p when there is one, and otherwise runs the same
+chi-squared test (checked against Flagsmith's `srm_p_value` to 1e-12) on the identities per variant against the
+experiment's own split, when that split hasn't changed since Hypocenter first saw it (no ramp, no change: the counts
+are totals since the start) and every variant expects at least 5. Under p 0.001, Flagsmith's threshold, the verdict
+is `broken_split`: it can't blame or clear the flag, G9 says so and falls back to timing and the path, the watchdog
+doesn't page on it, and a ramp is refused. Cleared went from 45.9% to 28.3%. The cost: the 43.5% the corrupted
+experiment had blamed correctly are now judged on timing and the path. Healthy canaries were called broken 0.1% of the
+time. Tests: `test_the_sample_ratio_check_is_flagsmiths_test`, `test_a_broken_split_neither_blames_nor_clears`,
+`test_the_split_is_only_tested_while_it_stands`.
+
 **What it doesn't measure:** the graph checks (G1 to G8: timing, the call path, rivals). They come on top of G9 at an
 incident and are measured by `python -m faultline.eval`. The 4.3% when something else broke is G9 alone: Flagsmith's own
 5%, read once.
+
+## The key and the webhook secret never leave (26 Nov 2026)
+
+`test_the_api_key_and_webhook_secret_never_leave` connects a project with a dummy organisation API key and webhook
+secret, runs a whole incident (a flag change seen by polling, alerts, the investigation, an approved fix, a watchdog
+tick), then searches all of it for them: every node and edge property in the tenant's graph, 15 API responses (the
+case file, the gate, the timeline, the postmortem, the Flagsmith card, the watchdog and drift status), seven MCP tools
+an agent can call (`run_cypher` over every node included) and every log line. Only `connect.env` may hold them. It
+found one: the report `connect()` returns carried both in plain text. `make connect` prints a summary that leaves them
+out, so they were shown nowhere, but one log line or endpoint away. The report now says
+`<hidden: N characters, in connect.env>`.
 

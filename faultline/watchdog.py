@@ -177,11 +177,12 @@ def tick(tenant: str | None = None) -> dict:
                 st, res = flagsmith._call("GET", base + "/results/")
             payload = ((res or {}).get("results") or {}).get("payload") if st == 200 else None
             guards = {m.get("metric"): m.get("expected_direction") for m in e.get("metrics") or []}
+            srm = flagsmith.split_check(payload, flagsmith.steady_shares(Graph(tenant), e, feature))
             for mr in (payload or {}).get("metrics") or []:
                 m = metrics.get(mr.get("metric_id")) or {}
                 if m.get("direction") != "down" or guards.get(m.get("id")) not in GUARDRAILS:
                     continue
-                for arm in flagsmith.interpret(mr):
+                for arm in flagsmith.interpret(mr, split=srm):     # a broken split never pages
                     k = look(age, arm)
                     fp = f"flagsmith-guardrail-{e['id']}-{arm['arm']}"
                     if (clears_bar(arm, k, flagsmith.AUTOSTOP_CHANCE) and fp in _raised and fresh

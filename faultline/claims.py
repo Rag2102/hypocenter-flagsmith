@@ -127,6 +127,8 @@ CLAIMS: dict[str, Callable[[], str]] = {
     "blame.g9_innocent": lambda: _pct((_blame()["incident"]["hypocenter"]["innocent"] + _blame()["incident"]["hypocenter"]["both"])
                                       / _blame()["incident"]["trials"]),
     "blame.elsewhere": lambda: _pct(_blame()["elsewhere"]["hypocenter_blamed"]),
+    "blame.lost_before": lambda: _pct(_blame()["lost_exposures"]["cleared_without_check"]),
+    "blame.lost_after": lambda: _pct(_blame()["lost_exposures"]["cleared_with_check"]),
     "gate.checks": lambda: str(len(tools.GATE)),
     "tests": lambda: str(__import__("faultline.api", fromlist=["PROOF"]).PROOF["tests"]),   # itself checked by a test
 }

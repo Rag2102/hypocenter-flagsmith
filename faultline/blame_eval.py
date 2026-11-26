@@ -21,6 +21,9 @@ Three situations:
   canary     a harmless flag (both arms fail alike) rolled out and watched for an hour. Does the watchdog page anyone?
   incident   two flags changed minutes apart; one has a real bug. Which does each rule blame when the incident opens?
   elsewhere  two harmless flags changed, then something else broke everyone's checkout. Is either flag blamed?
+  lost       a buggy variant whose failing users crash before their exposure is recorded. Is the guilty flag cleared?
+
+Every reading also gets the sample ratio check (flagsmith.split_check) against the rollout's split, as live.
 
 The graph steps (G1 to G8: timing, the call path, rivals) are measured separately by `python -m faultline.eval`.
 """
@@ -80,14 +83,19 @@ class Engine:
                              "v2": {"n": n_a, "sum": f_a, "sum_squares": f_a}},
                 "inference": {"v2": inf}}
 
-    def reading(self, n_c, f_c, n_a, f_a) -> dict:
-        arm = flagsmith.interpret(self.result(int(n_c), int(f_c), int(n_a), int(f_a)))[0]
+    share: float | None = None      # the experiment's split (the flag's rollout), for the sample ratio check
+
+    def reading(self, n_c, f_c, n_a, f_a, check_split: bool = True) -> dict:
+        res = self.result(int(n_c), int(f_c), int(n_a), int(f_a))
+        split = (flagsmith.split_check({"metrics": [res]}, {"v2": self.share, "control": 1 - self.share})
+                 if check_split and self.share else None)
+        arm = flagsmith.interpret(res, split=split)[0]
         if arm.get("computed_by") == "hypocenter":
             self.fallbacks += 1
         return arm
 
-    def verdict(self, *counts) -> str:
-        return self.reading(*counts)["verdict"]
+    def verdict(self, *counts, check_split: bool = True) -> str:
+        return self.reading(*counts, check_split=check_split)["verdict"]
 
 
 def simulate(rng, n, minutes, rate, share, p_c, p_a):
@@ -144,11 +152,14 @@ def canary(engine, rng, n) -> dict:
     """A harmless flag watched for an hour: how often the watchdog pages someone about it, and how often it would be
     stopped on a standing approval, under each rule; against reading Flagsmith's verdict once, at the end."""
     rows, tot = [], {r: {"paged": 0, "stopped": 0} for r in RULES}
-    once_all = 0
+    once_all, tot_broken = 0, [0]
     for share in SHARES:
         for rate in TRAFFIC:
             for base in BASE:
+                engine.share = share
                 cnt = simulate(rng, n, HOUR, rate, share, base, base)
+                broken = sum(engine.verdict(*at(cnt, i, HOUR)) == "broken_split" for i in range(n))
+                tot_broken[0] += broken
                 row = {"share": share, "rate": rate, "base": base, "n": n}
                 for r in RULES:
                     got = [watch(engine, cnt, i, HOUR, r) for i in range(n)]
@@ -162,7 +173,8 @@ def canary(engine, rng, n) -> dict:
     total = n * len(rows)
     return {"looks": len(watchdog_looks(HOUR)), "experiments": total, "once_at_end": once_all / total,
             **{f"paged_{r}": tot[r]["paged"] / total for r in RULES},
-            **{f"stopped_{r}": tot[r]["stopped"] / total for r in RULES}, "cells": rows}
+            **{f"stopped_{r}": tot[r]["stopped"] / total for r in RULES}, "broken_split": tot_broken[0] / total,
+            "cells": rows}
 
 
 def incident(engine, rng, n) -> dict:
@@ -176,6 +188,7 @@ def incident(engine, rng, n) -> dict:
         for rate in TRAFFIC:
             for x in GUILTY_X:
                 base = 0.01
+                engine.share = share
                 gap = rng.choice([-5, -4, -3, -2, -1, 1, 2, 3, 4, 5], n)   # minutes from the guilty change to the decoy's
                 read = rng.choice([2, 5, 10], n)           # minutes after the later change the incident is read
                 g = simulate(rng, n, 30, rate, share, base, min(1.0, base * x))
@@ -224,6 +237,7 @@ def elsewhere(engine, rng, n) -> dict:
     from the second change on. Read 2, 5 or 10 minutes later. The newest change is always the wrong answer here."""
     flags_blamed = timing_only = trials = 0
     for share in SHARES:
+        engine.share = share
         for rate in TRAFFIC:
             gap = rng.integers(0, 6, n)
             read = rng.choice([2, 5, 10], n)
@@ -242,6 +256,38 @@ def elsewhere(engine, rng, n) -> dict:
             "timing_only": timing_only / trials}
 
 
+LOST = 0.9          # of the buggy variant's failing users, the share that crash before their exposure is recorded
+
+
+def lost_exposures(engine, rng, n) -> dict:
+    """A buggy variant whose failing users mostly crash before Flagsmith records that they saw it (an exposure sent
+    after the call that fails, or batched and lost with the process). They vanish from the experiment: the variant
+    looks healthy, and without the sample ratio check its experiment clears the guilty flag. Read 10 minutes in."""
+    out = {"trials": 0, "cleared_without_check": 0, "blamed_without_check": 0, "cleared_with_check": 0, "broken_split": 0,
+           "blamed_with_check": 0}
+    for share in SHARES:
+        engine.share = share
+        for rate in TRAFFIC:
+            for x in (10, 40):
+                arrivals = rng.poisson(rate, (n, 10)).sum(axis=1)
+                n_a = rng.binomial(arrivals, share)
+                n_c = arrivals - n_a
+                f_a = rng.binomial(n_a, min(1.0, 0.01 * x))
+                f_c = rng.binomial(n_c, 0.01)
+                lost = rng.binomial(f_a, LOST)
+                for i in range(n):
+                    counts = (n_c[i], f_c[i], n_a[i] - lost[i], f_a[i] - lost[i])
+                    before, after = engine.verdict(*counts, check_split=False), engine.verdict(*counts)
+                    out["cleared_without_check"] += before == "no_difference"
+                    out["blamed_without_check"] += before == "worse"
+                    out["cleared_with_check"] += after == "no_difference"
+                    out["broken_split"] += after == "broken_split"
+                    out["blamed_with_check"] += after == "worse"
+                    out["trials"] += 1
+    t = out["trials"]
+    return {"trials": t, "experiments": t, **{k: v / t for k, v in out.items() if k != "trials"}}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--n", type=int, default=400, help="experiments per cell")
@@ -253,8 +299,8 @@ def main() -> None:
     res = {"seed": a.seed, "n_per_cell": a.n, "flagsmith_stats": str(STATS_PATH),
            "losing": flagsmith.LOSING, "autostop": flagsmith.AUTOSTOP_CHANCE,
            "canary": canary(engine, rng, a.n), "incident": incident(engine, rng, a.n),
-           "elsewhere": elsewhere(engine, rng, a.n)}
-    res["experiments"] = sum(res[k]["experiments"] for k in ("canary", "incident", "elsewhere"))
+           "elsewhere": elsewhere(engine, rng, a.n), "lost_exposures": lost_exposures(engine, rng, a.n)}
+    res["experiments"] = sum(res[k]["experiments"] for k in ("canary", "incident", "elsewhere", "lost_exposures"))
     res["hypocenter_fallbacks"] = engine.fallbacks
     res["seconds"] = round(time.time() - t0, 1)
     Path(a.json).parent.mkdir(parents=True, exist_ok=True)
@@ -283,6 +329,13 @@ def main() -> None:
     print(f"  blame the newest change          innocent flag blamed {pct(e['newest_blamed'])}")
     print(f"  Hypocenter (G9)                  innocent flag blamed {pct(e['hypocenter_blamed'])}, "
           f"too early (timing only) {pct(e['timing_only'])}")
+    lo = res["lost_exposures"]
+    print(f"\nA buggy variant whose failing users crash before their exposure is recorded ({lo['trials']:,} experiments):")
+    print(f"  without the split check          the guilty flag cleared {pct(lo['cleared_without_check'])}, "
+          f"blamed {pct(lo['blamed_without_check'])}")
+    print(f"  with it                          cleared {pct(lo['cleared_with_check'])}, split found broken "
+          f"{pct(lo['broken_split'])}, still blamed {pct(lo['blamed_with_check'])}")
+    print(f"  healthy canaries called broken   {pct(c['broken_split'])}")
     print(f"\nHypocenter computed the chance itself (Flagsmith gave no inference) {res['hypocenter_fallbacks']:,} times")
 
 

@@ -38,6 +38,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import time
@@ -51,6 +52,9 @@ from .db import Graph
 # Flagsmith's own decision thresholds ("Chance to beat control": over 95% winning, under 5% losing) and the minimum
 # it needs before it shows a result (50 identities per arm).
 LOSING, WINNING, MIN_PER_ARM = 0.05, 0.95, 50
+# Flagsmith's sample ratio mismatch check (experimentation/stats.py): under SRM_BROKEN the split is broken and the
+# results can't be trusted; it isn't computed under SRM_MIN_TOTAL identities.
+SRM_BROKEN, SRM_MIN_TOTAL = 0.001, 100
 EXPERIMENT_CHANGE_BASE = 7_000_000
 # Two thresholds, as Spotify's Confidence does it: under LOSING (5%) a person is alerted; a standing approval may stop
 # a flag without a person only on much stronger evidence, and only while it is a small canary.
@@ -442,13 +446,78 @@ def report_rollout(g: Graph, service: str, key: str, state: str, at: int) -> Non
 
 # --- in: experiments -------------------------------------------------------------------------------------------
 
-def interpret(metric_result: dict, control: str = "control") -> list[dict]:
+def srm_p(observed: list[int], shares: list[float]) -> float | None:
+    """Flagsmith's sample ratio mismatch test (experimentation/stats.py srm_p_value): the chance that random assignment
+    alone drifts from the configured split at least this much. A chi-squared test, its survival function exact for
+    integer degrees of freedom by the same recurrence Flagsmith uses."""
+    total = sum(observed)
+    if len(observed) < 2 or total == 0 or any(x <= 0 for x in shares):
+        return None
+    stat = sum((o - total * x) ** 2 / (total * x) for o, x in zip(observed, shares))
+    if stat <= 0:
+        return 1.0
+    y, df = stat / 2.0, len(observed) - 1
+    a, p = (0.5, math.erfc(math.sqrt(y))) if df % 2 else (1.0, math.exp(-y))
+    while a + 1.0 <= df / 2.0:
+        p += math.exp(a * math.log(y) - y - math.lgamma(a + 1.0))
+        a += 1.0
+    return p
+
+
+def split_check(payload: dict | None, shares: dict[str, float] | None) -> dict | None:
+    """Were users split as the experiment says? Flagsmith's own srm_p_value when it computed one. It often doesn't: its
+    check reads the split from the environment's default allocation (a TODO in its code says so), and an experiment
+    that sets its split on the experiment's own rollout, as Hypocenter's do, gets none (seen on every experiment on
+    26 Nov 2026). Then the same test here, on the identities per variant and the experiment's own split."""
+    if not payload:
+        return None
+    if payload.get("srm_p_value") is not None:
+        return {"p": payload["srm_p_value"], "source": "flagsmith"}
+    variants = ((payload.get("metrics") or [{}])[0] or {}).get("variants") or {}
+    if not shares or set(shares) - set(variants):
+        return None
+    observed = [int((variants[k] or {}).get("n") or 0) for k in shares]
+    if sum(observed) < SRM_MIN_TOTAL or min(sum(observed) * x for x in shares.values()) < 5:
+        return None     # Flagsmith's minimum, and the chi-squared test's own: at least 5 expected in every variant
+    p = srm_p(observed, list(shares.values()))
+    return {"p": p, "source": "hypocenter", "observed": dict(zip(shares, observed)), "expected": shares} if p is not None else None
+
+
+def rollout_shares(feature: dict, roll: dict | None) -> dict[str, float] | None:
+    """The split an experiment's rollout sets: each variant's allocation, control the rest. None when it can't be read."""
+    mv = (roll or {}).get("multivariate_feature_state_values") or []
+    if not mv:
+        return None
+    shares = {_option_value(feature, m["multivariate_feature_option"]): m["percentage_allocation"] / 100 for m in mv}
+    rest = 1 - sum(shares.values())
+    if rest < 0 or "control" in shares:
+        return None
+    return {**{k: v for k, v in shares.items() if v > 0}, "control": rest} if rest > 0 else None
+
+
+def steady_shares(g: Graph, e: dict, feature: dict) -> dict[str, float] | None:
+    """The experiment's split, when it has stayed as it was when Hypocenter first saw it: no ramp, no change. Flagsmith's
+    counts are totals since the start, so after a ramp (5% to 20%) or a fix (v2 to 0%) no single split describes them,
+    and testing them against today's would call a healthy experiment broken. None then: the split test is skipped."""
+    shares = rollout_shares(feature, e.get("experiment_rollout"))
+    if not shares:
+        return None
+    now = json.dumps(sorted(shares.items()))
+    g.write("MERGE (s:ExperimentSplit {experiment: $e}) ON CREATE SET s.split = $now, s.at = $t",
+            {"e": str(e["id"]), "now": now, "t": int(time.time())})
+    first = g.read("MATCH (s:ExperimentSplit {experiment: $e}) RETURN s.split AS split", {"e": str(e["id"])})
+    ramped = g.read("MATCH (r:Ramp {experiment: $e}) RETURN r.at AS at LIMIT 1", {"e": str(e["id"])})
+    return shares if first and first[0]["split"] == now and not ramped else None
+
+
+def interpret(metric_result: dict, control: str = "control", split: dict | None = None) -> list[dict]:
     """Flagsmith's verdict for one metric, per treatment arm, on a lower-is-better metric (errors, latency).
 
     worse         chance to beat control under 5% (Flagsmith's "losing"): the arm's users fail more
     better        over 95%
     no_difference enough users in both arms (50 each) and neither threshold reached
     not_enough_data otherwise
+    broken_split  `split` (split_check) says users weren't split as configured: the numbers can't blame or clear
     """
     variants = metric_result.get("variants") or {}
     inference = metric_result.get("inference") or {}
@@ -475,9 +544,12 @@ def interpret(metric_result: dict, control: str = "control") -> list[dict]:
         else:
             verdict = "no_difference"
         rate = lambda x: (x.get("sum") or 0) / x["n"] if x.get("n") else None  # noqa: E731
+        if split and split.get("p") is not None and split["p"] < SRM_BROKEN:
+            verdict = "broken_split"
         out.append({"arm": arm, "verdict": verdict, "chance_to_win": p, "lift": inf.get("lift"),
                     "ci_low": inf.get("ci_low"), "ci_high": inf.get("ci_high"), "control_n": n_c, "arm_n": n_t,
-                    "control_rate": rate(base), "arm_rate": rate(v), "computed_by": computed})
+                    "control_rate": rate(base), "arm_rate": rate(v), "computed_by": computed,
+                    "srm_p": (split or {}).get("p"), "srm_source": (split or {}).get("source")})
     return out
 
 
@@ -509,9 +581,10 @@ def record_experiment(g: Graph, *, exp_id: str, key: str, service: str, metric: 
             e.split = $split, e.status = $status, e.started_at = $started,
             e.verdict = $v.verdict, e.chance_to_win = $v.chance_to_win, e.lift = $v.lift, e.ci_low = $v.ci_low,
             e.ci_high = $v.ci_high, e.control_n = $v.control_n, e.arm_n = $v.arm_n, e.control_rate = $v.control_rate,
-            e.arm_rate = $v.arm_rate, e.computed_by = $v.computed_by""",
+            e.arm_rate = $v.arm_rate, e.computed_by = $v.computed_by, e.srm_p = $v.srm_p, e.srm_source = $v.srm_source""",
             {"id": exp_id, "metric": metric, "arm": arm["arm"], "key": key, "svc": service, "name": name,
-             "hyp": hypothesis, "source": source, "as_of": as_of, "v": {"computed_by": None, **arm}, "split": split, "status": status,
+             "hyp": hypothesis, "source": source, "as_of": as_of,
+             "v": {"computed_by": None, "srm_p": None, "srm_source": None, **arm}, "split": split, "status": status,
              "started": started_at})
 
 
@@ -557,7 +630,8 @@ def experiment_verdicts(g: Graph, service: str, key: str | None = None) -> list[
         RETURN e.id AS id, e.key AS key, e.name AS name, e.metric AS metric, e.arm AS arm, e.verdict AS verdict,
                e.chance_to_win AS chance_to_win, e.lift AS lift, e.ci_low AS ci_low, e.ci_high AS ci_high,
                e.control_n AS control_n, e.arm_n AS arm_n, e.control_rate AS control_rate, e.arm_rate AS arm_rate,
-               e.source AS source, e.as_of AS as_of, e.computed_by AS computed_by
+               e.source AS source, e.as_of AS as_of, e.computed_by AS computed_by, e.srm_p AS srm_p,
+               e.srm_source AS srm_source
         ORDER BY e.as_of DESC""", {"svc": service, "key": key})
 
 
@@ -643,11 +717,12 @@ def _sync_one(g: Graph, listed: dict, metrics: dict, refresh: bool, wait_s: floa
     st, res = _fresh_results(base, wait_s) if refresh else _call("GET", base + "/results/")
     payload = ((res or {}).get("results") or {}).get("payload") if st == 200 else None
     as_of = _ts(((res or {}).get("results") or {}).get("as_of")) if payload else None
+    srm = split_check(payload, steady_shares(g, e, feature))
     for mr in (payload or {}).get("metrics") or []:
         m = metrics.get(mr.get("metric_id")) or {}
         if m.get("direction") != "down":
             return          # only lower-is-better metrics can say "the flag's users fail more"
-        for arm in interpret(mr):
+        for arm in interpret(mr, split=srm):
             record_experiment(g, exp_id=str(e["id"]), key=feature["name"], service=svc, metric=m.get("name", "?"),
                               arm=arm, as_of=as_of, name=e.get("name", ""), hypothesis=e.get("hypothesis", ""),
                               split=split_now, status=e.get("status") or "",
@@ -1513,6 +1588,9 @@ def ramp_status(tenant: str, flag: str, variant: str | None = None) -> dict:
         out["why"].append("Flagsmith has no results on the guardrail yet")
     elif v["verdict"] == "worse":
         out["why"].append(f"the guardrail says {arm}'s users fail more: stop, don't ramp")
+    elif v["verdict"] == "broken_split":
+        out["why"].append(f"users weren't split as the experiment says (sample ratio check p {v['srm_p']:.2g}): "
+                          f"its numbers can't be trusted, so they can't say the step is safe")
     elif v["verdict"] == "not_enough_data" or (v["arm_n"] or 0) < MIN_PER_ARM:
         out["why"].append(f"too few users on {arm} yet ({v['arm_n']}; Flagsmith needs {MIN_PER_ARM} per arm)")
     elif (v["as_of"] or 0) <= since:

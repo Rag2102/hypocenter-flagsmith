@@ -1,4 +1,4 @@
-Hypocenter blame eval: 39,600 simulated experiments scored by Flagsmith's stats.py (seed 7, 182.9 s)
+Hypocenter blame eval: 46,800 simulated experiments scored by Flagsmith's stats.py (seed 7, 216.7 s)
 
 Harmless canary watched for an hour (10,800 experiments, 12 fresh looks):
   Flagsmith's 5% at every look     paged 13.8%, stopped on a standing approval 2.1%
@@ -7,12 +7,17 @@ Harmless canary watched for an hour (10,800 experiments, 12 fresh looks):
 
 Incident, two flags, one guilty (10,800 incidents):
   blame the newest change          right 49.2%, innocent flag blamed 50.7%
-  Hypocenter (G9)                  right 78.1%, innocent flag blamed 2.4% (1.9% alongside the guilty one), too early (timing only) 11.2%, both cleared 8.2%
-  watchdog, Flagsmith's 5% at every look caught the guilty canary within 30 min 98.0% (median 6.0 min), stopped 91.7%
+  Hypocenter (G9)                  right 78.0%, innocent flag blamed 2.4% (1.9% alongside the guilty one), too early (timing only) 11.2%, both cleared 8.4%
+  watchdog, Flagsmith's 5% at every look caught the guilty canary within 30 min 97.9% (median 6.0 min), stopped 91.7%
   watchdog, the bar spent over the looks caught the guilty canary within 30 min 90.0% (median 6.0 min), stopped 86.5%
 
 Something else broke, two harmless flags changed (3,600 incidents):
   blame the newest change          innocent flag blamed 100.0%
   Hypocenter (G9)                  innocent flag blamed 4.3%, too early (timing only) 14.5%
 
-Hypocenter computed the chance itself (Flagsmith gave no inference) 80,685 times
+A buggy variant whose failing users crash before their exposure is recorded (7,200 experiments):
+  without the split check          the guilty flag cleared 45.9%, blamed 43.5%
+  with it                          cleared 28.3%, split found broken 60.9%, still blamed 1.5%
+  healthy canaries called broken   0.1%
+
+Hypocenter computed the chance itself (Flagsmith gave no inference) 84,488 times

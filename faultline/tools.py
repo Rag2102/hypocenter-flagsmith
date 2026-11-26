@@ -910,7 +910,8 @@ def _experiment_evidence(g: Graph, suspects: list[dict]) -> dict[str, float]:
         c = s.get("change") or {}
         if c.get("kind") != "flag" or not c.get("key") or (s.get("feedback") or {}).get("verdict") == "not_cause":
             continue
-        vs = [v for v in flagsmith.experiment_verdicts(g, s["service"], c["key"]) if v["verdict"] != "not_enough_data"]
+        vs = [v for v in flagsmith.experiment_verdicts(g, s["service"], c["key"])
+              if v["verdict"] not in ("not_enough_data", "broken_split")]
         if not vs:
             continue
         worse = [v for v in vs if v["verdict"] == "worse"]
@@ -1501,6 +1502,13 @@ def _flag_check(c: dict, verdicts: list[dict]) -> dict | None:
     if clear:
         return {**_check("G9", False, f"{who} on {c['key']} shows no difference: {said}. The flag's users fail no more "
                                       f"than the others, so it is cleared"), "experiment": exp}
+    broken = next((v for v in verdicts if v["verdict"] == "broken_split"), None)
+    if broken:
+        by = "Flagsmith's" if broken.get("srm_source") == "flagsmith" else "the sample ratio"
+        return {**_check("G9", True, f"{who} on {c['key']}: users weren't split as the experiment says ({by} check, "
+                                     f"p {broken['srm_p']:.2g}; {broken['arm_n']} and {broken['control_n']} identities). "
+                                     f"Its numbers can't blame or clear the flag: timing and path evidence only"),
+                "experiment": {**exp, "verdict": "broken_split", "srm_p": broken.get("srm_p")}}
     return {**_check("G9", True, f"{who} on {c['key']} has too few users to judge ({pick['arm_n']} and {pick['control_n']}); "
                               f"timing and path evidence only"), "experiment": exp}
 

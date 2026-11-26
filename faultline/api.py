@@ -162,7 +162,7 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 338, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 342, "planted": "94.5–96.8%", "real": "292/360"}
 
 
 def focus() -> str | None:
