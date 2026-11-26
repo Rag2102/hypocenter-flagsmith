@@ -1,23 +1,27 @@
-Hypocenter blame eval: 46,800 simulated experiments scored by Flagsmith's stats.py (seed 7, 216.7 s)
+Hypocenter blame eval: 46,800 simulated experiments scored by Flagsmith's stats.py (seed 7, 305.5 s)
 
 Harmless canary watched for an hour (10,800 experiments, 12 fresh looks):
-  Flagsmith's 5% at every look     paged 13.8%, stopped on a standing approval 2.1%
-  the bar spent over the looks     paged 3.3%, stopped on a standing approval 1.0%
+  Flagsmith's 5% at every look       paged 13.8%, stopped on a standing approval 2.1%
+  the 5% spent over the looks        paged 3.3%, stopped on a standing approval 1.0%
+  that, and the interval clear of 0  paged 2.6%, stopped on a standing approval 1.0%
   read once, at the end            3.0%
 
 Incident, two flags, one guilty (10,800 incidents):
   blame the newest change          right 49.2%, innocent flag blamed 50.7%
-  Hypocenter (G9)                  right 78.0%, innocent flag blamed 2.4% (1.9% alongside the guilty one), too early (timing only) 11.2%, both cleared 8.4%
-  watchdog, Flagsmith's 5% at every look caught the guilty canary within 30 min 97.9% (median 6.0 min), stopped 91.7%
-  watchdog, the bar spent over the looks caught the guilty canary within 30 min 90.0% (median 6.0 min), stopped 86.5%
+  Hypocenter (G9), 5% alone        right 78.0%, innocent flag blamed 2.4% (1.9% alongside the guilty one), not proven (timing only) 11.4%, both cleared 8.2%
+  Hypocenter (G9), interval clear  right 74.2%, innocent flag blamed 0.9% (0.6% alongside the guilty one), not proven (timing only) 16.7%, both cleared 8.2%
+  watchdog, Flagsmith's 5% at every look       caught the guilty canary within 30 min 97.9% (median 6.0 min), stopped 91.7%
+  watchdog, the 5% spent over the looks        caught the guilty canary within 30 min 90.0% (median 6.0 min), stopped 86.5%
+  watchdog, that, and the interval clear of 0  caught the guilty canary within 30 min 89.5% (median 6.0 min), stopped 86.9%
 
 Something else broke, two harmless flags changed (3,600 incidents):
   blame the newest change          innocent flag blamed 100.0%
-  Hypocenter (G9)                  innocent flag blamed 4.3%, too early (timing only) 14.5%
+  Hypocenter (G9), 5% alone        innocent flag blamed 4.3%
+  Hypocenter (G9), interval clear  innocent flag blamed 1.4%, not proven (timing only) 17.6%
 
 A buggy variant whose failing users crash before their exposure is recorded (7,200 experiments):
-  without the split check          the guilty flag cleared 45.9%, blamed 43.5%
-  with it                          cleared 28.3%, split found broken 60.9%, still blamed 1.5%
+  without the split check          the guilty flag cleared 45.9%, blamed 37.2%
+  with it                          cleared 28.3%, split found broken 60.9%, still blamed 0.6%
   healthy canaries called broken   0.1%
 
-Hypocenter computed the chance itself (Flagsmith gave no inference) 84,488 times
+Hypocenter computed the chance itself (Flagsmith gave no inference) 127,854 times

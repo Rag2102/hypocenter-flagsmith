@@ -558,6 +558,25 @@ experiment had blamed correctly are now judged on timing and the path. Healthy c
 time. Tests: `test_the_sample_ratio_check_is_flagsmiths_test`, `test_a_broken_split_neither_blames_nor_clears`,
 `test_the_split_is_only_tested_while_it_stands`.
 
+**Not overselling a result, fixed (26 Nov 2026, evening).** WeMakeDevs' guide to the scorecard says it plainly:
+while the 95% credible interval on the difference still spans zero, the data is consistent with the variation being
+worse as well as better. Hypocenter called a flag guilty on Flagsmith's 5% alone, so with a chance between about
+2.5% and 5% the case file could show GUILTY beside an interval like −3% to +80%. Now "worse" also needs the interval
+clear of zero; under 5% with it spanning zero the verdict is `leaning_worse`: G9 says it leans against the flag but
+isn't proven yet and needs more traffic, and falls back to timing and the path; the flag is never cleared on it; the
+watchdog doesn't page on it; a ramp is refused; the stamp reads "Flag leading, not proven". Measured with
+`make blame-eval`:
+
+| | Flagsmith's 5% alone | and the interval clear of zero (now) |
+|---|---|---|
+| Incident, two flags, one guilty: innocent flag blamed | 2.4% | **0.9%** |
+| the same: guilty flag named | 78.0% | 74.2% (the rest judged on timing and the path) |
+| Something else broke: a harmless flag blamed | 4.3% | **1.4%** |
+| Harmless canary watched for an hour: paged (with the 5% spent over the looks) | 3.3% | **2.6%** |
+| Buggy canary caught within 30 minutes | 90.0% | 89.5% |
+
+Test: `test_a_flag_is_guilty_only_once_the_interval_clears_zero`.
+
 **What it doesn't measure:** the graph checks (G1 to G8: timing, the call path, rivals). They come on top of G9 at an
 incident and are measured by `python -m faultline.eval`. The 4.3% when something else broke is G9 alone: Flagsmith's own
 5%, read once.

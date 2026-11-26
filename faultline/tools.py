@@ -911,7 +911,7 @@ def _experiment_evidence(g: Graph, suspects: list[dict]) -> dict[str, float]:
         if c.get("kind") != "flag" or not c.get("key") or (s.get("feedback") or {}).get("verdict") == "not_cause":
             continue
         vs = [v for v in flagsmith.experiment_verdicts(g, s["service"], c["key"])
-              if v["verdict"] not in ("not_enough_data", "broken_split")]
+              if v["verdict"] not in ("not_enough_data", "broken_split", "leaning_worse")]
         if not vs:
             continue
         worse = [v for v in vs if v["verdict"] == "worse"]
@@ -1487,8 +1487,9 @@ def _flag_check(c: dict, verdicts: list[dict]) -> dict | None:
     if not verdicts:
         return None
     worse = [v for v in verdicts if v["verdict"] == "worse"]
-    clear = [v for v in verdicts if v["verdict"] == "no_difference"]
-    pick = (worse or clear or verdicts)[0]
+    leans = [v for v in verdicts if v["verdict"] == "leaning_worse"]
+    clear = [] if leans else [v for v in verdicts if v["verdict"] == "no_difference"]   # leaning against it: not cleared
+    pick = (worse or leans or clear or verdicts)[0]
     who = "Flagsmith experiment" if pick.get("source") == "flagsmith" else "Experiment (simulated)"
     if pick.get("computed_by") == "hypocenter":
         who += " (Flagsmith's counts; its engine gave no inference, so Hypocenter computed the chance)"
@@ -1499,6 +1500,11 @@ def _flag_check(c: dict, verdicts: list[dict]) -> dict | None:
                                     "ci_low", "ci_high", "chance_to_win", "source", "computed_by")} | {"key": c["key"], "change": c["id"]}
     if worse:
         return {**_check("G9", True, f"{who} on {c['key']}: its users fail more: {said}"), "experiment": exp}
+    if leans:
+        return {**_check("G9", True, f"{who} on {c['key']} leans against it: {said}. Its 95% interval still spans zero, "
+                                     f"so the data fits the flag being harmless too: not proven yet, it needs more traffic. "
+                                     f"Timing and path evidence only"),
+                "experiment": {**exp, "verdict": "leaning_worse"}}
     if clear:
         return {**_check("G9", False, f"{who} on {c['key']} shows no difference: {said}. The flag's users fail no more "
                                       f"than the others, so it is cleared"), "experiment": exp}
@@ -1660,7 +1666,7 @@ def evidence_gate(g: Graph, incident_id: str, ranking: dict | None = None, findi
     lead_key = lead["change"]["key"] if lead_flag else None
     harmful = sorted({key_of[c_id] for c_id, vs in flag_x.items()          # other flags, not other changes to this one
                       if any(v["verdict"] == "worse" for v in vs) and key_of.get(c_id) != lead_key})
-    cleared = [c_id for c_id, vs in flag_x.items() if vs and not any(v["verdict"] == "worse" for v in vs)
+    cleared = [c_id for c_id, vs in flag_x.items() if vs and not any(v["verdict"] in ("worse", "leaning_worse") for v in vs)
                and any(v["verdict"] == "no_difference" for v in vs)]
     cleared_keys = sorted({key_of[c] for c in cleared if key_of.get(c)})
     if lead and harmful:

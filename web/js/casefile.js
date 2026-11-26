@@ -250,7 +250,10 @@ function flagRow(f) {
   const v = f.verdicts[0];
   const word = f.role === "leader" ? `<span class="label bad">guilty</span>` : f.role === "rejected" ? `<span class="label ok">cleared</span>` : `<span class="label warn">${esc(f.role)}</span>`;
   const verdict = !v ? `<p class="faint small">No experiment on this flag: judged on timing and the call graph only.</p>`
-    : `${bars(v)}<p class="small">${v.verdict === "worse" ? "Its users fail more" : v.verdict === "no_difference" ? "No difference" : "Too few users to judge"}
+    : `${bars(v)}<p class="small">${v.verdict === "worse" ? "Its users fail more"
+       : v.verdict === "leaning_worse" ? "Leans worse, not proven: the 95% interval still spans zero, so it needs more traffic"
+       : v.verdict === "broken_split" ? "Split broken: users weren't split as the experiment says, so these numbers can't decide"
+       : v.verdict === "no_difference" ? "No difference" : "Too few users to judge"}
        on ${esc(v.metric)}${v.lift != null ? ` · ${liftText(v)}` : ""}
        · chance it's better ${pct(v.chance_to_win)} <span class="faint">(${v.computed_by === "hypocenter" ? "computed by Hypocenter from Flagsmith's counts: Flagsmith's engine returned none" : v.source === "flagsmith" ? "Flagsmith's Bayesian engine" : "simulated"})</span></p>`;
   return `<div class="fs-flag">
@@ -331,6 +334,9 @@ function stampHtml(out, top) {
     [cls, word, sub] = ["warn", "Caution: the flag is cleared", `${esc(x.key)}: ${evidence}`];
   } else if (gt.verdict === "not_confident") {
     [cls, word, sub] = ["warn", "Caution: leading, not proven", esc(gt.headline)];
+  } else if (kind === "flag" && x?.verdict === "leaning_worse") {
+    [cls, word, sub] = ["warn", "Flag leading, not proven",
+      `${esc(x.key)}: its experiment leans against it, but the 95% interval still spans zero: it needs more traffic`];
   } else if (kind === "flag") {
     [cls, word, sub] = ["bad", x?.verdict === "worse" ? "Flag guilty: turn it off" : "Flag guilty",
       (x?.verdict === "worse" ? `${esc(x.key)}: ${evidence}` : `${esc(top.change.key || top.change.id)}: no experiment, timing and path evidence only`)

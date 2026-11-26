@@ -511,10 +511,14 @@ def steady_shares(g: Graph, e: dict, feature: dict) -> dict[str, float] | None:
     return shares if first and first[0]["split"] == now and not ramped else None
 
 
-def interpret(metric_result: dict, control: str = "control", split: dict | None = None) -> list[dict]:
+def interpret(metric_result: dict, control: str = "control", split: dict | None = None,
+              require_interval: bool = True) -> list[dict]:
     """Flagsmith's verdict for one metric, per treatment arm, on a lower-is-better metric (errors, latency).
 
-    worse         chance to beat control under 5% (Flagsmith's "losing"): the arm's users fail more
+    worse         chance to beat control under 5% (Flagsmith's "losing") and the 95% credible interval on the lift
+                  clear of zero: the arm's users fail more
+    leaning_worse under 5%, but the interval still spans zero: the data still fits the arm being no worse, so it
+                  isn't called (not proven yet: it needs more traffic). `require_interval=False` is the old rule
     better        over 95%
     no_difference enough users in both arms (50 each) and neither threshold reached
     not_enough_data otherwise
@@ -539,7 +543,8 @@ def interpret(metric_result: dict, control: str = "control", split: dict | None 
         if n_c < MIN_PER_ARM or n_t < MIN_PER_ARM or p is None:
             verdict = "not_enough_data"
         elif p < LOSING:
-            verdict = "worse"
+            spans = inf.get("ci_low") is not None and inf["ci_low"] <= 0
+            verdict = "leaning_worse" if require_interval and spans else "worse"
         elif p > WINNING:
             verdict = "better"
         else:
@@ -1589,6 +1594,9 @@ def ramp_status(tenant: str, flag: str, variant: str | None = None) -> dict:
         out["why"].append("Flagsmith has no results on the guardrail yet")
     elif v["verdict"] == "worse":
         out["why"].append(f"the guardrail says {arm}'s users fail more: stop, don't ramp")
+    elif v["verdict"] == "leaning_worse":
+        out["why"].append(f"the guardrail leans against {arm} (chance it beats control {v['chance_to_win']:.1%}), and its "
+                          f"95% interval still spans zero: not proven either way, so not a step up")
     elif v["verdict"] == "broken_split":
         out["why"].append(f"users weren't split as the experiment says (sample ratio check p {v['srm_p']:.2g}): "
                           f"its numbers can't be trusted, so they can't say the step is safe")

@@ -450,3 +450,21 @@ def test_the_split_is_only_tested_while_it_stands(fresh):
     assert flagsmith.steady_shares(fresh, exp(0), feature) is None                # the fix: v2 at 0%
     fresh.write("CREATE (:Ramp {experiment: '9902', flag: 'x', variant: 'v2', from: 5, to: 20, at: 1})")
     assert flagsmith.steady_shares(fresh, {**exp(20), "id": 9902}, feature) is None   # ramped
+
+
+def test_a_flag_is_guilty_only_once_the_interval_clears_zero():
+    """WeMakeDevs' scorecard post: "While that interval still spans zero, the data remains consistent with the
+    variation being worse as well as better." Under 5% with the 95% interval spanning zero leans, it doesn't convict."""
+    mr = lambda lo: {"variants": {"control": {"n": 900, "sum": 9, "sum_squares": 9}, "v2": {"n": 100, "sum": 3, "sum_squares": 3}},  # noqa: E731
+                     "inference": {"v2": {"chance_to_win": 0.04, "lift": 2.0, "ci_low": lo, "ci_high": 4.1}}}
+    assert flagsmith.interpret(mr(-0.1))[0]["verdict"] == "leaning_worse"
+    assert flagsmith.interpret(mr(0.2))[0]["verdict"] == "worse"
+    assert flagsmith.interpret(mr(-0.1), require_interval=False)[0]["verdict"] == "worse"     # the old rule
+    [arm] = flagsmith.interpret(mr(-0.1))
+    check = tools._flag_check({"key": "new_payment_flow", "id": "F-1"}, [{**arm, "metric": "checkout_error"}])
+    assert check["passed"] and "still spans zero" in check["detail"] and "not proven yet" in check["detail"]
+    clear = {**arm, "arm": "v3", "verdict": "no_difference", "metric": "checkout_error"}
+    both = tools._flag_check({"key": "new_payment_flow", "id": "F-1"}, [clear, {**arm, "metric": "checkout_error"}])
+    assert both["passed"] and both["experiment"]["verdict"] == "leaning_worse"   # leaning against it: never cleared
+    from faultline import watchdog
+    assert not watchdog.clears_bar(arm, 1)                                       # and the watchdog doesn't page on it

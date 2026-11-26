@@ -85,17 +85,17 @@ class Engine:
 
     share: float | None = None      # the experiment's split (the flag's rollout), for the sample ratio check
 
-    def reading(self, n_c, f_c, n_a, f_a, check_split: bool = True) -> dict:
+    def reading(self, n_c, f_c, n_a, f_a, check_split: bool = True, require_interval: bool = True) -> dict:
         res = self.result(int(n_c), int(f_c), int(n_a), int(f_a))
         split = (flagsmith.split_check({"metrics": [res]}, {"v2": self.share, "control": 1 - self.share})
                  if check_split and self.share else None)
-        arm = flagsmith.interpret(res, split=split)[0]
+        arm = flagsmith.interpret(res, split=split, require_interval=require_interval)[0]
         if arm.get("computed_by") == "hypocenter":
             self.fallbacks += 1
         return arm
 
-    def verdict(self, *counts, check_split: bool = True) -> str:
-        return self.reading(*counts, check_split=check_split)["verdict"]
+    def verdict(self, *counts, check_split: bool = True, require_interval: bool = True) -> str:
+        return self.reading(*counts, check_split=check_split, require_interval=require_interval)["verdict"]
 
 
 def simulate(rng, n, minutes, rate, share, p_c, p_a):
@@ -118,12 +118,15 @@ def at(counts, i, m):
     return tuple(x[i, m - 1] for x in counts)
 
 
-RULES = ("flat", "spent")   # flat: Flagsmith's 5% read afresh at every look (before 26 Nov); spent: watchdog.page_bar
+# flat: Flagsmith's 5% read afresh at every look (before 26 Nov); spent: watchdog.page_bar, the 5% spent over the
+# looks; now: that, and "worse" only once the 95% interval is clear of zero (flagsmith.interpret, 26 Nov evening)
+RULES = ("flat", "spent", "now")
+LABELS = {"flat": "Flagsmith's 5% at every look", "spent": "the 5% spent over the looks", "now": "that, and the interval clear of 0"}
 
 
 def acts(rule: str, arm: dict, k: int, total: float | None = None) -> bool:
     """Would the watchdog page (total None) or autostop (total AUTOSTOP_CHANCE) on this reading at look k?"""
-    if rule == "spent":
+    if rule in ("spent", "now"):
         return watchdog.clears_bar(arm, k, total)
     if total is None:
         return arm["verdict"] == "worse"
@@ -135,7 +138,7 @@ def watch(engine, cnt, i, minutes, rule):
     The autostop is tried when it pages (a standing approval reads AUTOSTOP_CHANCE then) and at each later look."""
     page = stop = None
     for m in watchdog_looks(minutes):
-        arm = engine.reading(*at(cnt, i, m))
+        arm = engine.reading(*at(cnt, i, m), require_interval=rule == "now")
         k = watchdog.look(m * 60, arm)                # the watchdog's own count: from the first look that could judge
         if page is None and acts(rule, arm, k):
             page = m
@@ -167,7 +170,7 @@ def canary(engine, rng, n) -> dict:
                     row[f"stopped_{r}"] = sum(s is not None for _, s in got) / n
                     tot[r]["paged"] += sum(p is not None for p, _ in got)
                     tot[r]["stopped"] += sum(s is not None for _, s in got)
-                once = sum(engine.verdict(*at(cnt, i, HOUR)) == "worse" for i in range(n))
+                once = sum(engine.verdict(*at(cnt, i, HOUR), require_interval=False) == "worse" for i in range(n))
                 row["once_at_end"], once_all = once / n, once_all + once
                 rows.append(row)
     total = n * len(rows)
@@ -180,8 +183,8 @@ def canary(engine, rng, n) -> dict:
 def incident(engine, rng, n) -> dict:
     """Two flags changed minutes apart, one with a real bug. The incident is read 2, 5 or 10 minutes after the second
     change. Rules: blame the newest change (what a timing-only kill switch does); Hypocenter's G9 on each flag."""
-    out = {"newest": {"right": 0, "innocent": 0}, "hypocenter": {"right": 0, "innocent": 0, "both": 0, "timing_only": 0,
-                                                                "nothing": 0},
+    blank = lambda: {"right": 0, "innocent": 0, "both": 0, "timing_only": 0, "nothing": 0}  # noqa: E731
+    out = {"newest": {"right": 0, "innocent": 0}, "hypocenter": blank(), "hypocenter_5pct": blank(),
            "watchdog_minutes": {r: [] for r in RULES}, "watchdog_stopped": {r: 0 for r in RULES},
            "experiments": 0, "cells": []}
     for share in SHARES:
@@ -197,23 +200,24 @@ def incident(engine, rng, n) -> dict:
                 for i in range(n):
                     t_g, t_d = max(0, -gap[i]), max(0, gap[i])   # experiment ages count from each change
                     now = max(t_g, t_d) + read[i]
-                    vg = engine.verdict(*at(g, i, now - t_g))
-                    vd = engine.verdict(*at(d, i, now - t_d))
                     newest_is_guilty = gap[i] < 0               # the decoy changed first
                     out["newest"]["right" if newest_is_guilty else "innocent"] += 1
-                    h = out["hypocenter"]
-                    if vg == "worse" and vd == "worse":
-                        h["both"] += 1
-                    elif vg == "worse":
-                        h["right"] += 1
-                        cell["right"] += 1
-                    elif vd == "worse":
-                        h["innocent"] += 1
-                        cell["innocent"] += 1
-                    elif "not_enough_data" in (vg, vd):
-                        h["timing_only"] += 1                   # G9 passes on timing and path evidence, and says so
-                    else:
-                        h["nothing"] += 1                       # both cleared by their experiments
+                    for key, need in (("hypocenter", True), ("hypocenter_5pct", False)):
+                        vg = engine.verdict(*at(g, i, now - t_g), require_interval=need)
+                        vd = engine.verdict(*at(d, i, now - t_d), require_interval=need)
+                        h = out[key]
+                        if vg == "worse" and vd == "worse":
+                            h["both"] += 1
+                        elif vg == "worse":
+                            h["right"] += 1
+                            cell["right"] += key == "hypocenter"
+                        elif vd == "worse":
+                            h["innocent"] += 1
+                            cell["innocent"] += key == "hypocenter"
+                        elif {"not_enough_data", "leaning_worse", "broken_split"} & {vg, vd}:
+                            h["timing_only"] += 1               # G9 passes on timing and path evidence, and says so
+                        else:
+                            h["nothing"] += 1                   # both cleared by their experiments
                     # the watchdog on the guilty canary alone: minutes from its rollout to the first page, per rule
                     for r in RULES:
                         page, stop = watch(engine, g, i, 30, r)
@@ -235,7 +239,7 @@ def incident(engine, rng, n) -> dict:
 def elsewhere(engine, rng, n) -> dict:
     """Two harmless flags rolled out, then a cause that isn't a flag raises everyone's failures alike (base 1% to 6%)
     from the second change on. Read 2, 5 or 10 minutes later. The newest change is always the wrong answer here."""
-    flags_blamed = timing_only = trials = 0
+    flags_blamed = timing_only = trials = blamed_5pct = 0
     for share in SHARES:
         engine.share = share
         for rate in TRAFFIC:
@@ -250,10 +254,11 @@ def elsewhere(engine, rng, n) -> dict:
                 b = [after_b[j][0, -1] for j in range(4)]
                 va, vb = engine.verdict(*a), engine.verdict(*b)
                 flags_blamed += "worse" in (va, vb)
-                timing_only += "worse" not in (va, vb) and "not_enough_data" in (va, vb)
+                timing_only += "worse" not in (va, vb) and bool({"not_enough_data", "leaning_worse", "broken_split"} & {va, vb})
+                blamed_5pct += "worse" in (engine.verdict(*a, require_interval=False), engine.verdict(*b, require_interval=False))
                 trials += 1
     return {"trials": trials, "experiments": 2 * trials, "newest_blamed": 1.0, "hypocenter_blamed": flags_blamed / trials,
-            "timing_only": timing_only / trials}
+            "hypocenter_blamed_5pct": blamed_5pct / trials, "timing_only": timing_only / trials}
 
 
 LOST = 0.9          # of the buggy variant's failing users, the share that crash before their exposure is recorded
@@ -307,28 +312,31 @@ def main() -> None:
     Path(a.json).write_text(json.dumps(res, indent=1, default=float) + "\n")
 
     c, inc, e = res["canary"], res["incident"], res["elsewhere"]
-    h, nw, T = inc["hypocenter"], inc["newest"], inc["trials"]
+    nw, T = inc["newest"], inc["trials"]
     pct = lambda x: f"{100 * x:.1f}%"  # noqa: E731
     print(f"Hypocenter blame eval: {res['experiments']:,} simulated experiments scored by Flagsmith's stats.py "
           f"(seed {a.seed}, {res['seconds']} s)\n")
     print(f"Harmless canary watched for an hour ({c['experiments']:,} experiments, {c['looks']} fresh looks):")
-    print(f"  Flagsmith's 5% at every look     paged {pct(c['paged_flat'])}, stopped on a standing approval {pct(c['stopped_flat'])}")
-    print(f"  the bar spent over the looks     paged {pct(c['paged_spent'])}, stopped on a standing approval {pct(c['stopped_spent'])}")
+    for r in RULES:
+        print(f"  {LABELS[r]:34} paged {pct(c[f'paged_{r}'])}, stopped on a standing approval {pct(c[f'stopped_{r}'])}")
     print(f"  read once, at the end            {pct(c['once_at_end'])}\n")
     print(f"Incident, two flags, one guilty ({T:,} incidents):")
     print(f"  blame the newest change          right {pct(nw['right'] / T)}, innocent flag blamed {pct(nw['innocent'] / T)}")
-    print(f"  Hypocenter (G9)                  right {pct(h['right'] / T)}, innocent flag blamed {pct((h['innocent'] + h['both']) / T)} "
-          f"({pct(h['both'] / T)} alongside the guilty one), too early (timing only) {pct(h['timing_only'] / T)}, "
-          f"both cleared {pct(h['nothing'] / T)}")
-    for r, label in (("flat", "Flagsmith's 5% at every look"), ("spent", "the bar spent over the looks")):
+    for key, label in (("hypocenter_5pct", "Hypocenter (G9), 5% alone"), ("hypocenter", "Hypocenter (G9), interval clear")):
+        h = inc[key]
+        print(f"  {label:32} right {pct(h['right'] / T)}, innocent flag blamed {pct((h['innocent'] + h['both']) / T)} "
+              f"({pct(h['both'] / T)} alongside the guilty one), not proven (timing only) {pct(h['timing_only'] / T)}, "
+              f"both cleared {pct(h['nothing'] / T)}")
+    for r in RULES:
         w = inc["watchdog"][r]
-        print(f"  watchdog, {label:28} caught the guilty canary within 30 min {pct(w['caught_in_30_min'])} "
+        print(f"  watchdog, {LABELS[r]:34} caught the guilty canary within 30 min {pct(w['caught_in_30_min'])} "
               f"(median {w['median_minutes']} min), stopped {pct(w['stopped_in_30_min'])}")
     print()
     print(f"Something else broke, two harmless flags changed ({e['trials']:,} incidents):")
     print(f"  blame the newest change          innocent flag blamed {pct(e['newest_blamed'])}")
-    print(f"  Hypocenter (G9)                  innocent flag blamed {pct(e['hypocenter_blamed'])}, "
-          f"too early (timing only) {pct(e['timing_only'])}")
+    print(f"  Hypocenter (G9), 5% alone        innocent flag blamed {pct(e['hypocenter_blamed_5pct'])}")
+    print(f"  Hypocenter (G9), interval clear  innocent flag blamed {pct(e['hypocenter_blamed'])}, "
+          f"not proven (timing only) {pct(e['timing_only'])}")
     lo = res["lost_exposures"]
     print(f"\nA buggy variant whose failing users crash before their exposure is recorded ({lo['trials']:,} experiments):")
     print(f"  without the split check          the guilty flag cleared {pct(lo['cleared_without_check'])}, "
