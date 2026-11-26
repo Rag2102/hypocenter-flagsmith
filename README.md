@@ -102,7 +102,7 @@ The script does what a person would do, the rollout and the approval, and otherw
 Add Hypocenter to Claude Code (or any MCP client) and ask for the rollout:
 
 ```bash
-claude mcp add hypocenter -- docker exec -i faultline-app-1 python -m faultline.mcp_server
+claude mcp add hypocenter -- docker compose --project-directory "$PWD" exec -T app python -m faultline.mcp_server   # in the repo folder
 claude mcp add --transport http flagsmith http://localhost:8001/mcp --header "Authorization: Api-Key <key>"
 ```
 

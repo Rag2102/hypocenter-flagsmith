@@ -133,7 +133,7 @@ get v2. When the MCP server can't be reached, the identities decide alone, and t
 Claude Code can use both servers:
 
 ```bash
-claude mcp add hypocenter -- docker exec -i faultline-app-1 python -m faultline.mcp_server
+claude mcp add hypocenter -- docker compose --project-directory "$PWD" exec -T app python -m faultline.mcp_server   # in the repo folder
 claude mcp add --transport http flagsmith http://localhost:8001/mcp --header "Authorization: Api-Key <key>"
 ```
 

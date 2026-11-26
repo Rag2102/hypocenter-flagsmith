@@ -85,7 +85,7 @@ flagsmith-up:     ## self-hosted Flagsmith (open source, Experimentation on), bo
 SHOP = docker compose -f flagsmith/docker-compose.shop.yml -p hypo-shop
 
 flagsmith-demo: flagsmith-up   ## the whole story, live: a real bug behind a flag, real alerts, verdict, approval, recovery
-	docker exec faultline-app-1 python -c "from faultline import seed; seed.build('kestrel', force=True)"
+	$(LINKED) exec -T app python -c "from faultline import seed; seed.build('kestrel', force=True)"
 	$(SHOP) up -d --build
 	# fresh monitoring for every run: rule files are read at start, and Alertmanager's notification log would treat
 	# this run's alerts as repeats of the last run's (repeat_interval) and never page
@@ -93,13 +93,13 @@ flagsmith-demo: flagsmith-up   ## the whole story, live: a real bug behind a fla
 	cd flagsmith && .venv/bin/python demo_incident.py
 
 flagsmith-canary: flagsmith-up   ## a 5% canary: monitoring stays quiet, the guardrail watchdog catches it from Flagsmith
-	docker exec faultline-app-1 python -c "from faultline import seed; seed.build('kestrel', force=True)"
+	$(LINKED) exec -T app python -c "from faultline import seed; seed.build('kestrel', force=True)"
 	$(SHOP) up -d --build
 	$(SHOP) up -d --force-recreate prometheus alertmanager
 	cd flagsmith && .venv/bin/python demo_incident.py canary $(if $(AUTOSTOP),autostop,)
 
 flagsmith-segment: flagsmith-up   ## one country breaks (v2's yen bug): Japan pages, the fix is a segment override for Japan only
-	docker exec faultline-app-1 python -c "from faultline import seed; seed.build('kestrel', force=True)"
+	$(LINKED) exec -T app python -c "from faultline import seed; seed.build('kestrel', force=True)"
 	V2_BUG=currency $(SHOP) up -d --build
 	SEGMENT_RULES=segment-alerts.yml $(SHOP) up -d --force-recreate prometheus alertmanager
 	cd flagsmith && .venv/bin/python demo_incident.py segment
