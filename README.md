@@ -19,7 +19,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-333%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-335%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 **Contents:** [What happened in our runs](#what-happened-in-our-runs) · [Try it](#try-it) ·
@@ -50,7 +50,8 @@ Rollout to approved fix took 125 s. With everyone on v2 over the same window, ab
 
 ## What happened in our runs
 
-Every run below was on self-hosted Flagsmith, on 22 Nov 2026 unless it says otherwise, and is logged step by step in
+Every run below was on self-hosted Flagsmith except the one on **Flagsmith cloud**, on 22 Nov 2026 unless it says
+otherwise, and is logged step by step in
 [flagsmith/FINDINGS.md](flagsmith/FINDINGS.md).
 
 | Run | What happened |
@@ -64,6 +65,7 @@ Every run below was on self-hosted Flagsmith, on 22 Nov 2026 unless it says othe
 | **A kill switch that didn't kill**<br>`make flagsmith-drift` | The flag read *off*, but **100 of 100** sampled users still got it. The audit named the running 50/50 experiment and the fix. |
 | **A flag that remembers**<br>after the canary fix | Flagsmith now shows the tag **INC-501 · 22 Nov** on the flag. The next rollout at 20% was **refused**: 5% or less, unless a person overrides. |
 | **A project it had never seen**<br>`make connect`, Northwind | Polling saw the flag change **15 s** later. Confirmed **9 of 9** with no experiment. In read-only mode it **wrote nothing** to Flagsmith. |
+| **On Flagsmith cloud**<br>`make northwind-cloud`, 26 Nov | The same project on Flagsmith cloud's free plan, with an organisation API key. Cloud's environments use **feature versioning**, which refuses the usual flag update, so the fix now publishes a new version of the flag. Confirmed **9 of 9**; after approval **200 of 200** users were served off, then verified. The fix for one country worked there too: **100 of 100** JP users off, **100 of 100** US users kept the flag. Flagsmith's hosted MCP server answered with **54** tools. |
 | **Planted faults with decoys**<br>`python -m faultline.eval` | The planted change ranked first in **<!-- claim:planted.range -->94.5–96.8%<!-- /claim -->** of held-out seeds. "Blame the most recent change" gets 50%. |
 
 ## Try it
@@ -405,7 +407,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->333<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->335<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 ```
 

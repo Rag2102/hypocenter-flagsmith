@@ -21,7 +21,7 @@ APP     = docker compose run --rm app
 SUITES  = --suites re2,re3 --systems ob,ss,tt
 BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/baselines:/b:ro" faultline-baselines
 
-.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind
+.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud
 
 eval: up data signals faultline baselines compare
 
@@ -150,6 +150,19 @@ northwind:
 	  FLAGSMITH_PROJECT_NAME="Northwind Search" FLAGSMITH_ENVIRONMENT_NAME=prod READ_ONLY=$(READ_ONLY)
 	$(MAKE) connect-up
 	cd flagsmith && .venv/bin/python second_project.py run
+
+# The same on Flagsmith cloud, in your own organisation: KEY_FILE holds FLAGSMITH_API_KEY=<organisation admin key>.
+# It creates project "Northwind Search" there. READ_ONLY=1 for the read-only path.
+KEY_FILE ?= $(HOME)/.hypocenter-cloud.env
+CLOUD_PY = set -a && . $(KEY_FILE) && set +a && cd flagsmith && SSL_CERT_FILE=$$(.venv/bin/python -m certifi) \
+  NORTHWIND_URL=https://api.flagsmith.com TENANT=my_northwind_cloud .venv/bin/python second_project.py
+northwind-cloud:
+	$(CLOUD_PY) setup
+	set -a && . $(KEY_FILE) && set +a && $(MAKE) connect FLAGSMITH_URL=https://api.flagsmith.com \
+	  SERVICES=flagsmith/northwind.services.yml FLAGSMITH_PROJECT_NAME="Northwind Search" FLAGSMITH_ENVIRONMENT_NAME=prod \
+	  TENANT=northwind_cloud READ_ONLY=$(READ_ONLY)
+	$(MAKE) connect-up
+	$(CLOUD_PY) run
 
 INC ?= INC-302
 live-run:   ## the four agents played by Claude on one incident; needs ANTHROPIC_API_KEY, spends tokens

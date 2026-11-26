@@ -22,17 +22,26 @@ run    does what people would do and watches the rest:
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fs import login
+import fs as fs_module
+from fs import FS, login
 
 HERE = Path(__file__).resolve().parent
-HYPO, TENANT = "http://localhost:8090", "my_northwind_search"
-fs = login()
+HYPO, TENANT = "http://localhost:8090", os.environ.get("TENANT") or "my_northwind_search"
+# NORTHWIND_URL=https://api.flagsmith.com with FLAGSMITH_API_KEY (an organisation admin key) runs the same on
+# Flagsmith cloud, in the key's own organisation (make northwind-cloud). Otherwise: the local self-hosted Flagsmith.
+CLOUD = os.environ.get("NORTHWIND_URL", "").rstrip("/")
+if CLOUD:
+    fs_module.BASE = CLOUD
+    fs = FS(api_key=os.environ["FLAGSMITH_API_KEY"])
+else:
+    fs = login()
 t0 = time.time()
 
 
@@ -70,6 +79,13 @@ CACHE = HERE / "northwind.json.cache"
 
 
 def project():
+    if CLOUD:   # the key belongs to one organisation: the project goes there
+        st, orgs = fs.get("/api/v1/organisations/")
+        if st != 200 or not rows(orgs):
+            raise SystemExit(f"the API key can't list its organisation ({st}): {orgs}")
+        org = rows(orgs)[0]
+        return ensure(f"/api/v1/projects/?organisation={org['id']}", "/api/v1/projects/",
+                      {"name": "Northwind Search", "organisation": org["id"]}, name="Northwind Search")
     org = ensure("/api/v1/organisations/", "/api/v1/organisations/", {"name": "Northwind"}, name="Northwind")
     return ensure(f"/api/v1/projects/?organisation={org['id']}", "/api/v1/projects/",
                   {"name": "Northwind Search", "organisation": org["id"]}, name="Northwind Search")
@@ -78,7 +94,9 @@ def project():
 def setup():
     p = project()
     old = json.load(open(CACHE)) if CACHE.exists() else {}
-    if old.get("org") != p["organisation"] or not old.get("admin_api_key"):
+    if CLOUD:
+        pass        # the cloud key is yours, in ~/.hypocenter-cloud.env: nothing to create or cache
+    elif old.get("org") != p["organisation"] or not old.get("admin_api_key"):
         st, k = fs.post(f"/api/v1/organisations/{p['organisation']}/master-api-keys/", {"name": "hypocenter", "is_admin": True})
         if st not in (200, 201):
             raise SystemExit(f"API key failed {st}: {k}")
@@ -104,7 +122,16 @@ def flag_state(p, env_key, name):
 
 def set_flag(p, env_key, name, on):
     s = flag_state(p, env_key, name)
-    st, r = fs.patch(f"/api/v1/environments/{env_key}/featurestates/{s['id']}/", {"enabled": on})
+    st, e = fs.get(f"/api/v1/environments/{env_key}/")
+    if st == 200 and e.get("use_v2_feature_versioning"):   # Flagsmith cloud's default: publish a new version
+        v = s.get("feature_state_value")
+        st, r = fs.post(f"/api/v1/environments/{e['id']}/features/{s['feature']}/versions/", {
+            "publish_immediately": True, "feature_states_to_update": [{
+                "feature_segment": None, "enabled": on,
+                "feature_state_value": {"type": "unicode", "string_value": None if v is None else str(v)}}]})
+        st = 200 if st == 201 else st
+    else:
+        st, r = fs.patch(f"/api/v1/environments/{env_key}/featurestates/{s['id']}/", {"enabled": on})
     if st != 200:
         raise SystemExit(f"turning {name} {'on' if on else 'off'} failed {st}: {r}")
 
@@ -119,12 +146,14 @@ def next_tick(after):
     raise SystemExit("the watchdog never looked: is Hypocenter running with connect.env (make connect-up)?")
 
 
-def alerts(status, at):
-    for svc, dt in (("search-api", -20), ("web", 0)):
+def alerts(status, at, changed=0):
+    """search-api pages first, web 20 s later. The first page never starts before the flag changed (`changed`): on
+    Flagsmith cloud a write takes a few seconds, and a failure that began before the change can't be its fault."""
+    for svc, start in (("search-api", max(at - 20, changed + 2)), ("web", at)):
         hypo("POST", f"/api/{TENANT}/alerts/alertmanager", {"status": status, "alerts": [{
             "status": status, "labels": {"alertname": "HighErrorRate", "service": svc, "severity": "critical"},
             "annotations": {"summary": f"{svc} 5xx above 5% (posted by hand: no Northwind workload here)"},
-            "startsAt": iso(at + dt), "endsAt": iso(time.time()) if status == "resolved" else "0001-01-01T00:00:00Z",
+            "startsAt": iso(start), "endsAt": iso(time.time()) if status == "resolved" else "0001-01-01T00:00:00Z",
             "fingerprint": f"northwind-{svc}"}]})
 
 
@@ -144,14 +173,15 @@ def run():
 
     t_on = time.time()
     set_flag(p, ek, "search_v3", True)
+    t_set = time.time()
     say(1, "a person turned search_v3 on in Flagsmith (prod)")
     w = next_tick(t_on)
     say(2, f"Hypocenter looked {w['poll']['at'] - t_on:.0f} s later (polling, no webhook)")
 
     time.sleep(5)
     t_alert = time.time()
-    alerts("firing", t_alert)
-    say(3, "alerts posted by hand: search-api, and web 20 s after it")
+    alerts("firing", t_alert, t_set)
+    say(3, "alerts posted by hand: search-api, then web")
     incs = [i for i in hypo("GET", f"/api/{TENANT}/incidents") if i["status"] != "resolved"]
     if not incs:
         raise SystemExit("no incident opened")
@@ -177,8 +207,8 @@ def run():
     if read_only:
         if not state_now:
             raise SystemExit("read-only, but the flag changed: Hypocenter wrote to Flagsmith")
-        t_off = time.time()
         set_flag(p, ek, "search_v3", False)
+        t_off = time.time()     # after the write: on Flagsmith cloud it takes seconds, and a poll mid-write sees nothing
         say(5, "the person turned search_v3 off in Flagsmith, as Hypocenter said")
         next_tick(t_off)
         a = next(x for x in hypo("GET", f"/api/{TENANT}/incidents/{iid}")["actions"] if x["id"] == act["id"])
@@ -187,7 +217,7 @@ def run():
         raise SystemExit("read-write, but the flag is still on")
 
     time.sleep(3)
-    alerts("resolved", t_alert)
+    alerts("resolved", t_alert, t_set)
     a = next(x for x in hypo("GET", f"/api/{TENANT}/incidents/{iid}")["actions"] if x["id"] == act["id"])
     say(6, f"alerts resolved: verified {a['verified']} ({a['verification']})")
     hypo("POST", f"/api/{TENANT}/incidents/{iid}/resolve", {"lesson": "search_v3 broke search-api: turned it off.",

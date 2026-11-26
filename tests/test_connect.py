@@ -51,6 +51,7 @@ class FakeFlagsmith:
         self.identities = []     # [{"identifier": ..., "traits": {...}}], oldest first, as the admin API lists them
         self.segments = []       # [{"id", "name", "rules"}]
         self.overrides = {}      # feature id -> [{"segment", "priority", "enabled", "value"}]
+        self.versioned = False   # v2 feature versioning, as new environments on Flagsmith cloud have
         self.states = {fid: {"id": 900 + fid, "feature": fid, "enabled": False, "feature_state_value": "",
                              "identity": None, "feature_segment": None, "multivariate_feature_state_values": [],
                              "updated_at": _iso(time.time() - 3600)} for fid in self.features}
@@ -117,6 +118,20 @@ class FakeFlagsmith:
             if q.get("feature"):
                 rows = [r for r in rows if r["feature"] == int(q["feature"][0])]
             return 200, {"count": len(rows), "next": None, "results": rows}
+        if method == "GET" and p == "/api/v1/environments/nw-prod/":
+            return 200, {"id": 70, "api_key": "nw-prod", "use_v2_feature_versioning": self.versioned}
+        if self.versioned and (method == "PATCH" and "/featurestates/" in p or p.endswith("/create-segment-override/")):
+            return 400, {"detail": "This environment uses v2 feature versioning. Use the environment feature version "
+                                   "endpoint instead."}
+        if method == "POST" and p.startswith("/api/v1/environments/70/features/") and p.endswith("/versions/"):
+            fid = int(p.split("/")[6])
+            for u in body.get("feature_states_to_update") or []:
+                self.states[fid].update(enabled=u["enabled"], updated_at=_iso())
+            for c in body.get("feature_states_to_create") or []:
+                self.overrides.setdefault(fid, []).append({
+                    "segment": c["feature_segment"]["segment"], "priority": c["feature_segment"]["priority"],
+                    "enabled": c["enabled"], "value": (c.get("feature_state_value") or {}).get("string_value", "")})
+            return 201, {"uuid": "v-1", "published": body.get("publish_immediately", False)}
         if method == "PATCH" and p.startswith("/api/v1/environments/nw-prod/featurestates/"):
             row = next(r for r in self.states.values() if r["id"] == int(p.rstrip("/").split("/")[-1]))
             row.update(body, updated_at=_iso())
@@ -161,6 +176,8 @@ def fake(monkeypatch, tmp_path):
     f = FakeFlagsmith()
     monkeypatch.setattr(flagsmith, "_http", f)
     monkeypatch.setattr(flagsmith, "_audit_hidden", {})
+    monkeypatch.setattr(flagsmith, "_versioned_envs", {})
+    monkeypatch.setattr(flagsmith, "_env_ids", {})
     Graph(TENANT).drop()
     yield f
     Graph(TENANT).drop()
@@ -274,6 +291,38 @@ def test_on_any_project_a_flag_is_blamed_and_turned_off_without_any_experiment(f
     assert out["flagsmith"]["how"] == "turned the flag off for everyone" and out["flagsmith"]["applied"] is True
     assert ("PATCH", "/api/v1/environments/nw-prod/featurestates/1001/", {"enabled": False}) in fake.calls
     assert out["applied"]["state"] == "APPLIED" and "Flagsmith reports" in out["applied"]["detail"]
+
+
+def test_on_flagsmith_clouds_versioned_environments_the_fix_publishes_a_new_version(fake, tmp_path):
+    """New environments on Flagsmith cloud use v2 feature versioning: the old PATCH is refused with 400 (found on
+    Flagsmith cloud, 26 Nov 2026). The fix publishes a new version of the flag instead, and is checked the same way."""
+    from faultline import api
+    fake.versioned = True
+    _connect(tmp_path)
+    flagsmith.poll_changes()
+    fake.flip("search_v3", True, at=time.time() - 90)
+    assert flagsmith.poll_changes()["changes"]
+    client = TestClient(api.app)
+    iid = _incident(client, TENANT)
+    aid, out = _approve(client, TENANT, iid)
+    assert out["flagsmith"]["applied"] is True and out["flagsmith"]["served"] == {"off": 200}
+    pub = next(c for c in fake.calls if c[1] == "/api/v1/environments/70/features/101/versions/")
+    assert pub[2]["publish_immediately"] and pub[2]["feature_states_to_update"][0]["enabled"] is False
+    assert pub[2]["feature_states_to_update"][0]["feature_segment"] is None
+    assert not any(m == "PATCH" and "/featurestates/" in p for m, p, _ in fake.calls)
+    assert out["applied"]["state"] == "APPLIED"
+
+
+def test_on_a_versioned_environment_the_fix_for_one_segment_is_a_new_version_too(fake, tmp_path):
+    fake.versioned = True
+    _connect(tmp_path)
+    fake.flip("search_v3", True)
+    r = flagsmith.disable_for_segment("search_v3", None, {"trait": "country", "value": "JP", "others": ["JP", "US"]}, "INC-9")
+    assert r["applied"] is True and r["served"] == {"off": 100} and r["outside"]["served"] == {"on": 100}
+    pub = next(c for c in fake.calls if c[1] == "/api/v1/environments/70/features/101/versions/")
+    made = pub[2]["feature_states_to_create"][0]
+    assert made["feature_segment"]["priority"] == 0 and made["enabled"] is False
+    assert not any(p.endswith("/create-segment-override/") for _, p, _ in fake.calls)
 
 
 def test_read_only_the_person_makes_the_change_and_hypocenter_checks_it_landed(fake, tmp_path):

@@ -106,11 +106,21 @@ is when its condition began, about a minute before Alertmanager sends it.
 3. **Start** a Flagsmith experiment: control for everyone else, the variant at `percent`, and `metric` as a guardrail
    (`not_increase`).
 
+## Feature versioning (Flagsmith cloud)
+
+New environments on Flagsmith cloud use v2 feature versioning: a flag changes only by publishing a new version of it,
+and the older `PATCH .../featurestates/` and `create-segment-override` calls are refused with 400. Hypocenter reads
+`use_v2_feature_versioning` from the environment and, when it's on, makes each fix one published version
+(`POST /api/v1/environments/{id}/features/{id}/versions/`, `publish_immediately`): the flag turned off with
+`feature_states_to_update`, or a segment override added with `feature_states_to_create`. Checked on Flagsmith cloud
+with `make northwind-cloud` ([FINDINGS](../flagsmith/FINDINGS.md#on-flagsmith-cloud-26-nov-2026)).
+
 ## Flagsmith's own MCP server
 
 `make flagsmith-up` runs `flagsmith/flagsmith-mcp` beside Flagsmith, on `:8001/mcp` (54 tools on open-source
 Flagsmith). `make connect` uses `https://mcp.flagsmith.com` for the cloud, or `MCP_URL=...` for yours. It
-authenticates with the same organisation API key.
+authenticates with the same organisation API key. On Flagsmith cloud (26 Nov 2026) the hosted server answered with 54
+tools and confirmed the fix: "search_v3 is off in the environment".
 
 Hypocenter uses it for one step, the second check that a fix landed (`faultline/flagsmith_mcp.py`):
 - With an experiment, `get_experiment` should show the guilty variant at 0%.

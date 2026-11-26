@@ -459,3 +459,41 @@ the verified recovery. The cost card: 146 users got v2 and 12 failed.
 - `new_payment_flow`: it caused 2 incidents before, read back from its Flagsmith tags (`INC-501 · 22 Nov`,
   `INC-501 · 25 Nov`), so roll it out guarded from 5%; and payments is the #2 chokepoint;
 - `checkout_copy_v2`: checkout is the #1 chokepoint.
+
+
+## On Flagsmith cloud (26 Nov 2026)
+
+The bring-your-own path, on Flagsmith cloud's free plan: a new organisation, an organisation API key, and
+`make northwind-cloud`. It creates project *Northwind Search* there (the same flags as the self-hosted Northwind run),
+connects it with `make connect FLAGSMITH_URL=https://api.flagsmith.com`, and runs one incident. As before, only the
+alerts are posted by hand.
+
+| Step | Result |
+|---|---|
+| `make connect` | 3 flags found, 2 mapped (one by description, one by tag). Polling, no public URL. Flagsmith's hosted MCP server at `mcp.flagsmith.com` answered with **54 tools** |
+| A flag turned on | seen by polling **16 s** later |
+| Alerts on search-api, then web | `search_v3` guilty, **9 of 9** checks, no experiment |
+| A person approves | Hypocenter publishes a new version of the flag, off; **200 of 200** sampled users served off; the hosted MCP server says "search_v3 is off in the environment" |
+| Alerts resolve | verified. Flagsmith shows a Healthy event and a tag per incident, such as `INC-502 · 26 Nov`, with the story |
+| Read-only (`READ_ONLY=1`) | Hypocenter wrote nothing; the person turned the flag off, and a poll marked the fix landed |
+| The fix for one country (called directly, with the flag on) | a segment and an override at priority 0, as a new version: **100 of 100** `country = JP` users off, **100 of 100** US users kept the flag |
+
+**What cloud found in Hypocenter, all fixed:**
+- **Every flag write was refused.** New environments on Flagsmith cloud use v2 feature versioning. There a flag changes
+  only by publishing a new version of it (`POST /environments/{id}/features/{id}/versions/` with
+  `publish_immediately`); `PATCH .../featurestates/` and `create-segment-override` answer 400, "This environment uses
+  v2 feature versioning". Self-hosted environments don't have it on by default, so no local run had met it. Hypocenter
+  now reads `use_v2_feature_versioning` and publishes a version for both the fix for everyone and the fix for one
+  segment. Tests: `test_on_flagsmith_clouds_versioned_environments_the_fix_publishes_a_new_version` and
+  `test_on_a_versioned_environment_the_fix_for_one_segment_is_a_new_version_too`. Experiments on a versioned
+  environment weren't tried: on cloud they need a data warehouse connected.
+- **Approving took 67 s.** Checking what 200 users are served meant 200 requests to Flagsmith one after another,
+  about a third of a second each over the internet. They now run 16 at a time (`HYPOCENTER_SERVED_WORKERS`): **11 s**.
+- **A plain on/off flag was counted as served "None"** when on. It's "on" now.
+
+**What the run script got wrong, fixed:** it read the clock before writing the flag, and a cloud write takes a few
+seconds. So its first alert was dated 5 s before Flagsmith's own time for the change, and Hypocenter rightly refused
+to blame a change that came after the failure began: the first run blamed nothing. The script now dates the alerts
+from after the write. (Clock skew against Flagsmith cloud was under 1 s.) The incident from that run was closed with no
+cause, and that tenant then remembered search-api failing on its own: the next run there scored 8 of 9, with that as a
+rival. A fresh tenant scored 9 of 9, twice.

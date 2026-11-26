@@ -9,7 +9,8 @@ sent anywhere but your own Flagsmith.
 ## What you need
 
 - **Docker** (Docker Desktop is fine) and `make`, `git` and `curl`.
-- **A Flagsmith project with at least one flag.** Flagsmith cloud (the free plan) or self-hosted both work.
+- **A Flagsmith project with at least one flag.** Flagsmith cloud (the free plan) or self-hosted both work; both
+  were checked end to end on 26 Nov 2026.
   **Use a test project or a test environment**, not production. In the default mode an approved fix really turns the
   flag off.
 - **An organisation API key.** In Flagsmith: *Organisation Settings → API Keys → Create API key*. It's only written

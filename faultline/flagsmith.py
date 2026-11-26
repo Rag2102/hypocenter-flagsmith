@@ -734,6 +734,9 @@ def _experiment_on(feature_id: int) -> dict | None:
     return live[0] if live else None
 
 
+SERVED_WORKERS = int(os.environ.get("HYPOCENTER_SERVED_WORKERS", "16"))
+
+
 def served(feature: str, sample: int = 200, prefix: str = "hypocenter-verify", traits: dict | None = None) -> dict:
     """What users are actually served now: evaluate the flag for a sample of identities through the same flags API
     the services use. The strongest check that a fix landed: not a setting read back, the value people get. With
@@ -741,17 +744,29 @@ def served(feature: str, sample: int = 200, prefix: str = "hypocenter-verify", t
     env = cfg()["environment"]
     if cfg()["read_only"]:
         return {"ok": False, "status": 403, "reason": "read-only: evaluating identities would create them in Flagsmith"}
-    counts: dict[str, int] = {}
-    for i in range(sample):
+    def one(i: int) -> tuple[int, str | None]:
         if traits:
             st, r = _call("POST", "/api/v1/identities/", {"identifier": f"{prefix}-{i}", "traits": [
                 {"trait_key": k, "trait_value": v} for k, v in traits.items()]}, auth=False, headers={"X-Environment-Key": env})
         else:
             st, r = _call("GET", f"/api/v1/identities/?identifier={prefix}-{i}", auth=False, headers={"X-Environment-Key": env})
         if st != 200:
-            return {"ok": False, "status": st}
+            return st, None
         flag = next((f for f in (r or {}).get("flags", []) if (f.get("feature") or {}).get("name") == feature), None)
-        k = "off" if not flag or not flag.get("enabled") else str(flag.get("feature_state_value"))
+        if not flag or not flag.get("enabled"):
+            return st, "off"
+        v = flag.get("feature_state_value")
+        return st, "on" if v in (None, "") else str(v)     # a plain on/off flag has no value
+
+    # in parallel: one at a time, 200 users over the internet to Flagsmith cloud took about a minute (26 Nov 2026)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=SERVED_WORKERS) as pool:
+        got = list(pool.map(one, range(sample)))
+    bad = next((st for st, _ in got if st != 200), None)
+    if bad is not None:
+        return {"ok": False, "status": bad}
+    counts: dict[str, int] = {}
+    for _, k in got:
         counts[k] = counts.get(k, 0) + 1
     return {"ok": True, "sample": sample, "served": counts}
 
@@ -801,7 +816,10 @@ def disable_flag(feature: str, arm: str | None = None) -> dict:
         row = next((x for x in _rows(states) if x.get("identity") is None and x.get("feature_segment") is None), None)
         if not row:
             return {"applied": False, "reason": "no environment-wide state for the flag"}
-        st, _ = _call("PATCH", f"/api/v1/environments/{env}/featurestates/{row['id']}/", {"enabled": False})
+        if _versioned():    # v2 feature versioning: a change is a new published version of the flag
+            st, _ = _publish_version(f["id"], update=[_off(row)])
+        else:
+            st, _ = _call("PATCH", f"/api/v1/environments/{env}/featurestates/{row['id']}/", {"enabled": False})
         how, control = "turned the flag off for everyone", "off"
     now = served(feature)
     bad = {k: n for k, n in (now.get("served") or {}).items() if k != control}
@@ -815,6 +833,45 @@ def disable_flag(feature: str, arm: str | None = None) -> dict:
 
 
 _env_ids: dict[str, int] = {}
+_versioned_envs: dict[str, bool] = {}
+
+
+def _versioned() -> bool:
+    """Whether the environment uses Flagsmith's v2 feature versioning (new environments on Flagsmith cloud do). There a
+    flag changes only by publishing a new version of it: PATCH .../featurestates/ and create-segment-override are
+    refused with 400."""
+    env = cfg()["environment"]
+    if env not in _versioned_envs:
+        st, e = _call("GET", f"/api/v1/environments/{env}/")
+        if st != 200 or not isinstance(e, dict):
+            return False
+        _versioned_envs[env], _env_ids[env] = bool(e.get("use_v2_feature_versioning")), e["id"]
+    return _versioned_envs[env]
+
+
+def _publish_version(fid: int, update: list | None = None, create: list | None = None) -> tuple[int, object]:
+    """One change to a flag in a versioned environment, published at once: `update` the environment-wide state (or an
+    existing segment override), `create` new segment overrides."""
+    return _call("POST", f"/api/v1/environments/{_env_id()}/features/{fid}/versions/",
+                 {"publish_immediately": True, "feature_states_to_update": update or [], "feature_states_to_create": create or []})
+
+
+def _value(v) -> dict:
+    """A flag value in the shape Flagsmith's write serializers take."""
+    if isinstance(v, bool):
+        return {"type": "bool", "boolean_value": v}
+    if isinstance(v, int):
+        return {"type": "int", "integer_value": v}
+    return {"type": "unicode", "string_value": None if v is None else str(v)}
+
+
+def _off(row: dict) -> dict:
+    """The environment-wide state `row`, turned off, with its value and variant split kept as they are."""
+    return {"feature_segment": None, "enabled": False, "feature_state_value": _value(row.get("feature_state_value")),
+            "multivariate_feature_state_values": [
+                {"multivariate_feature_option": m["multivariate_feature_option"],
+                 "percentage_allocation": m["percentage_allocation"]}
+                for m in row.get("multivariate_feature_state_values") or []]}
 
 
 def _env_id() -> int | None:
@@ -1121,7 +1178,11 @@ def disable_for_segment(feature: str, arm: str | None, seg: dict, incident_id: s
     body = {"enabled": control is not None, "feature_segment": {"segment": sg["id"], "priority": 0}}
     if control is not None:
         body["feature_state_value"] = {"type": "unicode", "string_value": str(control)}
-    st, ov = _call("POST", f"/api/v1/environments/{env}/features/{f['id']}/create-segment-override/", body)
+    if _versioned():
+        body.setdefault("feature_state_value", _value(None))
+        st, ov = _publish_version(f["id"], create=[body])
+    else:
+        st, ov = _call("POST", f"/api/v1/environments/{env}/features/{f['id']}/create-segment-override/", body)
     if st not in (200, 201) and "already" not in json.dumps(ov).lower():
         return {"applied": False, "status": st, "feature": feature, "reason": f"segment override refused: HTTP {st} {str(ov)[:200]}"}
     then = "off" if control is None else str(control)
