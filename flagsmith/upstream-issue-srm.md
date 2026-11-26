@@ -1,4 +1,8 @@
-# Draft issue for github.com/Flagsmith/flagsmith (for you to post; not posted)
+# Draft issue for github.com/Flagsmith/flagsmith (not posted: already filed)
+
+**Already reported:** [Flagsmith/flagsmith#9128](https://github.com/Flagsmith/flagsmith/issues/9128) (26 Nov 2026), with a
+parked fix in [#8798](https://github.com/Flagsmith/flagsmith/pull/8798). Don't file this again. If anything, the
+"Why it matters" numbers below could go in a comment on #9128.
 
 **Title:** Experiment results never include a sample ratio check when the split is set on the experiment's rollout
 

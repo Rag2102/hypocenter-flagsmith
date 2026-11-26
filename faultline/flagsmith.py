@@ -468,7 +468,8 @@ def split_check(payload: dict | None, shares: dict[str, float] | None) -> dict |
     """Were users split as the experiment says? Flagsmith's own srm_p_value when it computed one. It often doesn't: its
     check reads the split from the environment's default allocation (a TODO in its code says so), and an experiment
     that sets its split on the experiment's own rollout, as Hypocenter's do, gets none (seen on every experiment on
-    26 Nov 2026). Then the same test here, on the identities per variant and the experiment's own split."""
+    26 Nov 2026; Flagsmith issue #9128, fix parked in #8798). Then the same test here, on the identities per variant
+    and the experiment's own split."""
     if not payload:
         return None
     if payload.get("srm_p_value") is not None:

@@ -544,7 +544,8 @@ identities a minute are caught every time, as fast as before.
 **A split that lies, found and fixed.** An experiment can only be trusted if users were split as it says. Flagsmith
 checks that (sample ratio mismatch, `srm_p_value` in every result), but on every experiment we made it returned
 nothing: its check reads the split from the environment's default allocation (a TODO in its code says it should read
-the experiment's), and an experiment that sets its split on its own rollout, as Hypocenter's do, gets none. So a
+the experiment's), and an experiment that sets its split on its own rollout, as Hypocenter's do, gets none. Reported upstream as [#9128](https://github.com/Flagsmith/flagsmith/issues/9128); a fix is parked in
+[#8798](https://github.com/Flagsmith/flagsmith/pull/8798). So a
 variant whose failing users crash before their exposure is sent looks healthy: they vanish from it, and in the
 simulation its experiment cleared the guilty flag 45.9% of the time (90% of the failing users lost, 10 and 40 times the
 base rate, read 10 minutes in). Hypocenter now uses Flagsmith's p when there is one, and otherwise runs the same
