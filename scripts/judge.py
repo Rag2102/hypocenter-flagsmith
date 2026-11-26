@@ -103,6 +103,9 @@ def handler(rec: dict):
                 if isinstance(body, str) and "json" not in r["type"]:
                     return self._send(r["status"], body.encode(), r["type"] or "text/plain; charset=utf-8")
                 return self._json(r["status"], body)
+            if path == "/favicon.ico":                   # the pages carry their icon inline
+                self.send_response(204)
+                return self.end_headers()
             if path == "/":
                 self.send_response(302)
                 self.send_header("location", "/app")
