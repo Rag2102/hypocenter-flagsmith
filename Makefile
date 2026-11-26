@@ -21,7 +21,7 @@ APP     = docker compose run --rm app
 SUITES  = --suites re2,re3 --systems ob,ss,tt
 BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/baselines:/b:ro" faultline-baselines
 
-.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud blame-eval
+.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud blame-eval record judge
 
 eval: up data signals faultline baselines compare
 
@@ -71,6 +71,16 @@ blame-eval:
 	mkdir -p data/flagsmith-engine
 	docker run --rm --entrypoint cat flagsmith/flagsmith:latest /app/experimentation/stats.py > data/flagsmith-engine/stats.py
 	docker compose run --rm --no-deps -v "$(PWD)/docs:/app/docs" app python -m faultline.blame_eval --n $(N) | tee docs/blame-eval.txt
+
+# A judge path with no Docker: record what the incident room reads after a real `make flagsmith-demo`, then serve it
+# back with Python's standard library alone (scripts/judge.py). Approvals and changes are refused there.
+record:
+	# the shoppers stop first, so Flagsmith's numbers stay where the run left them
+	-$(SHOP) stop shopper
+	$(LINKED) run --rm --no-deps -v "$(PWD)/web/recorded:/app/web/recorded" app python -m faultline.record
+	python3 scripts/record.py --commit $$(git rev-parse --short HEAD)
+judge:
+	python3 scripts/judge.py
 
 claims:
 	docker compose run --rm --no-deps -v "$(PWD)/README.md:/app/README.md:ro" -v "$(PWD)/docs:/app/docs:ro" app python -m faultline.claims
