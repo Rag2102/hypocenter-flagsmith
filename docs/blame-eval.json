@@ -1,0 +1,570 @@
+{
+ "seed": 7,
+ "n_per_cell": 400,
+ "flagsmith_stats": "data/flagsmith-engine/stats.py",
+ "losing": 0.05,
+ "autostop": 0.01,
+ "canary": {
+  "looks": 12,
+  "experiments": 10800,
+  "once_at_end": 0.03,
+  "paged_flat": 0.13842592592592592,
+  "paged_spent": 0.032685185185185185,
+  "stopped_flat": 0.020833333333333332,
+  "stopped_spent": 0.010185185185185186,
+  "cells": [
+   {
+    "share": 0.05,
+    "rate": 100,
+    "base": 0.005,
+    "n": 400,
+    "paged_flat": 0.2675,
+    "stopped_flat": 0.0675,
+    "paged_spent": 0.0825,
+    "stopped_spent": 0.03,
+    "once_at_end": 0.08
+   },
+   {
+    "share": 0.05,
+    "rate": 100,
+    "base": 0.01,
+    "n": 400,
+    "paged_flat": 0.2,
+    "stopped_flat": 0.03,
+    "paged_spent": 0.0525,
+    "stopped_spent": 0.01,
+    "once_at_end": 0.0075
+   },
+   {
+    "share": 0.05,
+    "rate": 100,
+    "base": 0.02,
+    "n": 400,
+    "paged_flat": 0.125,
+    "stopped_flat": 0.01,
+    "paged_spent": 0.04,
+    "stopped_spent": 0.0075,
+    "once_at_end": 0.015
+   },
+   {
+    "share": 0.05,
+    "rate": 500,
+    "base": 0.005,
+    "n": 400,
+    "paged_flat": 0.175,
+    "stopped_flat": 0.02,
+    "paged_spent": 0.075,
+    "stopped_spent": 0.0175,
+    "once_at_end": 0.0175
+   },
+   {
+    "share": 0.05,
+    "rate": 500,
+    "base": 0.01,
+    "n": 400,
+    "paged_flat": 0.125,
+    "stopped_flat": 0.005,
+    "paged_spent": 0.0425,
+    "stopped_spent": 0.005,
+    "once_at_end": 0.0425
+   },
+   {
+    "share": 0.05,
+    "rate": 500,
+    "base": 0.02,
+    "n": 400,
+    "paged_flat": 0.0975,
+    "stopped_flat": 0.005,
+    "paged_spent": 0.0025,
+    "stopped_spent": 0.0,
+    "once_at_end": 0.0375
+   },
+   {
+    "share": 0.05,
+    "rate": 1500,
+    "base": 0.005,
+    "n": 400,
+    "paged_flat": 0.1975,
+    "stopped_flat": 0.025,
+    "paged_spent": 0.095,
+    "stopped_spent": 0.0225,
+    "once_at_end": 0.03
+   },
+   {
+    "share": 0.05,
+    "rate": 1500,
+    "base": 0.01,
+    "n": 400,
+    "paged_flat": 0.1825,
+    "stopped_flat": 0.0225,
+    "paged_spent": 0.07,
+    "stopped_spent": 0.0175,
+    "once_at_end": 0.03
+   },
+   {
+    "share": 0.05,
+    "rate": 1500,
+    "base": 0.02,
+    "n": 400,
+    "paged_flat": 0.16,
+    "stopped_flat": 0.0225,
+    "paged_spent": 0.035,
+    "stopped_spent": 0.0025,
+    "once_at_end": 0.03
+   },
+   {
+    "share": 0.2,
+    "rate": 100,
+    "base": 0.005,
+    "n": 400,
+    "paged_flat": 0.145,
+    "stopped_flat": 0.03,
+    "paged_spent": 0.0375,
+    "stopped_spent": 0.0075,
+    "once_at_end": 0.0075
+   },
+   {
+    "share": 0.2,
+    "rate": 100,
+    "base": 0.01,
+    "n": 400,
+    "paged_flat": 0.12,
+    "stopped_flat": 0.0225,
+    "paged_spent": 0.045,
+    "stopped_spent": 0.0175,
+    "once_at_end": 0.0275
+   },
+   {
+    "share": 0.2,
+    "rate": 100,
+    "base": 0.02,
+    "n": 400,
+    "paged_flat": 0.07,
+    "stopped_flat": 0.005,
+    "paged_spent": 0.015,
+    "stopped_spent": 0.0,
+    "once_at_end": 0.025
+   },
+   {
+    "share": 0.2,
+    "rate": 500,
+    "base": 0.005,
+    "n": 400,
+    "paged_flat": 0.165,
+    "stopped_flat": 0.025,
+    "paged_spent": 0.0325,
+    "stopped_spent": 0.0175,
+    "once_at_end": 0.02
+   },
+   {
+    "share": 0.2,
+    "rate": 500,
+    "base": 0.01,
+    "n": 400,
+    "paged_flat": 0.135,
+    "stopped_flat": 0.0225,
+    "paged_spent": 0.04,
+    "stopped_spent": 0.02,
+    "once_at_end": 0.0225
+   },
+   {
+    "share": 0.2,
+    "rate": 500,
+    "base": 0.02,
+    "n": 400,
+    "paged_flat": 0.12,
+    "stopped_flat": 0.02,
+    "paged_spent": 0.025,
+    "stopped_spent": 0.01,
+    "once_at_end": 0.04
+   },
+   {
+    "share": 0.2,
+    "rate": 1500,
+    "base": 0.005,
+    "n": 400,
+    "paged_flat": 0.1625,
+    "stopped_flat": 0.0275,
+    "paged_spent": 0.0425,
+    "stopped_spent": 0.0175,
+    "once_at_end": 0.045
+   },
+   {
+    "share": 0.2,
+    "rate": 1500,
+    "base": 0.01,
+    "n": 400,
+    "paged_flat": 0.115,
+    "stopped_flat": 0.0075,
+    "paged_spent": 0.0025,
+    "stopped_spent": 0.0,
+    "once_at_end": 0.0425
+   },
+   {
+    "share": 0.2,
+    "rate": 1500,
+    "base": 0.02,
+    "n": 400,
+    "paged_flat": 0.1425,
+    "stopped_flat": 0.035,
+    "paged_spent": 0.0025,
+    "stopped_spent": 0.0025,
+    "once_at_end": 0.045
+   },
+   {
+    "share": 0.5,
+    "rate": 100,
+    "base": 0.005,
+    "n": 400,
+    "paged_flat": 0.1225,
+    "stopped_flat": 0.025,
+    "paged_spent": 0.0075,
+    "stopped_spent": 0.005,
+    "once_at_end": 0.0025
+   },
+   {
+    "share": 0.5,
+    "rate": 100,
+    "base": 0.01,
+    "n": 400,
+    "paged_flat": 0.0925,
+    "stopped_flat": 0.0225,
+    "paged_spent": 0.03,
+    "stopped_spent": 0.02,
+    "once_at_end": 0.0075
+   },
+   {
+    "share": 0.5,
+    "rate": 100,
+    "base": 0.02,
+    "n": 400,
+    "paged_flat": 0.0825,
+    "stopped_flat": 0.0075,
+    "paged_spent": 0.0125,
+    "stopped_spent": 0.005,
+    "once_at_end": 0.0275
+   },
+   {
+    "share": 0.5,
+    "rate": 500,
+    "base": 0.005,
+    "n": 400,
+    "paged_flat": 0.0875,
+    "stopped_flat": 0.01,
+    "paged_spent": 0.01,
+    "stopped_spent": 0.0075,
+    "once_at_end": 0.02
+   },
+   {
+    "share": 0.5,
+    "rate": 500,
+    "base": 0.01,
+    "n": 400,
+    "paged_flat": 0.0875,
+    "stopped_flat": 0.01,
+    "paged_spent": 0.0125,
+    "stopped_spent": 0.005,
+    "once_at_end": 0.0275
+   },
+   {
+    "share": 0.5,
+    "rate": 500,
+    "base": 0.02,
+    "n": 400,
+    "paged_flat": 0.155,
+    "stopped_flat": 0.0175,
+    "paged_spent": 0.015,
+    "stopped_spent": 0.0075,
+    "once_at_end": 0.035
+   },
+   {
+    "share": 0.5,
+    "rate": 1500,
+    "base": 0.005,
+    "n": 400,
+    "paged_flat": 0.1225,
+    "stopped_flat": 0.0125,
+    "paged_spent": 0.02,
+    "stopped_spent": 0.0025,
+    "once_at_end": 0.0375
+   },
+   {
+    "share": 0.5,
+    "rate": 1500,
+    "base": 0.01,
+    "n": 400,
+    "paged_flat": 0.13,
+    "stopped_flat": 0.03,
+    "paged_spent": 0.0375,
+    "stopped_spent": 0.0175,
+    "once_at_end": 0.0325
+   },
+   {
+    "share": 0.5,
+    "rate": 1500,
+    "base": 0.02,
+    "n": 400,
+    "paged_flat": 0.1525,
+    "stopped_flat": 0.025,
+    "paged_spent": 0.0,
+    "stopped_spent": 0.0,
+    "once_at_end": 0.055
+   }
+  ]
+ },
+ "incident": {
+  "newest": {
+   "right": 5319,
+   "innocent": 5481
+  },
+  "hypocenter": {
+   "right": 8439,
+   "innocent": 62,
+   "both": 201,
+   "timing_only": 1211,
+   "nothing": 887
+  },
+  "experiments": 21600,
+  "cells": [
+   {
+    "share": 0.05,
+    "rate": 100,
+    "x": 3,
+    "n": 400,
+    "right": 54,
+    "innocent": 4
+   },
+   {
+    "share": 0.05,
+    "rate": 100,
+    "x": 10,
+    "n": 400,
+    "right": 93,
+    "innocent": 3
+   },
+   {
+    "share": 0.05,
+    "rate": 100,
+    "x": 40,
+    "n": 400,
+    "right": 96,
+    "innocent": 4
+   },
+   {
+    "share": 0.05,
+    "rate": 500,
+    "x": 3,
+    "n": 400,
+    "right": 184,
+    "innocent": 8
+   },
+   {
+    "share": 0.05,
+    "rate": 500,
+    "x": 10,
+    "n": 400,
+    "right": 347,
+    "innocent": 2
+   },
+   {
+    "share": 0.05,
+    "rate": 500,
+    "x": 40,
+    "n": 400,
+    "right": 351,
+    "innocent": 1
+   },
+   {
+    "share": 0.05,
+    "rate": 1500,
+    "x": 3,
+    "n": 400,
+    "right": 316,
+    "innocent": 0
+   },
+   {
+    "share": 0.05,
+    "rate": 1500,
+    "x": 10,
+    "n": 400,
+    "right": 394,
+    "innocent": 0
+   },
+   {
+    "share": 0.05,
+    "rate": 1500,
+    "x": 40,
+    "n": 400,
+    "right": 391,
+    "innocent": 0
+   },
+   {
+    "share": 0.2,
+    "rate": 100,
+    "x": 3,
+    "n": 400,
+    "right": 92,
+    "innocent": 16
+   },
+   {
+    "share": 0.2,
+    "rate": 100,
+    "x": 10,
+    "n": 400,
+    "right": 298,
+    "innocent": 6
+   },
+   {
+    "share": 0.2,
+    "rate": 100,
+    "x": 40,
+    "n": 400,
+    "right": 331,
+    "innocent": 4
+   },
+   {
+    "share": 0.2,
+    "rate": 500,
+    "x": 3,
+    "n": 400,
+    "right": 304,
+    "innocent": 0
+   },
+   {
+    "share": 0.2,
+    "rate": 500,
+    "x": 10,
+    "n": 400,
+    "right": 394,
+    "innocent": 0
+   },
+   {
+    "share": 0.2,
+    "rate": 500,
+    "x": 40,
+    "n": 400,
+    "right": 394,
+    "innocent": 0
+   },
+   {
+    "share": 0.2,
+    "rate": 1500,
+    "x": 3,
+    "n": 400,
+    "right": 391,
+    "innocent": 2
+   },
+   {
+    "share": 0.2,
+    "rate": 1500,
+    "x": 10,
+    "n": 400,
+    "right": 384,
+    "innocent": 0
+   },
+   {
+    "share": 0.2,
+    "rate": 1500,
+    "x": 40,
+    "n": 400,
+    "right": 395,
+    "innocent": 0
+   },
+   {
+    "share": 0.5,
+    "rate": 100,
+    "x": 3,
+    "n": 400,
+    "right": 162,
+    "innocent": 9
+   },
+   {
+    "share": 0.5,
+    "rate": 100,
+    "x": 10,
+    "n": 400,
+    "right": 379,
+    "innocent": 0
+   },
+   {
+    "share": 0.5,
+    "rate": 100,
+    "x": 40,
+    "n": 400,
+    "right": 389,
+    "innocent": 0
+   },
+   {
+    "share": 0.5,
+    "rate": 500,
+    "x": 3,
+    "n": 400,
+    "right": 335,
+    "innocent": 3
+   },
+   {
+    "share": 0.5,
+    "rate": 500,
+    "x": 10,
+    "n": 400,
+    "right": 394,
+    "innocent": 0
+   },
+   {
+    "share": 0.5,
+    "rate": 500,
+    "x": 40,
+    "n": 400,
+    "right": 395,
+    "innocent": 0
+   },
+   {
+    "share": 0.5,
+    "rate": 1500,
+    "x": 3,
+    "n": 400,
+    "right": 392,
+    "innocent": 0
+   },
+   {
+    "share": 0.5,
+    "rate": 1500,
+    "x": 10,
+    "n": 400,
+    "right": 393,
+    "innocent": 0
+   },
+   {
+    "share": 0.5,
+    "rate": 1500,
+    "x": 40,
+    "n": 400,
+    "right": 391,
+    "innocent": 0
+   }
+  ],
+  "trials": 10800,
+  "watchdog": {
+   "flat": {
+    "caught_in_30_min": 0.979537037037037,
+    "stopped_in_30_min": 0.9167592592592593,
+    "median_minutes": 6.0
+   },
+   "spent": {
+    "caught_in_30_min": 0.9,
+    "stopped_in_30_min": 0.8649074074074075,
+    "median_minutes": 6.0
+   }
+  }
+ },
+ "elsewhere": {
+  "trials": 3600,
+  "experiments": 7200,
+  "newest_blamed": 1.0,
+  "hypocenter_blamed": 0.043333333333333335,
+  "timing_only": 0.14527777777777778
+ },
+ "experiments": 39600,
+ "hypocenter_fallbacks": 80685,
+ "seconds": 182.9
+}

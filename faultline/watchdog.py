@@ -9,8 +9,9 @@ Every TICK_S seconds, for each experiment in the linked environment that still s
   - refresh Flagsmith's results when allowed (one refresh per experiment every 5 minutes, Flagsmith's own limit),
     once the experiment has had MIN_AGE_S of traffic;
   - when a guardrail metric (lower is better, expected not to increase) says a variant is losing (Flagsmith's under-5%
-    chance to beat control, with at least 50 identities per arm), raise an alert, FlagsmithGuardrail, on the flag's
-    service. It goes through the same opening rule, investigation, gate and human approval as a page from monitoring;
+    chance to beat control, with at least 50 identities per arm), and its chance is under this look's bar (page_bar:
+    the 5% spent over the looks, so watching a harmless canary for as long as it runs pages about it under 5% of the
+    time), raise an alert, FlagsmithGuardrail, on the flag's service. It goes through the same opening rule, investigation, gate and human approval as a page from monitoring;
   - when nobody is served that variant any more (the experiment's rollout gives it 0%, or the experiment stopped
     serving), resolve the alert. That recovery is what verifies the fix, like a resolved page.
 
@@ -18,6 +19,7 @@ The watchdog never changes a flag. It raises the alarm; a person approves the fi
 """
 from __future__ import annotations
 
+import math
 import os
 import threading
 import time
@@ -30,6 +32,31 @@ TICK_S = int(os.environ.get("FAULTLINE_WATCH_S", "15"))
 MIN_AGE_S = int(os.environ.get("FAULTLINE_WATCH_MIN_AGE_S", "45"))   # a little traffic before asking Flagsmith
 REFRESH_S = 300                                                     # Flagsmith: one refresh per experiment per 5 min
 GUARDRAILS = ("not_increase", "decrease")                          # expected directions that make a metric a guardrail
+
+
+def look(age_s: float, arm: dict | None = None) -> int:
+    """Which fresh look at an arm this is: one per REFRESH_S, counted from the first look that could judge it. Before
+    both arms have flagsmith.MIN_PER_ARM identities the verdict can't be "worse", so those looks spend nothing. When
+    that was is estimated from the counts so far (identities arrive at a steady pace), not kept in memory, so a
+    restarted Hypocenter counts the same. Without the arm's counts: from the experiment's first look, MIN_AGE_S in."""
+    start = MIN_AGE_S
+    n = min((arm or {}).get("arm_n") or 0, (arm or {}).get("control_n") or 0)
+    if arm is not None and n >= flagsmith.MIN_PER_ARM:
+        start = max(start, age_s * flagsmith.MIN_PER_ARM / n)
+    return 1 + max(0, int((age_s - start) // REFRESH_S))
+
+
+def page_bar(k: int, total: float | None = None) -> float:
+    """The chance to beat control an arm must be under for the watchdog to act at look k: `total` (Flagsmith's
+    "losing" 5% to page, AUTOSTOP_CHANCE to stop) spent over the looks as total x 6/(pi^2 k^2). Those shares add up
+    to `total` over every look there could ever be, so a harmless canary watched for as long as it runs is paged
+    about (or stopped) at most that often. Reading Flagsmith's 5% afresh at every look instead paged about 13.8% of
+    harmless canaries in an hour (faultline.blame_eval, 26 Nov 2026)."""
+    return (flagsmith.LOSING if total is None else total) * 6 / (math.pi ** 2 * max(1, k) ** 2)
+
+
+def clears_bar(arm: dict, k: int, total: float | None = None) -> bool:
+    return arm["verdict"] == "worse" and arm.get("chance_to_win") is not None and arm["chance_to_win"] < page_bar(k, total)
 
 _lock = threading.Lock()
 _refreshed: dict[int, float] = {}
@@ -155,17 +182,20 @@ def tick(tenant: str | None = None) -> dict:
                 if m.get("direction") != "down" or guards.get(m.get("id")) not in GUARDRAILS:
                     continue
                 for arm in flagsmith.interpret(mr):
+                    k = look(age, arm)
                     fp = f"flagsmith-guardrail-{e['id']}-{arm['arm']}"
-                    if arm["verdict"] == "worse" and fp in _raised and fresh and _serving(e, arm["arm"], options):
+                    if (clears_bar(arm, k, flagsmith.AUTOSTOP_CHANCE) and fp in _raised and fresh
+                            and _serving(e, arm["arm"], options)):
                         # stronger evidence since the alert: a standing approval may now stop it (second threshold)
                         row = _retry_autostop(tenant, feature["name"], svc)
                         if row:
                             status["autostop"] = (status.get("autostop", []) + [row])[-20:]
-                    if arm["verdict"] != "worse" or fp in _raised or fp in _stood_down or not _serving(e, arm["arm"], options):
+                    if not clears_bar(arm, k) or fp in _raised or fp in _stood_down or not _serving(e, arm["arm"], options):
                         continue
                     summary = (f"Flagsmith guardrail: {feature['name']} {arm['arm']} shoppers fail "
                                f"{arm['arm_rate']:.1%} vs {arm['control_rate']:.1%} without it on {m.get('name')} "
-                               f"(n {arm['arm_n']} and {arm['control_n']}; chance it beats control {arm['chance_to_win']:.2%})")
+                               f"(n {arm['arm_n']} and {arm['control_n']}; chance it beats control {arm['chance_to_win']:.2%}, "
+                               f"under {page_bar(k):.2%} at look {k})")
                     alert = {"labels": {"alertname": "FlagsmithGuardrail", "service": svc, "severity": "critical",
                                         "flag": feature["name"], "variant": arm["arm"]},
                              "annotations": {"summary": summary}, "startsAt": _iso(now), "fingerprint": fp}

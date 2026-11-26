@@ -19,7 +19,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20%26%20cloud%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-335%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-338%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 **Contents:** [What happened in our runs](#what-happened-in-our-runs) · [Try it](#try-it) ·
@@ -66,6 +66,7 @@ otherwise, and is logged step by step in
 | **A flag that remembers**<br>after the canary fix | Flagsmith now shows the tag **INC-501 · 22 Nov** on the flag. The next rollout at 20% was **refused**: 5% or less, unless a person overrides. |
 | **A project it had never seen**<br>`make connect`, Northwind | Polling saw the flag change **15 s** later. Confirmed **9 of 9** with no experiment. In read-only mode it **wrote nothing** to Flagsmith. |
 | **On Flagsmith cloud**<br>`make northwind-cloud`, 26 Nov | The same project on Flagsmith cloud's free plan, with an organisation API key. Cloud's environments use **feature versioning**, which refuses the usual flag update, so the fix now publishes a new version of the flag. Confirmed **9 of 9**; after approval **200 of 200** users were served off, then verified. The fix for one country worked there too: **100 of 100** JP users off, **100 of 100** US users kept the flag. Flagsmith's hosted MCP server answered with **54** tools. |
+| **Blaming an innocent flag**<br>`make blame-eval`, 26 Nov | **<!-- claim:blame.experiments -->39,600<!-- /claim -->** simulated experiments, scored by Flagsmith's own `stats.py`. With two flags changed and one guilty, "blame the newest change" blamed the innocent one **<!-- claim:blame.newest_innocent -->50.7%<!-- /claim -->** of the time; Hypocenter's experiment check **<!-- claim:blame.g9_innocent -->2.4%<!-- /claim -->**. Reading Flagsmith's 5% afresh at every look, the watchdog paged a person about **<!-- claim:blame.paged_flat -->13.8%<!-- /claim -->** of harmless canaries in an hour. It now asks for more evidence at each look: **<!-- claim:blame.paged_spent -->3.3%<!-- /claim -->**, still catching **<!-- claim:blame.caught_spent -->90.0%<!-- /claim -->** of buggy canaries within 30 minutes (median **<!-- claim:blame.median_min -->6 min<!-- /claim -->**). [How](flagsmith/FINDINGS.md#blaming-an-innocent-flag-26-nov-2026) |
 | **Planted faults with decoys**<br>`python -m faultline.eval` | The planted change ranked first in **<!-- claim:planted.range -->94.5–96.8%<!-- /claim -->** of held-out seeds. "Blame the most recent change" gets 50%. |
 
 ## Try it
@@ -407,7 +408,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->335<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->338<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 ```
 
@@ -427,6 +428,13 @@ real runs (`tests/test_flagsmith.py`).
   refuses every write itself, at the one place it calls Flagsmith.
 - **Flagsmith's engine sometimes returns the counts but no verdict.** Seen live: 60 of 205 failing against 3 of 912,
   and no inference for v2. Hypocenter then computes the chance from the counts (Beta-binomial) and labels it as its own.
+- **The watchdog trades a little speed for fewer false pages.** Asking for more evidence at each look means a weak
+  bug on a small, quiet canary is caught less often: a variant failing 3× as often, at 5% of 100 users a minute, was
+  paged within 30 minutes about 43% of the time, against 75% before (`make blame-eval`). Strong bugs are caught as fast
+  as before.
+- **The experiment check alone is Flagsmith's 5%, read once.** When something else broke, a harmless flag changed just
+  before was blamed by its experiment **<!-- claim:blame.elsewhere -->4.3%<!-- /claim -->** of the time in the
+  simulation. The graph checks (G1 to G8) come on top and aren't part of that number.
 - **Flagsmith allows one results refresh every 5 minutes** per experiment. A variant that only starts failing later
   can be seen up to 5 minutes late.
 - **Flagsmith's Release Pipelines** (closed beta) aren't used: their API isn't in open-source Flagsmith.

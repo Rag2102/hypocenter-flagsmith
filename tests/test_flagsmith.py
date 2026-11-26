@@ -368,3 +368,42 @@ def test_a_clean_canary_is_ramped_one_step_at_a_time(fresh, monkeypatch):
     body = next(b for m, p, b in calls if m == "PATCH")
     assert body["multivariate_feature_state_values"] == [{"multivariate_feature_option": 9, "percentage_allocation": 20}]
     assert body["feature_state_value"] == {"type": "string", "value": "v1"}     # the whole rollout, or Flagsmith refuses
+
+
+def test_the_watchdog_spends_its_5_percent_over_the_looks():
+    """Read afresh at every look, Flagsmith's 5% paged about 13.8% of harmless canaries in an hour (blame_eval).
+    The bar at look k is 5% x 6/(pi^2 k^2): over every look there could ever be, the bars add up to 5%."""
+    from faultline import watchdog
+    assert sum(watchdog.page_bar(k) for k in range(1, 100_000)) <= flagsmith.LOSING
+    assert round(watchdog.page_bar(1), 4) == 0.0304 and round(watchdog.page_bar(2), 4) == 0.0076
+    arm = {"verdict": "worse", "chance_to_win": 0.02, "arm_n": 60, "control_n": 1000}
+    assert watchdog.clears_bar(arm, 1) and not watchdog.clears_bar(arm, 2)     # 2%: enough at the first look only
+    assert not watchdog.clears_bar({**arm, "verdict": "no_difference", "chance_to_win": 0.001}, 1)
+    assert watchdog.clears_bar({**arm, "chance_to_win": 0.004}, 1, flagsmith.AUTOSTOP_CHANCE)
+    assert not watchdog.clears_bar({**arm, "chance_to_win": 0.004}, 3, flagsmith.AUTOSTOP_CHANCE)
+
+
+def test_looks_too_early_to_judge_spend_nothing():
+    """A look before both arms have 50 identities can't say "worse", so the count starts at the first that could."""
+    from faultline import watchdog
+    assert [watchdog.look(s) for s in (45, 344, 345, 3600)] == [1, 1, 2, 12]
+    young = {"arm_n": 50, "control_n": 950}                      # just judgeable an hour in: its first real look
+    assert watchdog.look(3600, young) == 1
+    half = {"arm_n": 100, "control_n": 1900}                     # judgeable since about half an hour in
+    assert watchdog.look(3600, half) == 7
+    assert watchdog.look(3600, {"arm_n": 20, "control_n": 400}) == 12   # too few: counted from the start
+
+
+def test_the_blame_eval_runs_on_flagsmiths_own_stats():
+    from faultline import blame_eval
+    if not blame_eval.STATS_PATH.exists():
+        pytest.skip("make blame-eval copies Flagsmith's stats.py from the flagsmith/flagsmith image first")
+    import numpy as np
+    engine = blame_eval.Engine(blame_eval.load_flagsmith_stats())
+    assert engine.result(40, 3, 40, 9)["inference"]["v2"] is None          # under Flagsmith's floor of 50
+    hit = engine.result(1000, 10, 200, 40)["inference"]["v2"]
+    assert hit["chance_to_win"] < 0.01 and round(hit["lift"]) == 19         # lower is better: v2 fails 20x more
+    assert engine.verdict(1000, 10, 200, 40) == "worse" and engine.verdict(1000, 10, 200, 2) != "worse"
+    rng = np.random.default_rng(1)
+    cnt = blame_eval.simulate(rng, 3, 30, 500, 0.2, 0.01, 0.3)
+    assert all(blame_eval.watch(engine, cnt, i, 30, "spent")[0] for i in range(3))   # a bad canary is paged

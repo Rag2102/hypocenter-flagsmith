@@ -497,3 +497,48 @@ to blame a change that came after the failure began: the first run blamed nothin
 from after the write. (Clock skew against Flagsmith cloud was under 1 s.) The incident from that run was closed with no
 cause, and that tenant then remembered search-api failing on its own: the next run there scored 8 of 9, with that as a
 rival. A fresh tenant scored 9 of 9, twice.
+
+## Blaming an innocent flag (26 Nov 2026)
+
+Hypocenter blames a flag only when the flag's Flagsmith experiment says its users fail more (G9), and the watchdog
+pages a person when a running canary's experiment says so. How often does that go wrong? `make blame-eval` simulates
+the experiments and asks, **39,600** times, with Flagsmith's own engine (`experimentation/stats.py`, copied at run time
+from the `flagsmith/flagsmith` image, 2.293.0; its results floor and the flip for lower-is-better metrics mirrored from
+`_infer_treatment`) and Hypocenter's own code (`flagsmith.interpret`, and the watchdog's timing: a first look 45 s in,
+then one refresh every 5 minutes, Flagsmith's limit). Identities arrive at random and fail with their arm's rate. The
+grid: rollouts of 5, 20 and 50%; 100, 500 and 1,500 identities a minute; base failure rates of 0.5, 1 and 2%; buggy
+variants failing 3, 10 and 40 times as often. Seed 7, 400 experiments per cell; results in
+[docs/blame-eval.txt](../docs/blame-eval.txt) and `docs/blame-eval.json`, which `make claims` checks the README against.
+
+| Situation | Rule | Result |
+|---|---|---|
+| A harmless canary, watched for an hour (10,800) | Flagsmith's 5% read afresh at every look (before) | a person paged about **13.8%**; stopped on a standing approval 2.1% |
+| | the 5% spent over the looks (now) | paged **3.3%**; stopped 1.0% |
+| | read once, at the end | 3.0% |
+| Two flags changed minutes apart, one with a bug (10,800) | blame the newest change | the innocent flag **50.7%** |
+| | Hypocenter's experiment check, when the incident is read | right **78.1%**; the innocent flag **2.4%** (1.9% alongside the guilty one, which G9 sends to a person); too early to judge, timing only 11.2%; both cleared 8.2% |
+| The buggy canary, watched (same 10,800) | before | caught within 30 minutes **98.0%**, median 6 min |
+| | now | caught within 30 minutes **90.0%**, median 6 min |
+| Something else broke, two harmless flags changed (3,600) | blame the newest change | an innocent flag **100%** |
+| | Hypocenter's experiment check | an innocent flag **4.3%**; too early, timing only 14.5% |
+
+**What it found, fixed:** the watchdog read Flagsmith's "losing" verdict (chance to beat control under 5%) afresh at
+every refresh. Each look is a fresh chance for a harmless canary to look bad by luck, so over an hour's 12 looks it
+paged a person about 13.8% of the time, against 3.0% for a single read; up to 27% for a 5% canary on 100 identities a
+minute. It's the same trap as stopping an A/B test the first time it crosses 95%. Of the false pages, 58% came from
+Hypocenter's own Beta-binomial fallback (Flagsmith gives no inference under 5 failures per arm) and 42% from Flagsmith's
+inference. Now the bar at look k is 5% × 6/(π²k²): 3.0% at the first look, 0.76% at the second, 0.34% at the third.
+Those add up to 5% over every look there could ever be, so a harmless canary is paged about at most 5% of the time
+however long it runs (measured: 3.3%). The autostop's 1% is spent the same way. Looks too early to judge (under 50
+identities an arm) spend nothing: the first version counted them too, and caught only 85.5% of buggy canaries within
+30 minutes; counting from the first look that could judge, 90.0%. Tests:
+`test_the_watchdog_spends_its_5_percent_over_the_looks`, `test_looks_too_early_to_judge_spend_nothing`.
+
+**What it costs:** weak bugs on small, quiet canaries. A variant failing 3 times as often, at 5% of 100 identities a
+minute, was paged within 30 minutes 43% of the time, against 75% before. Strong bugs (10 and 40 times) on 500 or more
+identities a minute are caught every time, as fast as before.
+
+**What it doesn't measure:** the graph checks (G1 to G8: timing, the call path, rivals). They come on top of G9 at an
+incident and are measured by `python -m faultline.eval`. The 4.3% when something else broke is G9 alone: Flagsmith's own
+5%, read once.
+

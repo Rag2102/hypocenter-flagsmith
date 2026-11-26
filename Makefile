@@ -21,7 +21,7 @@ APP     = docker compose run --rm app
 SUITES  = --suites re2,re3 --systems ob,ss,tt
 BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/baselines:/b:ro" faultline-baselines
 
-.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud
+.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud blame-eval
 
 eval: up data signals faultline baselines compare
 
@@ -63,6 +63,14 @@ scale:
 
 judge-check:
 	bash scripts/judge-check.sh
+
+# How often Hypocenter blames an innocent flag: simulated experiments, scored by Flagsmith's own stats.py (copied from
+# the flagsmith/flagsmith image into data/, which git ignores). N=400 per cell, about 22,000 experiments.
+N ?= 400
+blame-eval:
+	mkdir -p data/flagsmith-engine
+	docker run --rm --entrypoint cat flagsmith/flagsmith:latest /app/experimentation/stats.py > data/flagsmith-engine/stats.py
+	docker compose run --rm --no-deps -v "$(PWD)/docs:/app/docs" app python -m faultline.blame_eval --n $(N) | tee docs/blame-eval.txt
 
 claims:
 	docker compose run --rm --no-deps -v "$(PWD)/README.md:/app/README.md:ro" -v "$(PWD)/docs:/app/docs:ro" app python -m faultline.claims

@@ -6,7 +6,7 @@ A claim in the README is wrapped in a tag that names where its value comes from:
 
 GitHub hides the comments, so the page reads the same. Each key below computes the text the tag must contain, from
 the file that published the measurement (docs/rcaeval-results.md from `make eval`, docs/scale.md from
-`python -m faultline.scale`, docs/mutants.txt from `make mutants`, the README's own evaluation section) or from the
+`python -m faultline.scale`, docs/mutants.txt from `make mutants`, docs/blame-eval.json from `make blame-eval`, the README's own evaluation section) or from the
 code itself. A number that drifts from its source, a tag with no key, or a key no tag uses is a failure.
 
     make claims                                 # the file-based claims (no database)
@@ -72,6 +72,15 @@ def _seeds() -> list[float]:
     return [s["skeptic"] for s in results.readme(strip(WRITEUP.read_text()))["held_out_seeds"]]
 
 
+def _blame() -> dict:
+    import json
+    return json.loads((ROOT / "docs" / "blame-eval.json").read_text())
+
+
+def _pct(x: float) -> str:
+    return f"{100 * x:.1f}%"
+
+
 def _mutants() -> str:
     m = re.search(r"(\d+) of (\d+) mutants caught", (ROOT / "docs" / "mutants.txt").read_text())
     return f"{m.group(1)} of {m.group(2)}"
@@ -109,6 +118,15 @@ CLAIMS: dict[str, Callable[[], str]] = {
     "scale.edges_3000": lambda: f"{round(_size(3000, 'edges'), -3):,}",
     "scale.nodes_3000_k": lambda: f"{round(_size(3000, 'nodes') / 1000):d}k",
     "mutants": _mutants,
+    "blame.experiments": lambda: f"{_blame()['experiments']:,}",
+    "blame.paged_flat": lambda: _pct(_blame()["canary"]["paged_flat"]),
+    "blame.paged_spent": lambda: _pct(_blame()["canary"]["paged_spent"]),
+    "blame.caught_spent": lambda: _pct(_blame()["incident"]["watchdog"]["spent"]["caught_in_30_min"]),
+    "blame.median_min": lambda: f"{_blame()['incident']['watchdog']['spent']['median_minutes']:g} min",
+    "blame.newest_innocent": lambda: _pct(_blame()["incident"]["newest"]["innocent"] / _blame()["incident"]["trials"]),
+    "blame.g9_innocent": lambda: _pct((_blame()["incident"]["hypocenter"]["innocent"] + _blame()["incident"]["hypocenter"]["both"])
+                                      / _blame()["incident"]["trials"]),
+    "blame.elsewhere": lambda: _pct(_blame()["elsewhere"]["hypocenter_blamed"]),
     "gate.checks": lambda: str(len(tools.GATE)),
     "tests": lambda: str(__import__("faultline.api", fromlist=["PROOF"]).PROOF["tests"]),   # itself checked by a test
 }
