@@ -19,7 +19,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20%26%20cloud%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-361%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-362%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 **Contents:** [What happened in our runs](#what-happened-in-our-runs) · [Try it](#try-it) ·
@@ -386,7 +386,9 @@ The case file shows all of it in its **Flagsmith card** (on the right, above).
   On a public server, the tools that change things aren't offered.
 - **Webhooks are checked.** Flagsmith webhooks without a valid signature are refused.
 - **You see the exact change, and the way back.** A flag fix shows what approving does in Flagsmith (for example
-  "pause experiment 54; set v2 from 20% to 0%") and its exact undo, on the state it was proposed on.
+  "pause experiment 54; set v2 from 20% to 0%") and its exact undo, on the state it was proposed on, and both as
+  **Flagsmith CLI** commands to run by hand (`flagsmith flag disable`, or `flagsmith api` for an experiment), with no
+  key written out. Read-only mode hands you those commands.
 - **An approval is for the state it saw.** If the flag changed in Flagsmith since the proposal (someone ramped it, or
   already turned it off), approving is refused, says what changed, and the plan is redone.
 - **Every flag fix can be undone.** Hypocenter keeps the flag's state from just before the fix; **Undo this fix**
@@ -406,7 +408,7 @@ The case file shows all of it in its **Flagsmith card** (on the right, above).
 | Track 02 asks for | Here |
 |---|---|
 | An agent that works with Flagsmith for you | It starts guarded rollouts, watches their experiments, judges flags in an outage, reports to Feature Health, and stops the bad variant |
-| Flagsmith CLI, API or MCP server | **Flagsmith's own MCP server** checks every fix, beside Claude Code. Plus the Admin, Experiments, Flags, webhook and Feature Health APIs, driven from Hypocenter's MCP tools |
+| Flagsmith CLI, API or MCP server | **Flagsmith's own MCP server** checks every fix, beside Claude Code. Every fix and its undo also come as **Flagsmith CLI** commands, each kind run as generated on cloud and self-hosted. Plus the Admin, Experiments, Flags, webhook and Feature Health APIs, driven from Hypocenter's MCP tools |
 | Saves real time | A bad canary caught at 5% and fixed in under 2 minutes, before anyone pages: 20 failed checkouts instead of about 367 |
 | Works on your Flagsmith | `make connect`: cloud or self-hosted, any project, a webhook or polling, with or without experiments, read-only if you like |
 | A human approves changes | Every fix, and the rollout tool itself |
@@ -428,7 +430,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->361<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->362<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 ```
 

@@ -667,6 +667,7 @@ def test_an_executed_fix_can_be_undone_after_a_person_says_yes(fake, tmp_path):
     assert r.status_code == 200, r.text
     u = r.json()
     assert u["kind"] == "restore_flag" and u["status"] == "proposed" and u["plan"]["change"] == ["turn search_v3 back on"]
+    assert u["plan"]["cli"]["change"] == ["flagsmith flag enable search_v3 --yes --no-input"]     # and by hand, with the CLI
     assert fake.states[fid]["enabled"] is False                       # nothing changes before a person says yes
     assert client.post(f"/api/{TENANT}/actions/{aid}/undo").status_code == 400     # one undo at a time
     r = client.post(f"/api/{TENANT}/actions/{u['id']}", json={"approve": True, "who": "priya"})

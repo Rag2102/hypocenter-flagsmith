@@ -1351,6 +1351,9 @@ def apply_disable(g: Graph, action_id: str) -> dict | None:
         g.write("MATCH (a:Action {id: $id}) SET a.before = $b", {"id": action_id, "b": json.dumps(before, default=str)})
     if cfg()["read_only"]:
         res = manual_fix(key, worse[0]["arm"] if worse else None, seg)
+        p = plan(before, worse[0]["arm"] if worse else None, seg, a[0]["inc"])
+        if p and p.get("cli"):
+            res["cli"] = p["cli"]
         g.write("MATCH (a:Action {id: $id}) SET a.flagsmith = $r, a.verification = $how",
                 {"id": action_id, "r": json.dumps(res, default=str), "how": res["how"]})
         return res
@@ -1423,7 +1426,7 @@ def describe(snap: dict | None) -> str:
     return "no environment-wide setting"
 
 
-def plan(snap: dict | None, arm: str | None = None, seg: dict | None = None) -> dict | None:
+def plan(snap: dict | None, arm: str | None = None, seg: dict | None = None, incident: str | None = None) -> dict | None:
     """The exact change the fix makes in Flagsmith, and the exact undo, from the state it was proposed on."""
     if not snap:
         return None
@@ -1443,13 +1446,72 @@ def plan(snap: dict | None, arm: str | None = None, seg: dict | None = None) -> 
         undo = [f"turn {key} back on" if f["enabled"] else f"leave {key} off (it was already off)"]
     else:
         return None
-    return {"change": change, "undo": undo, "on": describe(snap), "fingerprint": snap["fingerprint"]}
+    return {"change": change, "undo": undo, "on": describe(snap), "fingerprint": snap["fingerprint"],
+            "cli": cli(snap, arm, seg, incident)}
+
+
+
+# --- the same change with the Flagsmith CLI (v2) ----------------------------------------------------------------------
+# Checked with flagsmith 2.0.0 on 27 Nov 2026: `flag disable` and `flag enable` on Flagsmith cloud's versioned
+# environment, and the experiment's pause, rollout and start through `flagsmith api` on self-hosted 2.293.0 (the CLI
+# has no experiment command), each round-tripped back to where it started.
+
+def _host_url(url: str) -> str:
+    """Hypocenter's Flagsmith URL as a person's shell reaches it (inside Docker it may be flagsmith.internal)."""
+    return re.sub(r"//(flagsmith\.internal|host\.docker\.internal)(?=[:/]|$)", "//localhost", url or "")
+
+
+def cli_setup() -> list[str]:
+    """Point the CLI at this Flagsmith with no key written out: connect.env (the demo: flagsmith/link.env) holds the
+    key, project and environment, which the CLI reads as FLAGSMITH_API_KEY, FLAGSMITH_PROJECT and FLAGSMITH_ENVIRONMENT.
+    Away from api.flagsmith.com it ignores FLAGSMITH_API_KEY and wants FLAGSMITH_API_KEY_<host>_<port>."""
+    lines = ["set -a; . ./connect.env; set +a    # your key, project and environment (the demo: flagsmith/link.env)"]
+    url = _host_url(cfg()["url"])
+    host = urllib.parse.urlparse(url).netloc
+    if host and host != "api.flagsmith.com":
+        var = "FLAGSMITH_API_KEY_" + re.sub(r"[^A-Za-z0-9]", "_", host)
+        lines.append(f'export FLAGSMITH_API_URL={url} {var}="$FLAGSMITH_API_KEY"; unset FLAGSMITH_API_KEY')
+    return lines
+
+
+def cli(snap: dict | None, arm: str | None = None, seg: dict | None = None, incident: str | None = None) -> dict | None:
+    """The fix and its undo as Flagsmith CLI commands, from the same snapshot as the plan."""
+    if not snap:
+        return None
+    import shlex
+    key, e, f = snap["feature"], snap.get("experiment"), snap.get("flag")
+    if seg:
+        name = f"hypocenter {incident or '<incident>'}: {seg['trait']} = {seg['value']}"[:200]
+        change = []                      # the segment and its override are made through the API
+        undo = [f"flagsmith flag delete {key} --segment {shlex.quote(name)} --yes --no-input"]
+    elif e:
+        x = f"api/v1/environments/$FLAGSMITH_ENVIRONMENT/experiments/{e['id']}"
+        guilty = {s["option"] for s in e["split"] if arm is None or arm == s["key"]}
+
+        def rollout(back: bool) -> str:
+            body = {"enabled": e["enabled"], "rollout_percentage": e["rollout_percentage"],
+                    "feature_state_value": e["feature_state_value"],
+                    "multivariate_feature_state_values": [{"multivariate_feature_option": s["option"],
+                                                           "percentage_allocation": s["pct"] if back or s["option"] not in guilty else 0}
+                                                          for s in e["split"]]}
+            return f"echo {shlex.quote(json.dumps(body, separators=(',', ':')))} | flagsmith api {x}/rollout/ -X PATCH --input - --no-input"
+
+        change = ([f"flagsmith api {x}/pause/ -X POST --no-input"] if e["status"] == "running" else []) + [rollout(False)]
+        undo = [rollout(True)] + ([f"flagsmith api {x}/start/ -X POST --no-input"] if e["status"] == "running" else [])
+    elif f:
+        change = [f"flagsmith flag disable {key} --yes --no-input"]
+        undo = [f"flagsmith flag enable {key} --yes --no-input"] if f["enabled"] else []
+    else:
+        return None
+    return {"setup": cli_setup(), "change": change, "undo": undo}
 
 
 def _fix_target(g: Graph, action_id: str) -> dict | None:
     rows = g.read("""MATCH (a:Action {id: $id})-[:TARGETS]->(s) OPTIONAL MATCH (a)-[:REVERTS]->(c:Change)
+                     OPTIONAL MATCH (a)-[:FOR]->(i:Incident)
                      RETURN a.kind AS kind, s.name AS service, c.key AS key, a.segment AS seg, a.snapshot AS snap,
-                            a.before AS before, a.status AS status, a.restores AS restores""", {"id": action_id})
+                            a.before AS before, a.status AS status, a.restores AS restores, collect(i.id)[0] AS incident""",
+                  {"id": action_id})
     return rows[0] if rows else None
 
 
@@ -1460,7 +1522,7 @@ def prepare_fix(g: Graph, action_id: str) -> dict | None:
         return None
     snap = snapshot(t["key"])
     worse = [v for v in experiment_verdicts(g, t["service"], t["key"]) if v["verdict"] == "worse"]
-    p = plan(snap, worse[0]["arm"] if worse else None, json.loads(t["seg"]) if t["seg"] else None)
+    p = plan(snap, worse[0]["arm"] if worse else None, json.loads(t["seg"]) if t["seg"] else None, t["incident"])
     g.write("MATCH (a:Action {id: $id}) SET a.snapshot = $s, a.plan = $p",
             {"id": action_id, "s": json.dumps(snap, default=str) if snap else None, "p": json.dumps(p) if p else None})
     return p
@@ -1495,7 +1557,8 @@ def propose_undo(g: Graph, action_id: str, who: str = "") -> dict:
     done = plan(before)
     rid = "ACT-" + hashlib.sha1(f"undo-{action_id}".encode()).hexdigest()[:8].upper()
     inc = g.read("MATCH (:Action {id: $id})-[:FOR]->(i:Incident) RETURN i.id AS id", {"id": action_id})[0]["id"]
-    p = {"change": done["undo"], "undo": done["change"], "on": describe(before), "fingerprint": before["fingerprint"]}
+    p = {"change": done["undo"], "undo": done["change"], "on": describe(before), "fingerprint": before["fingerprint"],
+         "cli": {**done["cli"], "change": done["cli"]["undo"], "undo": done["cli"]["change"]} if done.get("cli") else None}
     g.write("""MATCH (a:Action {id: $id})-[:FOR]->(i:Incident), (a)-[:TARGETS]->(s)
                CREATE (r:Action {id: $rid, kind: 'restore_flag', status: 'proposed', at: $at, restores: $id,
                                  summary: $summary, reason: $reason, snapshot: a.before, plan: $plan, change_id: a.change_id})

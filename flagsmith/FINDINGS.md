@@ -660,3 +660,21 @@ from Flagsmith cloud after `make northwind-cloud-experiment`. `tests/test_flagsm
   Flagsmith wouldn't (no key it lacks, no other type); blame_eval's simulated results have the real results' shape.
 - Cloud's experiments also carry `rollout_decision` and `rollout_variant`, which self-hosted 2.293.0 doesn't.
 
+## The Flagsmith CLI (27 Nov 2026)
+
+Every flag fix and its undo now also come as Flagsmith CLI commands (flagsmith 2.0.0), shown under the plan and handed
+over in read-only mode: `flagsmith flag disable <flag>` / `enable` for a plain flag, and for an experiment
+`flagsmith api .../experiments/<id>/pause/`, a PATCH of its rollout with the exact split, and `.../start/` for the undo
+(the CLI has no experiment command; `flagsmith api` calls Flagsmith with the CLI's own credentials). For a fix on one
+segment, the undo is `flagsmith flag delete <flag> --segment "<name>"`. No key is written out: the commands read the key,
+project and environment from connect.env.
+
+**Each kind run exactly as Hypocenter generated it, and back:**
+- Flagsmith cloud (versioned environment), `search_v3`: enabled → `flag disable` → disabled → `flag enable` → enabled.
+- Self-hosted 2.293.0, experiment 57 (`checkout_copy_v2`): running, v2 50% → the fix → paused, v2 0% → the undo →
+  running, v2 50%.
+
+**Learned on the way:** away from api.flagsmith.com the CLI ignores `FLAGSMITH_API_KEY` and wants it host-scoped,
+`FLAGSMITH_API_KEY_localhost_8000`; the generated setup line does that. And `flagsmith api` takes a JSON body on stdin
+(`--input -`), so an experiment's whole rollout goes through it. Test: `test_the_fix_and_its_undo_as_flagsmith_cli_commands`.
+

@@ -689,7 +689,16 @@ function planHtml(a) {
   if (!p) return "";
   return `<div class="plan small"><div><b>In Flagsmith, approving will:</b> ${p.change.map(esc).join("; ")}</div>
     <div class="faint">Proposed on: ${esc(p.on)} (fingerprint ${esc(p.fingerprint)}). If Flagsmith changes before you approve, the approval is refused and this plan is redone.</div>
-    <div><b>Undo:</b> ${p.undo.map(esc).join("; ")}</div></div>`;
+    <div><b>Undo:</b> ${p.undo.map(esc).join("; ")}</div>${cliHtml(p.cli)}</div>`;
+}
+
+/** The same change by hand, with the Flagsmith CLI: no key written out (it comes from connect.env). */
+function cliHtml(c) {
+  if (!c || !(c.change.length || c.undo.length)) return "";
+  const block = (lines) => `<pre class="mono tiny">${lines.map(esc).join("\n")}</pre>`;
+  return `<details class="cli"><summary class="small">The same with the Flagsmith CLI</summary>
+    ${block(c.setup)}${c.change.length ? `<div class="tiny faint">the fix</div>${block(c.change)}` : `<div class="tiny faint">the fix: made through Flagsmith's API (the segment and its override)</div>`}
+    ${c.undo.length ? `<div class="tiny faint">the undo</div>${block(c.undo)}` : ""}</details>`;
 }
 
 /** An executed flag fix can be undone: the flag put back as it was, after a person approves. */

@@ -487,3 +487,32 @@ def test_an_experiment_fix_and_its_undo_are_spelled_out_exactly():
     seg = flagsmith.plan(snap, "v2", {"trait": "country", "value": "JP"})
     assert "country = JP" in seg["change"][0] and "by hand" in seg["undo"][0]
     assert flagsmith.plan(None) is None
+
+
+def test_the_fix_and_its_undo_as_flagsmith_cli_commands(monkeypatch):
+    """The same change by hand with the Flagsmith CLI (v2.0.0), no key written out. Each kind was run as generated
+    on 27 Nov 2026 and came back where it started: flag disable/enable on Flagsmith cloud, the experiment's
+    pause/rollout/start through `flagsmith api` on self-hosted."""
+    monkeypatch.setenv("FLAGSMITH_URL", "http://flagsmith.internal:8000")
+    snap = {"feature": "new_payment_flow", "feature_id": 1, "fingerprint": "abc123", "flag": None,
+            "experiment": {"id": 46, "status": "running", "enabled": True, "rollout_percentage": 100,
+                           "feature_state_value": {"type": "string", "value": "it's v1"},
+                           "split": [{"option": 9, "key": "v2", "pct": 20}]}}
+    c = flagsmith.plan(snap, "v2")["cli"]
+    assert c["setup"][1] == ('export FLAGSMITH_API_URL=http://localhost:8000 '
+                             'FLAGSMITH_API_KEY_localhost_8000="$FLAGSMITH_API_KEY"; unset FLAGSMITH_API_KEY')
+    x = "api/v1/environments/$FLAGSMITH_ENVIRONMENT/experiments/46"
+    assert c["change"][0] == f"flagsmith api {x}/pause/ -X POST --no-input"
+    assert '"percentage_allocation":0' in c["change"][1] and c["change"][1].endswith(f"{x}/rollout/ -X PATCH --input - --no-input")
+    assert '"percentage_allocation":20' in c["undo"][0] and c["undo"][1] == f"flagsmith api {x}/start/ -X POST --no-input"
+    assert "it'\"'\"'s v1" in c["change"][1]                       # a quote in a value can't break out of the echo
+    monkeypatch.setenv("FLAGSMITH_URL", "https://api.flagsmith.com")
+    plain = {**snap, "experiment": None, "flag": {"enabled": True, "value": None}}
+    c = flagsmith.plan(plain)["cli"]
+    assert len(c["setup"]) == 1                                    # cloud: the CLI's default host, no export needed
+    assert c["change"] == ["flagsmith flag disable new_payment_flow --yes --no-input"]
+    assert c["undo"] == ["flagsmith flag enable new_payment_flow --yes --no-input"]
+    c = flagsmith.plan(snap, "v2", {"trait": "country", "value": "JP"}, "INC-501")["cli"]
+    assert c["change"] == [] and c["undo"] == ["flagsmith flag delete new_payment_flow --segment 'hypocenter INC-501: country = JP' --yes --no-input"]
+    for v in c["setup"] + c["undo"]:
+        assert "ser." not in v and "API_KEY=" not in v.replace('="$FLAGSMITH_API_KEY"', "")

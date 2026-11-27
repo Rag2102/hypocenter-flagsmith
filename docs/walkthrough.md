@@ -67,6 +67,8 @@ and clears the label test by its own experiment.
 The fix is tried on a copy of the graph first (`proof.attach`), so it says which alerts should clear. Then Hypocenter
 snapshots the flag in Flagsmith (`flagsmith.snapshot`) and shows what approving does, exactly
 (`flagsmith.plan`): "pause experiment 54; set v2 from 20% to 0%", and the undo: "set v2 back to 20%; start it again".
+The same change and undo come as Flagsmith CLI commands (`flagsmith.cli`): `flagsmith flag disable <flag>` for a plain
+flag, and `flagsmith api .../pause/` plus a PATCH of the rollout for an experiment (the CLI has no experiment command).
 
 ## 7. A person approves (`api.py` POST `/actions/<id>` → `tools.decide_action`)
 
