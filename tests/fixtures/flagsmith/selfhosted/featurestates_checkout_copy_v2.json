@@ -1,0 +1,34 @@
+{
+ "body": {
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+   {
+    "change_request": null,
+    "created_at": "2026-11-21T13:59:44.151364Z",
+    "deleted_at": null,
+    "enabled": true,
+    "environment": 1,
+    "environment_feature_version": null,
+    "feature": 2,
+    "feature_segment": null,
+    "feature_state_value": "Pay now",
+    "id": 9,
+    "identity": null,
+    "live_from": "2026-11-21T13:59:44.150909Z",
+    "multivariate_feature_state_values": [
+     {
+      "id": 9,
+      "multivariate_feature_option": 2,
+      "percentage_allocation": 0.0
+     }
+    ],
+    "updated_at": "2026-11-22T04:05:49.315266Z",
+    "uuid": "f88b4e09-315b-46d3-9081-ef56cd9443d9",
+    "version": 1
+   }
+  ]
+ },
+ "status": 200
+}

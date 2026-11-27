@@ -1,0 +1,17 @@
+{
+ "body": [
+  {
+   "config": null,
+   "created_at": "2026-11-26T08:24:34.727351Z",
+   "id": 12778,
+   "last_event_received_at": "2026-11-27T07:47:48.731000+00:00",
+   "name": "Flagsmith",
+   "status": "pending_connection",
+   "status_detail": null,
+   "total_events_received": 6295,
+   "unique_events_count": 2,
+   "warehouse_type": "flagsmith"
+  }
+ ],
+ "status": 200
+}

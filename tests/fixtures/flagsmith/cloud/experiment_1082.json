@@ -1,0 +1,62 @@
+{
+ "body": {
+  "created_at": "2026-11-27T07:39:44.658408Z",
+  "ended_at": null,
+  "experiment_rollout": {
+   "audience": {
+    "match": "any",
+    "segments": []
+   },
+   "enabled": true,
+   "feature_state_value": {
+    "type": "string",
+    "value": "list"
+   },
+   "multivariate_feature_state_values": [
+    {
+     "multivariate_feature_option": 37833,
+     "percentage_allocation": 50.0
+    }
+   ],
+   "rollout_percentage": 100.0
+  },
+  "feature": {
+   "id": 306648,
+   "initial_value": "list",
+   "multivariate_options": [
+    {
+     "boolean_value": null,
+     "default_percentage_allocation": 0.0,
+     "id": 37833,
+     "integer_value": null,
+     "key": "v2",
+     "string_value": "grid",
+     "type": "unicode",
+     "uuid": "f530f82b-fe39-4fc1-ac86-d427b09664f1"
+    }
+   ],
+   "name": "results_grid",
+   "type": "MULTIVARIATE"
+  },
+  "hypothesis": "results_grid v2 doesn't make searches fail more",
+  "id": 1082,
+  "metrics": [
+   {
+    "aggregation": "occurrence",
+    "created_at": "2026-11-27T07:39:44.661470Z",
+    "direction": "down",
+    "expected_direction": "not_increase",
+    "id": 1293,
+    "metric": 1116,
+    "metric_name": "search_error"
+   }
+  ],
+  "name": "results_grid v2 at 50% (13:09)",
+  "rollout_decision": null,
+  "rollout_variant": null,
+  "started_at": "2026-11-27T07:39:45.470959Z",
+  "status": "running",
+  "updated_at": "2026-11-27T07:39:45.481741Z"
+ },
+ "status": 200
+}

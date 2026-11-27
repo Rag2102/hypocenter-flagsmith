@@ -1,0 +1,21 @@
+{
+ "body": {
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+   {
+    "boolean_value": null,
+    "default_percentage_allocation": 0.0,
+    "feature": 306647,
+    "id": 37832,
+    "integer_value": null,
+    "key": "v2",
+    "string_value": "v2",
+    "type": "unicode",
+    "uuid": "375569dd-1cdc-4e0b-8354-293062278a35"
+   }
+  ]
+ },
+ "status": 200
+}

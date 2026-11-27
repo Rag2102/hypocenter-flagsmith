@@ -1,0 +1,111 @@
+{
+ "body": {
+  "flags": [
+   {
+    "enabled": false,
+    "environment": 120793,
+    "feature": {
+     "created_date": "2026-11-26T08:24:41.295345Z",
+     "default_enabled": false,
+     "description": "Boost recent documents",
+     "id": 305147,
+     "initial_value": null,
+     "name": "ranking_boost",
+     "type": "STANDARD"
+    },
+    "feature_segment": null,
+    "feature_state_value": null,
+    "id": 1877968,
+    "identity": null,
+    "reason": "STATIC",
+    "variant": null
+   },
+   {
+    "enabled": false,
+    "environment": 120793,
+    "feature": {
+     "created_date": "2026-11-26T08:24:42.498619Z",
+     "default_enabled": false,
+     "description": "UI theme",
+     "id": 305148,
+     "initial_value": null,
+     "name": "dark_mode",
+     "type": "STANDARD"
+    },
+    "feature_segment": null,
+    "feature_state_value": null,
+    "id": 1877970,
+    "identity": null,
+    "reason": "STATIC",
+    "variant": null
+   },
+   {
+    "enabled": false,
+    "environment": 120793,
+    "feature": {
+     "created_date": "2026-11-26T08:24:39.237305Z",
+     "default_enabled": false,
+     "description": "New query planner. service: search-api",
+     "id": 305146,
+     "initial_value": null,
+     "name": "search_v3",
+     "type": "STANDARD"
+    },
+    "feature_segment": null,
+    "feature_state_value": null,
+    "id": 1878046,
+    "identity": null,
+    "reason": "STATIC",
+    "variant": null
+   },
+   {
+    "enabled": true,
+    "environment": 120793,
+    "feature": {
+     "created_date": "2026-11-27T07:15:13.884823Z",
+     "default_enabled": true,
+     "description": "Results shown as a grid. service: web",
+     "id": 306648,
+     "initial_value": "list",
+     "name": "results_grid",
+     "type": "MULTIVARIATE"
+    },
+    "feature_segment": 349785,
+    "feature_state_value": "list",
+    "id": 1885748,
+    "identity": null,
+    "metadata": {
+     "experiment": {
+      "id": 1082,
+      "in_experiment": true,
+      "name": "results_grid v2 at 50% (13:09)"
+     }
+    },
+    "reason": "TARGETING_MATCH; segment=experiment-1082-rollout",
+    "variant": "control"
+   },
+   {
+    "enabled": true,
+    "environment": 120793,
+    "feature": {
+     "created_date": "2026-11-27T07:15:12.190358Z",
+     "default_enabled": true,
+     "description": "New ranking model. service: search-api",
+     "id": 306647,
+     "initial_value": "v1",
+     "name": "search_ranker",
+     "type": "MULTIVARIATE"
+    },
+    "feature_segment": 349810,
+    "feature_state_value": "v1",
+    "id": 1885839,
+    "identity": null,
+    "reason": "TARGETING_MATCH; segment=experiment-1081-rollout",
+    "variant": "control"
+   }
+  ],
+  "identifier": "hypocenter-replay-0",
+  "traits": []
+ },
+ "status": 200
+}

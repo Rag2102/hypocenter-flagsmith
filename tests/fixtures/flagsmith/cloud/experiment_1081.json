@@ -1,0 +1,62 @@
+{
+ "body": {
+  "created_at": "2026-11-27T07:39:22.442225Z",
+  "ended_at": null,
+  "experiment_rollout": {
+   "audience": {
+    "match": "any",
+    "segments": []
+   },
+   "enabled": true,
+   "feature_state_value": {
+    "type": "string",
+    "value": "v1"
+   },
+   "multivariate_feature_state_values": [
+    {
+     "multivariate_feature_option": 37832,
+     "percentage_allocation": 0.0
+    }
+   ],
+   "rollout_percentage": 100.0
+  },
+  "feature": {
+   "id": 306647,
+   "initial_value": "v1",
+   "multivariate_options": [
+    {
+     "boolean_value": null,
+     "default_percentage_allocation": 0.0,
+     "id": 37832,
+     "integer_value": null,
+     "key": "v2",
+     "string_value": "v2",
+     "type": "unicode",
+     "uuid": "375569dd-1cdc-4e0b-8354-293062278a35"
+    }
+   ],
+   "name": "search_ranker",
+   "type": "MULTIVARIATE"
+  },
+  "hypothesis": "search_ranker v2 doesn't make searches fail more",
+  "id": 1081,
+  "metrics": [
+   {
+    "aggregation": "occurrence",
+    "created_at": "2026-11-27T07:39:22.446585Z",
+    "direction": "down",
+    "expected_direction": "not_increase",
+    "id": 1292,
+    "metric": 1116,
+    "metric_name": "search_error"
+   }
+  ],
+  "name": "search_ranker v2 at 20% (13:09)",
+  "rollout_decision": null,
+  "rollout_variant": null,
+  "started_at": "2026-11-27T07:39:23.310915Z",
+  "status": "paused",
+  "updated_at": "2026-11-27T07:48:38.889939Z"
+ },
+ "status": 200
+}

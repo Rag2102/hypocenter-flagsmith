@@ -1,0 +1,305 @@
+{
+ "body": {
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+   {
+    "aggregation": "occurrence",
+    "created_at": "2026-11-20T13:06:31.159845Z",
+    "definition": {
+     "event": "checkout_error",
+     "version": 1
+    },
+    "description": "a checkout request failed",
+    "direction": "down",
+    "experiments": [
+     {
+      "id": 31,
+      "name": "checkout_copy_v2 v2 at 5% (guarded by Hypocenter, 02:56)",
+      "status": "completed"
+     },
+     {
+      "id": 15,
+      "name": "new_payment_flow v2 canary at 5% (20:03)",
+      "status": "completed"
+     },
+     {
+      "id": 1,
+      "name": "new_payment_flow v2 at 20% (18:36)",
+      "status": "completed"
+     },
+     {
+      "id": 32,
+      "name": "checkout_copy_v2 label test (08:37)",
+      "status": "completed"
+     },
+     {
+      "id": 16,
+      "name": "new_payment_flow v2 at 5% (guarded by Hypocenter, 14:42)",
+      "status": "completed"
+     },
+     {
+      "id": 2,
+      "name": "new_payment_flow v2 at 20% (14:42)",
+      "status": "completed"
+     },
+     {
+      "id": 50,
+      "name": "new_payment_flow v2 at 20% (22:54)",
+      "status": "completed"
+     },
+     {
+      "id": 33,
+      "name": "Pay-button label test",
+      "status": "completed"
+     },
+     {
+      "id": 18,
+      "name": "checkout_copy_v2 label test (20:36)",
+      "status": "completed"
+     },
+     {
+      "id": 4,
+      "name": "new_payment_flow v2 at 20% (14:59)",
+      "status": "completed"
+     },
+     {
+      "id": 17,
+      "name": "new_payment_flow v2 at 20% (20:36)",
+      "status": "completed"
+     },
+     {
+      "id": 34,
+      "name": "new_payment_flow v2 at 5% (guarded by Hypocenter, 04:06)",
+      "status": "completed"
+     },
+     {
+      "id": 5,
+      "name": "new_payment_flow v2 at 20% (15:11)",
+      "status": "completed"
+     },
+     {
+      "id": 6,
+      "name": "new_payment_flow v2 at 20% (15:22)",
+      "status": "completed"
+     },
+     {
+      "id": 35,
+      "name": "new_payment_flow v2 at 5% (guarded by Hypocenter, 04:26)",
+      "status": "completed"
+     },
+     {
+      "id": 20,
+      "name": "checkout_copy_v2 label test (20:40)",
+      "status": "completed"
+     },
+     {
+      "id": 19,
+      "name": "new_payment_flow v2 at 20% (20:40)",
+      "status": "completed"
+     },
+     {
+      "id": 7,
+      "name": "new_payment_flow v2 at 20% (15:27)",
+      "status": "completed"
+     },
+     {
+      "id": 22,
+      "name": "checkout_copy_v2 label test (20:48)",
+      "status": "completed"
+     },
+     {
+      "id": 21,
+      "name": "new_payment_flow v2 at 20% (20:47)",
+      "status": "completed"
+     },
+     {
+      "id": 9,
+      "name": "checkout_copy_v2 label test (19:30)",
+      "status": "completed"
+     },
+     {
+      "id": 8,
+      "name": "new_payment_flow v2 at 20% (19:30)",
+      "status": "completed"
+     },
+     {
+      "id": 36,
+      "name": "new_payment_flow v2 at 20% (05:02)",
+      "status": "completed"
+     },
+     {
+      "id": 10,
+      "name": "new_payment_flow v2 canary at 5% (19:49)",
+      "status": "completed"
+     },
+     {
+      "id": 24,
+      "name": "checkout_copy_v2 label test (21:01)",
+      "status": "completed"
+     },
+     {
+      "id": 23,
+      "name": "new_payment_flow v2 at 20% (21:01)",
+      "status": "completed"
+     },
+     {
+      "id": 12,
+      "name": "checkout_copy_v2 label test (19:52)",
+      "status": "completed"
+     },
+     {
+      "id": 11,
+      "name": "new_payment_flow v2 at 20% (19:52)",
+      "status": "completed"
+     },
+     {
+      "id": 25,
+      "name": "new_payment_flow v2 at 5% (guarded by Hypocenter, 19:40)",
+      "status": "completed"
+     },
+     {
+      "id": 14,
+      "name": "checkout_copy_v2 label test (19:57)",
+      "status": "completed"
+     },
+     {
+      "id": 13,
+      "name": "new_payment_flow v2 at 20% (19:57)",
+      "status": "completed"
+     },
+     {
+      "id": 27,
+      "name": "checkout_copy_v2 label test (01:29)",
+      "status": "completed"
+     },
+     {
+      "id": 26,
+      "name": "new_payment_flow v2 at 20% (01:29)",
+      "status": "completed"
+     },
+     {
+      "id": 29,
+      "name": "checkout_copy_v2 label test (01:36)",
+      "status": "completed"
+     },
+     {
+      "id": 28,
+      "name": "new_payment_flow v2 at 20% (01:36)",
+      "status": "completed"
+     },
+     {
+      "id": 30,
+      "name": "new_payment_flow v2 at 5% (guarded by Hypocenter, 02:54)",
+      "status": "completed"
+     },
+     {
+      "id": 37,
+      "name": "checkout_copy_v2 label test (05:02)",
+      "status": "completed"
+     },
+     {
+      "id": 38,
+      "name": "new_payment_flow v2 at 20% (09:21)",
+      "status": "completed"
+     },
+     {
+      "id": 39,
+      "name": "new_payment_flow v2 at 20% (09:31)",
+      "status": "completed"
+     },
+     {
+      "id": 40,
+      "name": "new_payment_flow v2 at 20% (09:38)",
+      "status": "completed"
+     },
+     {
+      "id": 51,
+      "name": "checkout_copy_v2 label test (22:54)",
+      "status": "completed"
+     },
+     {
+      "id": 52,
+      "name": "new_payment_flow v2 at 20% (23:22)",
+      "status": "completed"
+     },
+     {
+      "id": 54,
+      "name": "new_payment_flow v2 at 20% (13:20)",
+      "status": "completed"
+     },
+     {
+      "id": 57,
+      "name": "checkout_copy_v2 label test (13:29)",
+      "status": "running"
+     },
+     {
+      "id": 56,
+      "name": "new_payment_flow v2 at 20% (13:29)",
+      "status": "paused"
+     },
+     {
+      "id": 49,
+      "name": "checkout_copy_v2 label test (22:48)",
+      "status": "completed"
+     },
+     {
+      "id": 42,
+      "name": "checkout_copy_v2 label test (09:42)",
+      "status": "completed"
+     },
+     {
+      "id": 41,
+      "name": "new_payment_flow v2 at 20% (09:41)",
+      "status": "completed"
+     },
+     {
+      "id": 48,
+      "name": "new_payment_flow v2 at 20% (22:48)",
+      "status": "completed"
+     },
+     {
+      "id": 43,
+      "name": "new_payment_flow v2 at 5% (guarded by Hypocenter, 14:42)",
+      "status": "completed"
+     },
+     {
+      "id": 53,
+      "name": "checkout_copy_v2 label test (23:22)",
+      "status": "completed"
+     },
+     {
+      "id": 44,
+      "name": "new_payment_flow v2 at 5% (guarded by Hypocenter, 14:49)",
+      "status": "completed"
+     },
+     {
+      "id": 55,
+      "name": "checkout_copy_v2 label test (13:20)",
+      "status": "completed"
+     },
+     {
+      "id": 45,
+      "name": "new_payment_flow v2 at 5% (guarded by Hypocenter, 14:52)",
+      "status": "completed"
+     },
+     {
+      "id": 47,
+      "name": "checkout_copy_v2 label test (22:17)",
+      "status": "completed"
+     },
+     {
+      "id": 46,
+      "name": "new_payment_flow v2 at 20% (22:17)",
+      "status": "completed"
+     }
+    ],
+    "id": 1,
+    "name": "checkout_error",
+    "updated_at": "2026-11-20T13:06:31.159851Z"
+   }
+  ]
+ },
+ "status": 200
+}

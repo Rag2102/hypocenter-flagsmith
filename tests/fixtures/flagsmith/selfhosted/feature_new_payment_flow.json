@@ -1,0 +1,54 @@
+{
+ "body": {
+  "code_references_counts": [],
+  "created_date": "2026-11-20T13:06:31.086404Z",
+  "default_enabled": true,
+  "description": "checkout: new payment provider flow. service: payments",
+  "environment_feature_state": null,
+  "group_owners": [],
+  "id": 1,
+  "initial_value": "v1",
+  "is_archived": false,
+  "is_num_identity_overrides_complete": true,
+  "is_server_key_only": false,
+  "last_modified_in_any_environment": null,
+  "last_modified_in_current_environment": null,
+  "metadata": [],
+  "multivariate_options": [
+   {
+    "boolean_value": null,
+    "default_percentage_allocation": 0.0,
+    "id": 1,
+    "integer_value": null,
+    "key": "v2",
+    "string_value": "v2",
+    "type": "unicode",
+    "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+   }
+  ],
+  "name": "new_payment_flow",
+  "num_identity_overrides": null,
+  "num_segment_overrides": 0,
+  "owners": [
+   {
+    "email": "<person>",
+    "first_name": "<person>",
+    "id": 2,
+    "last_login": "2026-11-27T07:58:34.618737Z",
+    "last_name": "<person>",
+    "uuid": "1d745026-8e94-4a77-acde-192a57b9370f"
+   }
+  ],
+  "project": 2,
+  "segment_feature_state": null,
+  "tags": [
+   5,
+   6,
+   9,
+   10
+  ],
+  "type": "MULTIVARIATE",
+  "uuid": "75cb0f8b-5f3d-4c75-81c6-cafb5addfd83"
+ },
+ "status": 200
+}

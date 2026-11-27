@@ -1,0 +1,60 @@
+{
+ "body": {
+  "created_at": "2026-11-27T07:59:01.567303Z",
+  "ended_at": null,
+  "experiment_rollout": {
+   "audience": {
+    "match": "any",
+    "segments": []
+   },
+   "enabled": true,
+   "feature_state_value": {
+    "type": "string",
+    "value": "v1"
+   },
+   "multivariate_feature_state_values": [
+    {
+     "multivariate_feature_option": 1,
+     "percentage_allocation": 0.0
+    }
+   ],
+   "rollout_percentage": 100.0
+  },
+  "feature": {
+   "id": 1,
+   "initial_value": "v1",
+   "multivariate_options": [
+    {
+     "boolean_value": null,
+     "default_percentage_allocation": 0.0,
+     "id": 1,
+     "integer_value": null,
+     "key": "v2",
+     "string_value": "v2",
+     "type": "unicode",
+     "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+    }
+   ],
+   "name": "new_payment_flow",
+   "type": "MULTIVARIATE"
+  },
+  "hypothesis": "The v2 payment flow does not increase checkout errors.",
+  "id": 56,
+  "metrics": [
+   {
+    "aggregation": "occurrence",
+    "created_at": "2026-11-27T07:59:01.567731Z",
+    "direction": "down",
+    "expected_direction": "not_increase",
+    "id": 56,
+    "metric": 1,
+    "metric_name": "checkout_error"
+   }
+  ],
+  "name": "new_payment_flow v2 at 20% (13:29)",
+  "started_at": "2026-11-27T07:59:01.612298Z",
+  "status": "paused",
+  "updated_at": "2026-11-27T08:00:53.414437Z"
+ },
+ "status": 200
+}

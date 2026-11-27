@@ -641,3 +641,22 @@ back, and FlagRewind refuses a write when Flagsmith moved since the plan. Hypoce
 Tests: `test_a_fix_shows_its_exact_change_and_is_refused_if_flagsmith_changed`,
 `test_an_executed_fix_can_be_undone_after_a_person_says_yes`, `test_an_experiment_fix_and_its_undo_are_spelled_out_exactly`.
 
+## Replaying real Flagsmith answers (27 Nov 2026)
+
+`make record-flagsmith` asks a real Flagsmith every GET Hypocenter makes, through Hypocenter's own client, and saves
+the answers in `tests/fixtures/flagsmith/` with every environment key, API key, secret, email and name replaced
+(checked against the credential files: none survives). 20 from self-hosted 2.293.0 after `make flagsmith-demo`, 26
+from Flagsmith cloud after `make northwind-cloud-experiment`. `tests/test_flagsmith_replay.py` (11 tests):
+- **Hypocenter reads them.** The cloud incident's own numbers give the same verdicts: `search_ranker` worse on
+  Flagsmith's inference (176 and 649 identities), the decoy no difference; self-hosted likewise.
+- **The trap, kept.** Cloud experiment 1055, whose variant had no key: Flagsmith's results hold control only, and
+  Hypocenter has nothing to judge v2 on. That is the evidence behind `guarded_rollout`'s refusal and `make connect`'s
+  warning. (Replay catches what Flagsmith answers, not what it does on create: the dropped key itself was found live.)
+- **What Hypocenter reads is where it looks**: environment, experiments, rollout, results, variants, metrics, identity
+  flags, on both. It found one difference the fakes never showed: on cloud a completed experiment comes back with
+  `experiment_rollout: null` (completing with a rollout decision removes the rollout). Hypocenter already read it as
+  serving nobody; now a test says so.
+- **The fakes answer in Flagsmith's shape.** The connect tests' fake Flagsmith, asked the same things, says nothing
+  Flagsmith wouldn't (no key it lacks, no other type); blame_eval's simulated results have the real results' shape.
+- Cloud's experiments also carry `rollout_decision` and `rollout_variant`, which self-hosted 2.293.0 doesn't.
+

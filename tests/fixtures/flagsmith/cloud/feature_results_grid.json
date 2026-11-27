@@ -1,0 +1,40 @@
+{
+ "body": {
+  "code_references_counts": [],
+  "created_date": "2026-11-27T07:15:13.884823Z",
+  "default_enabled": true,
+  "description": "Results shown as a grid. service: web",
+  "environment_feature_state": null,
+  "group_owners": [],
+  "id": 306648,
+  "initial_value": "list",
+  "is_archived": false,
+  "is_num_identity_overrides_complete": true,
+  "is_server_key_only": false,
+  "last_modified_in_any_environment": "2026-11-27T07:39:44.799313+00:00",
+  "last_modified_in_current_environment": null,
+  "metadata": [],
+  "multivariate_options": [
+   {
+    "boolean_value": null,
+    "default_percentage_allocation": 0.0,
+    "id": 37833,
+    "integer_value": null,
+    "key": "v2",
+    "string_value": "grid",
+    "type": "unicode",
+    "uuid": "f530f82b-fe39-4fc1-ac86-d427b09664f1"
+   }
+  ],
+  "name": "results_grid",
+  "num_identity_overrides": null,
+  "num_segment_overrides": 0,
+  "owners": [],
+  "project": 56468,
+  "segment_feature_state": null,
+  "tags": [],
+  "type": "MULTIVARIATE",
+  "uuid": "314a7066-06b3-4ea0-9296-cfb8d7f5a046"
+ },
+ "status": 200
+}

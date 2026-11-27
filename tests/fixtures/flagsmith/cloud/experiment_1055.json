@@ -1,0 +1,45 @@
+{
+ "body": {
+  "created_at": "2026-11-27T07:16:02.685906Z",
+  "ended_at": "2026-11-27T07:26:18.212169Z",
+  "experiment_rollout": null,
+  "feature": {
+   "id": 306647,
+   "initial_value": "v1",
+   "multivariate_options": [
+    {
+     "boolean_value": null,
+     "default_percentage_allocation": 0.0,
+     "id": 37832,
+     "integer_value": null,
+     "key": "v2",
+     "string_value": "v2",
+     "type": "unicode",
+     "uuid": "375569dd-1cdc-4e0b-8354-293062278a35"
+    }
+   ],
+   "name": "search_ranker",
+   "type": "MULTIVARIATE"
+  },
+  "hypothesis": "search_ranker v2 doesn't make searches fail more",
+  "id": 1055,
+  "metrics": [
+   {
+    "aggregation": "occurrence",
+    "created_at": "2026-11-27T07:16:02.688051Z",
+    "direction": "down",
+    "expected_direction": "not_increase",
+    "id": 1265,
+    "metric": 1116,
+    "metric_name": "search_error"
+   }
+  ],
+  "name": "search_ranker v2 at 20% (12:46)",
+  "rollout_decision": "control",
+  "rollout_variant": null,
+  "started_at": "2026-11-27T07:16:04.904138Z",
+  "status": "completed",
+  "updated_at": "2026-11-27T07:26:20.037304Z"
+ },
+ "status": 200
+}

@@ -1,0 +1,52 @@
+{
+ "body": {
+  "flags": [
+   {
+    "enabled": true,
+    "environment": 1,
+    "feature": {
+     "created_date": "2026-11-20T13:06:31.086404Z",
+     "default_enabled": true,
+     "description": "checkout: new payment provider flow. service: payments",
+     "id": 1,
+     "initial_value": "v1",
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "feature_segment": 59,
+    "feature_state_value": "v1",
+    "id": 69,
+    "identity": null,
+    "variant": "control"
+   },
+   {
+    "enabled": true,
+    "environment": 1,
+    "feature": {
+     "created_date": "2026-11-21T13:59:44.142539Z",
+     "default_enabled": true,
+     "description": "checkout: pay button label test. service: checkout",
+     "id": 2,
+     "initial_value": "Pay now",
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "feature_segment": 60,
+    "feature_state_value": "Complete secure checkout",
+    "id": 70,
+    "identity": null,
+    "metadata": {
+     "experiment": {
+      "id": 57,
+      "in_experiment": true,
+      "name": "checkout_copy_v2 label test (13:29)"
+     }
+    },
+    "variant": "v2"
+   }
+  ],
+  "identifier": "hypocenter-replay-0",
+  "traits": []
+ },
+ "status": 200
+}

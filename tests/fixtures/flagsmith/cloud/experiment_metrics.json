@@ -1,0 +1,55 @@
+{
+ "body": {
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+   {
+    "aggregation": "occurrence",
+    "created_at": "2026-11-27T07:15:15.195333Z",
+    "definition": {
+     "event": "search_error",
+     "version": 1
+    },
+    "description": "a search request failed",
+    "direction": "down",
+    "experiments": [
+     {
+      "id": 1055,
+      "name": "search_ranker v2 at 20% (12:46)",
+      "status": "completed"
+     },
+     {
+      "id": 1056,
+      "name": "results_grid v2 at 50% (12:46)",
+      "status": "completed"
+     },
+     {
+      "id": 1066,
+      "name": "search_ranker v2 at 20% (12:56)",
+      "status": "completed"
+     },
+     {
+      "id": 1068,
+      "name": "results_grid v2 at 50% (12:56)",
+      "status": "completed"
+     },
+     {
+      "id": 1081,
+      "name": "search_ranker v2 at 20% (13:09)",
+      "status": "paused"
+     },
+     {
+      "id": 1082,
+      "name": "results_grid v2 at 50% (13:09)",
+      "status": "running"
+     }
+    ],
+    "id": 1116,
+    "name": "search_error",
+    "updated_at": "2026-11-27T07:15:15.195341Z"
+   }
+  ]
+ },
+ "status": 200
+}

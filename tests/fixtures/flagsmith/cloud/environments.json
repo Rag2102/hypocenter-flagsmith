@@ -1,0 +1,50 @@
+{
+ "body": {
+  "count": 2,
+  "next": null,
+  "previous": null,
+  "results": [
+   {
+    "allow_client_traits": true,
+    "api_key": "<redacted>",
+    "banner_colour": null,
+    "banner_text": null,
+    "description": null,
+    "hide_disabled_flags": null,
+    "hide_sensitive_data": false,
+    "id": 120793,
+    "is_creating": false,
+    "metadata": [],
+    "minimum_change_request_approvals": null,
+    "name": "prod",
+    "project": 56468,
+    "use_identity_composite_key_for_hashing": true,
+    "use_identity_overrides_in_local_eval": true,
+    "use_mv_v2_evaluation": true,
+    "use_v2_feature_versioning": true,
+    "uuid": "d5d1f2bb-a6c7-41a2-9d8c-7f1eab0cfd7c"
+   },
+   {
+    "allow_client_traits": true,
+    "api_key": "<redacted>",
+    "banner_colour": null,
+    "banner_text": null,
+    "description": null,
+    "hide_disabled_flags": null,
+    "hide_sensitive_data": false,
+    "id": 120794,
+    "is_creating": false,
+    "metadata": [],
+    "minimum_change_request_approvals": null,
+    "name": "staging",
+    "project": 56468,
+    "use_identity_composite_key_for_hashing": true,
+    "use_identity_overrides_in_local_eval": true,
+    "use_mv_v2_evaluation": true,
+    "use_v2_feature_versioning": true,
+    "uuid": "546a163f-1ba7-48a6-9e55-c27f63d6b34e"
+   }
+  ]
+ },
+ "status": 200
+}

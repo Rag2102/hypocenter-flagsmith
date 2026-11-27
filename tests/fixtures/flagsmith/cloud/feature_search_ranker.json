@@ -1,0 +1,42 @@
+{
+ "body": {
+  "code_references_counts": [],
+  "created_date": "2026-11-27T07:15:12.190358Z",
+  "default_enabled": true,
+  "description": "New ranking model. service: search-api",
+  "environment_feature_state": null,
+  "group_owners": [],
+  "id": 306647,
+  "initial_value": "v1",
+  "is_archived": false,
+  "is_num_identity_overrides_complete": true,
+  "is_server_key_only": false,
+  "last_modified_in_any_environment": "2026-11-27T07:48:40.046517+00:00",
+  "last_modified_in_current_environment": null,
+  "metadata": [],
+  "multivariate_options": [
+   {
+    "boolean_value": null,
+    "default_percentage_allocation": 0.0,
+    "id": 37832,
+    "integer_value": null,
+    "key": "v2",
+    "string_value": "v2",
+    "type": "unicode",
+    "uuid": "375569dd-1cdc-4e0b-8354-293062278a35"
+   }
+  ],
+  "name": "search_ranker",
+  "num_identity_overrides": null,
+  "num_segment_overrides": 0,
+  "owners": [],
+  "project": 56468,
+  "segment_feature_state": null,
+  "tags": [
+   35602
+  ],
+  "type": "MULTIVARIATE",
+  "uuid": "b4965b44-a93d-4a3c-873c-34e6d6acc77b"
+ },
+ "status": 200
+}

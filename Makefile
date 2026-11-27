@@ -21,7 +21,7 @@ APP     = docker compose run --rm app
 SUITES  = --suites re2,re3 --systems ob,ss,tt
 BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/baselines:/b:ro" faultline-baselines
 
-.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud blame-eval record judge northwind-cloud-experiment
+.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud blame-eval record judge northwind-cloud-experiment record-flagsmith
 
 eval: up data signals faultline baselines compare
 
@@ -81,6 +81,18 @@ record:
 	python3 scripts/record.py --commit $$(git rev-parse --short HEAD)
 judge:
 	python3 scripts/judge.py
+
+# Real Flagsmith answers for the replay tests (tests/test_flagsmith_replay.py), keys removed: the self-hosted demo's
+# Flagsmith (after make flagsmith-demo) and, when KEY_FILE exists, Flagsmith cloud's Northwind Search.
+FS_EXPS ?= $$($(LINKED) exec -T app python -c "from faultline import flagsmith as f; print(','.join(str(e['id']) for e in f._rows(f._call('GET', '/api/v1/environments/'+f.cfg()['environment']+'/experiments/')[1])[:2]))")
+CLOUD_EXPS ?= 1081,1082,1055
+record-flagsmith:
+	$(LINKED) run --rm --no-deps -v "$(PWD)/tests/fixtures:/app/tests/fixtures" app python -m faultline.record_flagsmith \
+	  --name selfhosted --project "Kestrel Pay" --environment Production --flags new_payment_flow,checkout_copy_v2 --experiments $(FS_EXPS)
+	test -f $(KEY_FILE) && set -a && . $(KEY_FILE) && set +a && docker compose run --rm --no-deps -e FLAGSMITH_API_KEY \
+	  -e FLAGSMITH_URL=https://api.flagsmith.com -v "$(PWD)/tests/fixtures:/app/tests/fixtures" app python -m faultline.record_flagsmith \
+	  --name cloud --project "Northwind Search" --environment prod --flags search_ranker,results_grid,search_v3 --experiments $(CLOUD_EXPS) \
+	  || echo "no $(KEY_FILE): cloud not recorded"
 
 claims:
 	docker compose run --rm --no-deps -v "$(PWD)/README.md:/app/README.md:ro" -v "$(PWD)/docs:/app/docs:ro" app python -m faultline.claims

@@ -1,0 +1,56 @@
+{
+ "body": {
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+   {
+    "code_references_counts": [],
+    "created_date": "2026-11-21T13:59:44.142539Z",
+    "default_enabled": true,
+    "description": "checkout: pay button label test. service: checkout",
+    "environment_feature_state": null,
+    "group_owners": [],
+    "id": 2,
+    "initial_value": "Pay now",
+    "is_archived": false,
+    "is_num_identity_overrides_complete": true,
+    "is_server_key_only": false,
+    "last_modified_in_any_environment": null,
+    "last_modified_in_current_environment": null,
+    "metadata": [],
+    "multivariate_options": [
+     {
+      "boolean_value": null,
+      "default_percentage_allocation": 0.0,
+      "id": 2,
+      "integer_value": null,
+      "key": "v2",
+      "string_value": "Complete secure checkout",
+      "type": "unicode",
+      "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+     }
+    ],
+    "name": "checkout_copy_v2",
+    "num_identity_overrides": null,
+    "num_segment_overrides": 0,
+    "owners": [
+     {
+      "email": "<person>",
+      "first_name": "<person>",
+      "id": 2,
+      "last_login": "2026-11-27T07:58:34.618737Z",
+      "last_name": "<person>",
+      "uuid": "1d745026-8e94-4a77-acde-192a57b9370f"
+     }
+    ],
+    "project": 2,
+    "segment_feature_state": null,
+    "tags": [],
+    "type": "MULTIVARIATE",
+    "uuid": "b4bb9587-7a90-425d-aefe-bef4e381f54b"
+   }
+  ]
+ },
+ "status": 200
+}

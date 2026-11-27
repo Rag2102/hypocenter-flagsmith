@@ -1,0 +1,2200 @@
+{
+ "body": {
+  "count": 56,
+  "next": null,
+  "previous": null,
+  "results": [
+   {
+    "created_at": "2026-11-27T07:59:06.662101Z",
+    "ended_at": null,
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 57,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-27T07:59:06.662935Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 57,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (13:29)",
+    "started_at": "2026-11-27T07:59:06.703935Z",
+    "status": "running",
+    "updated_at": "2026-11-27T07:59:06.721835Z"
+   },
+   {
+    "created_at": "2026-11-27T07:59:01.567303Z",
+    "ended_at": null,
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 56,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-27T07:59:01.567731Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 56,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (13:29)",
+    "started_at": "2026-11-27T07:59:01.612298Z",
+    "status": "paused",
+    "updated_at": "2026-11-27T08:00:53.414437Z"
+   },
+   {
+    "created_at": "2026-11-27T07:50:46.493066Z",
+    "ended_at": "2026-11-27T07:58:43.755410Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 55,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-27T07:50:46.493970Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 55,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (13:20)",
+    "started_at": "2026-11-27T07:50:46.554702Z",
+    "status": "completed",
+    "updated_at": "2026-11-27T07:58:43.755540Z"
+   },
+   {
+    "created_at": "2026-11-27T07:50:41.390414Z",
+    "ended_at": "2026-11-27T07:58:43.805341Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 54,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-27T07:50:41.391486Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 54,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (13:20)",
+    "started_at": "2026-11-27T07:50:41.446173Z",
+    "status": "completed",
+    "updated_at": "2026-11-27T07:58:43.805447Z"
+   },
+   {
+    "created_at": "2026-11-26T17:52:41.396032Z",
+    "ended_at": "2026-11-27T07:50:33.689741Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 53,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-26T17:52:41.396375Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 53,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (23:22)",
+    "started_at": "2026-11-26T17:52:41.437578Z",
+    "status": "completed",
+    "updated_at": "2026-11-27T07:50:33.689853Z"
+   },
+   {
+    "created_at": "2026-11-26T17:52:36.310177Z",
+    "ended_at": "2026-11-27T07:50:33.719432Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 52,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-26T17:52:36.310651Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 52,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (23:22)",
+    "started_at": "2026-11-26T17:52:36.357120Z",
+    "status": "completed",
+    "updated_at": "2026-11-27T07:50:33.719552Z"
+   },
+   {
+    "created_at": "2026-11-26T17:24:33.187362Z",
+    "ended_at": "2026-11-26T17:52:28.163566Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 51,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-26T17:24:33.187784Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 51,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (22:54)",
+    "started_at": "2026-11-26T17:24:33.229574Z",
+    "status": "completed",
+    "updated_at": "2026-11-26T17:52:28.163714Z"
+   },
+   {
+    "created_at": "2026-11-26T17:24:28.092515Z",
+    "ended_at": "2026-11-26T17:52:28.205694Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 50,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-26T17:24:28.092998Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 50,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (22:54)",
+    "started_at": "2026-11-26T17:24:28.137305Z",
+    "status": "completed",
+    "updated_at": "2026-11-26T17:52:28.205785Z"
+   },
+   {
+    "created_at": "2026-11-26T17:18:40.653611Z",
+    "ended_at": "2026-11-26T17:24:20.165190Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 49,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-26T17:18:40.654010Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 49,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (22:48)",
+    "started_at": "2026-11-26T17:18:40.692101Z",
+    "status": "completed",
+    "updated_at": "2026-11-26T17:24:20.165283Z"
+   },
+   {
+    "created_at": "2026-11-26T17:18:35.555318Z",
+    "ended_at": "2026-11-26T17:24:20.198128Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 48,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-26T17:18:35.555766Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 48,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (22:48)",
+    "started_at": "2026-11-26T17:18:35.607160Z",
+    "status": "completed",
+    "updated_at": "2026-11-26T17:24:20.198255Z"
+   },
+   {
+    "created_at": "2026-11-26T16:47:58.999738Z",
+    "ended_at": "2026-11-26T17:18:22.781340Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 47,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-26T16:47:59.000251Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 47,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (22:17)",
+    "started_at": "2026-11-26T16:47:59.051829Z",
+    "status": "completed",
+    "updated_at": "2026-11-26T17:18:22.781462Z"
+   },
+   {
+    "created_at": "2026-11-26T16:47:53.118392Z",
+    "ended_at": "2026-11-26T17:18:22.831091Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 46,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-26T16:47:53.118969Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 46,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (22:17)",
+    "started_at": "2026-11-26T16:47:53.175126Z",
+    "status": "completed",
+    "updated_at": "2026-11-26T17:18:22.831199Z"
+   },
+   {
+    "created_at": "2026-11-26T14:52:25.718263Z",
+    "ended_at": "2026-11-26T16:47:40.442370Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "new_payment_flow v2 does not increase checkout_error.",
+    "id": 45,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-26T14:52:25.718620Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 45,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 5% (guarded by Hypocenter, 14:52)",
+    "started_at": "2026-11-26T14:52:25.876823Z",
+    "status": "completed",
+    "updated_at": "2026-11-26T16:47:40.442566Z"
+   },
+   {
+    "created_at": "2026-11-26T14:49:47.352726Z",
+    "ended_at": "2026-11-26T14:52:10.272465Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "new_payment_flow v2 does not increase checkout_error.",
+    "id": 44,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-26T14:49:47.353129Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 44,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 5% (guarded by Hypocenter, 14:49)",
+    "started_at": "2026-11-26T14:49:47.520883Z",
+    "status": "completed",
+    "updated_at": "2026-11-26T14:52:10.272605Z"
+   },
+   {
+    "created_at": "2026-11-26T14:42:02.449473Z",
+    "ended_at": "2026-11-26T14:49:31.748505Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "new_payment_flow v2 does not increase checkout_error.",
+    "id": 43,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-26T14:42:02.450273Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 43,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 5% (guarded by Hypocenter, 14:42)",
+    "started_at": "2026-11-26T14:42:02.617857Z",
+    "status": "completed",
+    "updated_at": "2026-11-26T14:49:31.748601Z"
+   },
+   {
+    "created_at": "2026-11-26T04:12:04.092279Z",
+    "ended_at": "2026-11-26T14:41:50.537271Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 42,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-26T04:12:04.092619Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 42,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (09:42)",
+    "started_at": "2026-11-26T04:12:04.133749Z",
+    "status": "completed",
+    "updated_at": "2026-11-26T14:41:50.537378Z"
+   },
+   {
+    "created_at": "2026-11-26T04:11:58.993412Z",
+    "ended_at": "2026-11-26T14:41:50.569364Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 41,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-26T04:11:58.994131Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 41,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (09:41)",
+    "started_at": "2026-11-26T04:11:59.045622Z",
+    "status": "completed",
+    "updated_at": "2026-11-26T14:41:50.569461Z"
+   },
+   {
+    "created_at": "2026-11-26T04:08:00.945438Z",
+    "ended_at": "2026-11-26T04:11:50.817660Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 40,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-26T04:08:00.945842Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 40,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (09:38)",
+    "started_at": "2026-11-26T04:08:00.996958Z",
+    "status": "completed",
+    "updated_at": "2026-11-26T04:11:50.817745Z"
+   },
+   {
+    "created_at": "2026-11-26T04:01:59.614208Z",
+    "ended_at": "2026-11-26T04:06:27.921742Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 39,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-26T04:01:59.614604Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 39,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (09:31)",
+    "started_at": "2026-11-26T04:01:59.664877Z",
+    "status": "completed",
+    "updated_at": "2026-11-26T04:06:27.921826Z"
+   },
+   {
+    "created_at": "2026-11-26T03:51:12.139463Z",
+    "ended_at": "2026-11-26T04:01:50.268536Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 38,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-26T03:51:12.139838Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 38,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (09:21)",
+    "started_at": "2026-11-26T03:51:12.180799Z",
+    "status": "completed",
+    "updated_at": "2026-11-26T04:01:50.268617Z"
+   },
+   {
+    "created_at": "2026-11-25T23:32:16.032126Z",
+    "ended_at": "2026-11-26T03:51:04.502164Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 37,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-25T23:32:16.032510Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 37,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (05:02)",
+    "started_at": "2026-11-25T23:32:16.084693Z",
+    "status": "completed",
+    "updated_at": "2026-11-26T03:51:04.502278Z"
+   },
+   {
+    "created_at": "2026-11-25T23:32:10.930698Z",
+    "ended_at": "2026-11-26T03:51:04.539873Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 36,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-25T23:32:10.931721Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 36,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (05:02)",
+    "started_at": "2026-11-25T23:32:10.992376Z",
+    "status": "completed",
+    "updated_at": "2026-11-26T03:51:04.539986Z"
+   },
+   {
+    "created_at": "2026-11-22T04:26:15.157352Z",
+    "ended_at": "2026-11-25T23:32:01.789528Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "new_payment_flow v2 does not increase checkout_error.",
+    "id": 35,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-22T04:26:15.157717Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 35,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 5% (guarded by Hypocenter, 04:26)",
+    "started_at": "2026-11-22T04:26:15.323189Z",
+    "status": "completed",
+    "updated_at": "2026-11-25T23:32:01.789680Z"
+   },
+   {
+    "created_at": "2026-11-22T04:06:28.832625Z",
+    "ended_at": "2026-11-22T04:26:03.021381Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "new_payment_flow v2 does not increase checkout_error.",
+    "id": 34,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-22T04:06:28.833203Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 34,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 5% (guarded by Hypocenter, 04:06)",
+    "started_at": "2026-11-22T04:06:29.005052Z",
+    "status": "completed",
+    "updated_at": "2026-11-22T04:26:03.021498Z"
+   },
+   {
+    "created_at": "2026-11-22T04:04:58.245189Z",
+    "ended_at": "2026-11-22T04:05:49.295460Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new label does not increase checkout errors.",
+    "id": 33,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-22T04:04:58.246500Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 33,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "Pay-button label test",
+    "started_at": "2026-11-22T04:04:58.320800Z",
+    "status": "completed",
+    "updated_at": "2026-11-22T04:05:49.295551Z"
+   },
+   {
+    "created_at": "2026-11-22T03:07:39.606149Z",
+    "ended_at": "2026-11-22T03:07:47.304844Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 32,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-22T03:07:39.606890Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 32,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (08:37)",
+    "started_at": "2026-11-22T03:07:39.770763Z",
+    "status": "completed",
+    "updated_at": "2026-11-22T03:07:47.304964Z"
+   },
+   {
+    "created_at": "2026-11-22T02:56:53.315514Z",
+    "ended_at": "2026-11-22T02:58:22.969840Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "checkout_copy_v2 v2 does not increase checkout_error.",
+    "id": 31,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-22T02:56:53.315858Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 31,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 v2 at 5% (guarded by Hypocenter, 02:56)",
+    "started_at": "2026-11-22T02:56:53.491144Z",
+    "status": "completed",
+    "updated_at": "2026-11-22T02:58:22.969947Z"
+   },
+   {
+    "created_at": "2026-11-22T02:54:53.477813Z",
+    "ended_at": "2026-11-22T02:56:43.916279Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "new_payment_flow v2 does not increase checkout_error.",
+    "id": 30,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-22T02:54:53.478710Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 30,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 5% (guarded by Hypocenter, 02:54)",
+    "started_at": "2026-11-22T02:54:53.653930Z",
+    "status": "completed",
+    "updated_at": "2026-11-22T02:56:43.916478Z"
+   },
+   {
+    "created_at": "2026-11-21T20:06:19.288819Z",
+    "ended_at": "2026-11-22T02:54:39.999822Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 29,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T20:06:19.289440Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 29,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (01:36)",
+    "started_at": "2026-11-21T20:06:19.340245Z",
+    "status": "completed",
+    "updated_at": "2026-11-22T02:54:39.999916Z"
+   },
+   {
+    "created_at": "2026-11-21T20:06:14.184068Z",
+    "ended_at": "2026-11-22T02:54:40.030981Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 28,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T20:06:14.184692Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 28,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (01:36)",
+    "started_at": "2026-11-21T20:06:14.242610Z",
+    "status": "completed",
+    "updated_at": "2026-11-22T02:54:40.031314Z"
+   },
+   {
+    "created_at": "2026-11-21T19:59:53.985978Z",
+    "ended_at": "2026-11-21T20:04:55.380190Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 27,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T19:59:53.986436Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 27,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (01:29)",
+    "started_at": "2026-11-21T19:59:54.030668Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T20:04:55.380335Z"
+   },
+   {
+    "created_at": "2026-11-21T19:59:48.872442Z",
+    "ended_at": "2026-11-21T20:04:55.472946Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 26,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T19:59:48.873612Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 26,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (01:29)",
+    "started_at": "2026-11-21T19:59:48.940433Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T20:04:55.473098Z"
+   },
+   {
+    "created_at": "2026-11-21T19:40:00.458881Z",
+    "ended_at": "2026-11-21T19:59:40.969740Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "new_payment_flow v2 does not increase checkout_error.",
+    "id": 25,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T19:40:00.460233Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 25,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 5% (guarded by Hypocenter, 19:40)",
+    "started_at": "2026-11-21T19:40:00.657580Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T19:59:40.969875Z"
+   },
+   {
+    "created_at": "2026-11-21T15:31:38.288789Z",
+    "ended_at": "2026-11-21T19:39:49.183660Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 24,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T15:31:38.289195Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 24,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (21:01)",
+    "started_at": "2026-11-21T15:31:38.334848Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T19:39:49.183755Z"
+   },
+   {
+    "created_at": "2026-11-21T15:31:33.195808Z",
+    "ended_at": "2026-11-21T19:39:49.223650Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 23,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T15:31:33.196237Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 23,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (21:01)",
+    "started_at": "2026-11-21T15:31:33.243082Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T19:39:49.224059Z"
+   },
+   {
+    "created_at": "2026-11-21T15:18:04.659555Z",
+    "ended_at": "2026-11-21T15:30:10.277446Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 22,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T15:18:04.659961Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 22,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (20:48)",
+    "started_at": "2026-11-21T15:18:04.713596Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T15:30:10.277784Z"
+   },
+   {
+    "created_at": "2026-11-21T15:17:59.563991Z",
+    "ended_at": "2026-11-21T15:30:10.337840Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 21,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T15:17:59.564355Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 21,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (20:47)",
+    "started_at": "2026-11-21T15:17:59.606301Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T15:30:10.337926Z"
+   },
+   {
+    "created_at": "2026-11-21T15:10:07.855961Z",
+    "ended_at": "2026-11-21T15:17:26.172045Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 20,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T15:10:07.856237Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 20,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (20:40)",
+    "started_at": "2026-11-21T15:10:07.892410Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T15:17:26.172156Z"
+   },
+   {
+    "created_at": "2026-11-21T15:10:02.778893Z",
+    "ended_at": "2026-11-21T15:17:26.208732Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 19,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T15:10:02.779261Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 19,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (20:40)",
+    "started_at": "2026-11-21T15:10:02.816918Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T15:17:26.208818Z"
+   },
+   {
+    "created_at": "2026-11-21T15:06:09.529895Z",
+    "ended_at": "2026-11-21T15:09:55.228167Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 18,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T15:06:09.530621Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 18,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (20:36)",
+    "started_at": "2026-11-21T15:06:09.595194Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T15:09:55.228246Z"
+   },
+   {
+    "created_at": "2026-11-21T15:06:04.437531Z",
+    "ended_at": "2026-11-21T15:09:55.260394Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 17,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T15:06:04.437979Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 17,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (20:36)",
+    "started_at": "2026-11-21T15:06:04.484287Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T15:09:55.260483Z"
+   },
+   {
+    "created_at": "2026-11-21T14:42:28.523196Z",
+    "ended_at": "2026-11-21T15:05:56.439049Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "new_payment_flow v2 does not increase checkout_error.",
+    "id": 16,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T14:42:28.523571Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 16,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 5% (guarded by Hypocenter, 14:42)",
+    "started_at": "2026-11-21T14:42:28.683736Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T15:05:56.439166Z"
+   },
+   {
+    "created_at": "2026-11-21T14:33:40.487347Z",
+    "ended_at": "2026-11-21T14:42:18.798499Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 15,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T14:33:40.487784Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 15,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 canary at 5% (20:03)",
+    "started_at": "2026-11-21T14:33:40.536790Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T14:42:18.798588Z"
+   },
+   {
+    "created_at": "2026-11-21T14:27:10.263240Z",
+    "ended_at": "2026-11-21T14:33:32.915731Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 14,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T14:27:10.263642Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 14,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (19:57)",
+    "started_at": "2026-11-21T14:27:10.306157Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T14:33:32.915869Z"
+   },
+   {
+    "created_at": "2026-11-21T14:27:05.182056Z",
+    "ended_at": "2026-11-21T14:33:32.945957Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 13,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T14:27:05.182411Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 13,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (19:57)",
+    "started_at": "2026-11-21T14:27:05.220920Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T14:33:32.946096Z"
+   },
+   {
+    "created_at": "2026-11-21T14:22:37.833334Z",
+    "ended_at": "2026-11-21T14:26:57.665448Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 12,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T14:22:37.833731Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 12,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (19:52)",
+    "started_at": "2026-11-21T14:22:37.877438Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T14:26:57.665544Z"
+   },
+   {
+    "created_at": "2026-11-21T14:22:32.742546Z",
+    "ended_at": "2026-11-21T14:26:57.694258Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 11,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T14:22:32.742914Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 11,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (19:52)",
+    "started_at": "2026-11-21T14:22:32.782542Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T14:26:57.694343Z"
+   },
+   {
+    "created_at": "2026-11-21T14:19:36.639346Z",
+    "ended_at": "2026-11-21T14:22:25.186029Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 10,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T14:19:36.639948Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 10,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 canary at 5% (19:49)",
+    "started_at": "2026-11-21T14:19:36.691644Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T14:22:25.186141Z"
+   },
+   {
+    "created_at": "2026-11-21T14:00:27.396535Z",
+    "ended_at": "2026-11-21T14:19:04.877793Z",
+    "feature": {
+     "id": 2,
+     "initial_value": "Pay now",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 2,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "Complete secure checkout",
+       "type": "unicode",
+       "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+      }
+     ],
+     "name": "checkout_copy_v2",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The new pay-button label does not increase checkout errors.",
+    "id": 9,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T14:00:27.396895Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 9,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "checkout_copy_v2 label test (19:30)",
+    "started_at": "2026-11-21T14:00:27.434497Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T14:19:04.877918Z"
+   },
+   {
+    "created_at": "2026-11-21T14:00:22.299576Z",
+    "ended_at": "2026-11-21T14:19:04.920447Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 8,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T14:00:22.301058Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 8,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (19:30)",
+    "started_at": "2026-11-21T14:00:22.351162Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T14:19:04.920539Z"
+   },
+   {
+    "created_at": "2026-11-21T09:57:54.664298Z",
+    "ended_at": "2026-11-21T14:00:14.718542Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 7,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T09:57:54.665067Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 7,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (15:27)",
+    "started_at": "2026-11-21T09:57:54.764997Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T14:00:14.718701Z"
+   },
+   {
+    "created_at": "2026-11-21T09:52:51.652482Z",
+    "ended_at": "2026-11-21T09:57:46.345798Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 6,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T09:52:51.653006Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 6,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (15:22)",
+    "started_at": "2026-11-21T09:52:51.702446Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T09:57:46.345902Z"
+   },
+   {
+    "created_at": "2026-11-21T09:41:58.524391Z",
+    "ended_at": "2026-11-21T09:51:29.209653Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 5,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T09:41:58.525876Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 5,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (15:11)",
+    "started_at": "2026-11-21T09:41:58.579959Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T09:51:29.209746Z"
+   },
+   {
+    "created_at": "2026-11-21T09:29:50.534208Z",
+    "ended_at": "2026-11-21T09:40:43.293238Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 4,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T09:29:50.534726Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 4,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (14:59)",
+    "started_at": "2026-11-21T09:29:50.594280Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T09:40:43.293339Z"
+   },
+   {
+    "created_at": "2026-11-21T09:12:37.621334Z",
+    "ended_at": "2026-11-21T09:15:37.726192Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 2,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-21T09:12:37.621881Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 2,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (14:42)",
+    "started_at": "2026-11-21T09:12:37.667731Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T09:15:37.726320Z"
+   },
+   {
+    "created_at": "2026-11-20T13:06:35.333388Z",
+    "ended_at": "2026-11-21T09:12:37.577685Z",
+    "feature": {
+     "id": 1,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 1,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "78c794dd-533e-46dd-91cf-41a5bf0a72cd"
+      }
+     ],
+     "name": "new_payment_flow",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "The v2 payment flow does not increase checkout errors.",
+    "id": 1,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-20T13:06:35.333945Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 1,
+      "metric": 1,
+      "metric_name": "checkout_error"
+     }
+    ],
+    "name": "new_payment_flow v2 at 20% (18:36)",
+    "started_at": "2026-11-20T13:06:35.376384Z",
+    "status": "completed",
+    "updated_at": "2026-11-21T09:12:37.577802Z"
+   }
+  ],
+  "status_counts": {
+   "completed": 54,
+   "created": 0,
+   "paused": 1,
+   "running": 1
+  }
+ },
+ "status": 200
+}

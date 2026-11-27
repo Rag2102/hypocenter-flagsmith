@@ -1,0 +1,24 @@
+{
+ "body": [
+  {
+   "edge_v2_migration_status": "NOT_STARTED",
+   "enable_dynamo_db": false,
+   "enable_realtime_updates": false,
+   "enforce_feature_owners": false,
+   "feature_name_regex": null,
+   "hide_disabled_flags": false,
+   "id": 2,
+   "migration_status": "NOT_APPLICABLE",
+   "minimum_change_request_approvals": null,
+   "name": "Kestrel Pay",
+   "only_allow_lower_case_feature_names": true,
+   "organisation": 2,
+   "prevent_flag_defaults": false,
+   "show_edge_identity_overrides_for_feature": false,
+   "stale_flags_limit_days": 30,
+   "use_edge_identities": false,
+   "uuid": "94ea37b9-4928-4f2d-bcca-629525dac26d"
+  }
+ ],
+ "status": 200
+}

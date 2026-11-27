@@ -1,0 +1,21 @@
+{
+ "body": {
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+   {
+    "boolean_value": null,
+    "default_percentage_allocation": 0.0,
+    "feature": 2,
+    "id": 2,
+    "integer_value": null,
+    "key": "v2",
+    "string_value": "Complete secure checkout",
+    "type": "unicode",
+    "uuid": "217f5b26-f659-4211-b775-22dff4c8e26c"
+   }
+  ]
+ },
+ "status": 200
+}

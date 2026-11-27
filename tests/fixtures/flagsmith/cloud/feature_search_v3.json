@@ -1,0 +1,33 @@
+{
+ "body": {
+  "code_references_counts": [],
+  "created_date": "2026-11-26T08:24:39.237305Z",
+  "default_enabled": false,
+  "description": "New query planner. service: search-api",
+  "environment_feature_state": null,
+  "group_owners": [],
+  "id": 305146,
+  "initial_value": null,
+  "is_archived": false,
+  "is_num_identity_overrides_complete": true,
+  "is_server_key_only": false,
+  "last_modified_in_any_environment": "2026-11-26T08:41:28.237999+00:00",
+  "last_modified_in_current_environment": null,
+  "metadata": [],
+  "multivariate_options": [],
+  "name": "search_v3",
+  "num_identity_overrides": null,
+  "num_segment_overrides": 0,
+  "owners": [],
+  "project": 56468,
+  "segment_feature_state": null,
+  "tags": [
+   35488,
+   35490,
+   35491
+  ],
+  "type": "STANDARD",
+  "uuid": "edaa3a22-9ec0-496f-a4eb-527015c5e1ad"
+ },
+ "status": 200
+}

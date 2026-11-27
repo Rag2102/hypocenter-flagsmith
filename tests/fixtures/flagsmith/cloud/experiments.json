@@ -1,0 +1,262 @@
+{
+ "body": {
+  "count": 6,
+  "next": null,
+  "previous": null,
+  "results": [
+   {
+    "created_at": "2026-11-27T07:39:44.658408Z",
+    "ended_at": null,
+    "feature": {
+     "id": 306648,
+     "initial_value": "list",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 37833,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "grid",
+       "type": "unicode",
+       "uuid": "f530f82b-fe39-4fc1-ac86-d427b09664f1"
+      }
+     ],
+     "name": "results_grid",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "results_grid v2 doesn't make searches fail more",
+    "id": 1082,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-27T07:39:44.661470Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 1293,
+      "metric": 1116,
+      "metric_name": "search_error"
+     }
+    ],
+    "name": "results_grid v2 at 50% (13:09)",
+    "rollout_decision": null,
+    "rollout_variant": null,
+    "started_at": "2026-11-27T07:39:45.470959Z",
+    "status": "running",
+    "updated_at": "2026-11-27T07:39:45.481741Z"
+   },
+   {
+    "created_at": "2026-11-27T07:39:22.442225Z",
+    "ended_at": null,
+    "feature": {
+     "id": 306647,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 37832,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "375569dd-1cdc-4e0b-8354-293062278a35"
+      }
+     ],
+     "name": "search_ranker",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "search_ranker v2 doesn't make searches fail more",
+    "id": 1081,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-27T07:39:22.446585Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 1292,
+      "metric": 1116,
+      "metric_name": "search_error"
+     }
+    ],
+    "name": "search_ranker v2 at 20% (13:09)",
+    "rollout_decision": null,
+    "rollout_variant": null,
+    "started_at": "2026-11-27T07:39:23.310915Z",
+    "status": "paused",
+    "updated_at": "2026-11-27T07:48:38.889939Z"
+   },
+   {
+    "created_at": "2026-11-27T07:26:55.424194Z",
+    "ended_at": "2026-11-27T07:39:12.038525Z",
+    "feature": {
+     "id": 306648,
+     "initial_value": "list",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 37833,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "grid",
+       "type": "unicode",
+       "uuid": "f530f82b-fe39-4fc1-ac86-d427b09664f1"
+      }
+     ],
+     "name": "results_grid",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "results_grid v2 doesn't make searches fail more",
+    "id": 1068,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-27T07:26:55.468609Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 1279,
+      "metric": 1116,
+      "metric_name": "search_error"
+     }
+    ],
+    "name": "results_grid v2 at 50% (12:56)",
+    "rollout_decision": "control",
+    "rollout_variant": null,
+    "started_at": "2026-11-27T07:26:56.008358Z",
+    "status": "completed",
+    "updated_at": "2026-11-27T07:39:12.498107Z"
+   },
+   {
+    "created_at": "2026-11-27T07:26:30.899887Z",
+    "ended_at": "2026-11-27T07:39:14.442553Z",
+    "feature": {
+     "id": 306647,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 37832,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "375569dd-1cdc-4e0b-8354-293062278a35"
+      }
+     ],
+     "name": "search_ranker",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "search_ranker v2 doesn't make searches fail more",
+    "id": 1066,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-27T07:26:30.902844Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 1277,
+      "metric": 1116,
+      "metric_name": "search_error"
+     }
+    ],
+    "name": "search_ranker v2 at 20% (12:56)",
+    "rollout_decision": "control",
+    "rollout_variant": null,
+    "started_at": "2026-11-27T07:26:33.670639Z",
+    "status": "completed",
+    "updated_at": "2026-11-27T07:39:14.786160Z"
+   },
+   {
+    "created_at": "2026-11-27T07:16:26.387792Z",
+    "ended_at": "2026-11-27T07:26:20.620381Z",
+    "feature": {
+     "id": 306648,
+     "initial_value": "list",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 37833,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "grid",
+       "type": "unicode",
+       "uuid": "f530f82b-fe39-4fc1-ac86-d427b09664f1"
+      }
+     ],
+     "name": "results_grid",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "results_grid v2 doesn't make searches fail more",
+    "id": 1056,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-27T07:16:26.391146Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 1266,
+      "metric": 1116,
+      "metric_name": "search_error"
+     }
+    ],
+    "name": "results_grid v2 at 50% (12:46)",
+    "rollout_decision": "control",
+    "rollout_variant": null,
+    "started_at": "2026-11-27T07:16:27.206662Z",
+    "status": "completed",
+    "updated_at": "2026-11-27T07:26:20.956304Z"
+   },
+   {
+    "created_at": "2026-11-27T07:16:02.685906Z",
+    "ended_at": "2026-11-27T07:26:18.212169Z",
+    "feature": {
+     "id": 306647,
+     "initial_value": "v1",
+     "multivariate_options": [
+      {
+       "boolean_value": null,
+       "default_percentage_allocation": 0.0,
+       "id": 37832,
+       "integer_value": null,
+       "key": "v2",
+       "string_value": "v2",
+       "type": "unicode",
+       "uuid": "375569dd-1cdc-4e0b-8354-293062278a35"
+      }
+     ],
+     "name": "search_ranker",
+     "type": "MULTIVARIATE"
+    },
+    "hypothesis": "search_ranker v2 doesn't make searches fail more",
+    "id": 1055,
+    "metrics": [
+     {
+      "aggregation": "occurrence",
+      "created_at": "2026-11-27T07:16:02.688051Z",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "id": 1265,
+      "metric": 1116,
+      "metric_name": "search_error"
+     }
+    ],
+    "name": "search_ranker v2 at 20% (12:46)",
+    "rollout_decision": "control",
+    "rollout_variant": null,
+    "started_at": "2026-11-27T07:16:04.904138Z",
+    "status": "completed",
+    "updated_at": "2026-11-27T07:26:20.037304Z"
+   }
+  ],
+  "status_counts": {
+   "completed": 4,
+   "created": 0,
+   "paused": 1,
+   "running": 1
+  }
+ },
+ "status": 200
+}

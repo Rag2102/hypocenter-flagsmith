@@ -1,0 +1,30 @@
+{
+ "body": {
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+   {
+    "allow_client_traits": true,
+    "api_key": "<redacted>",
+    "banner_colour": null,
+    "banner_text": null,
+    "description": null,
+    "hide_disabled_flags": null,
+    "hide_sensitive_data": false,
+    "id": 1,
+    "is_creating": false,
+    "metadata": [],
+    "minimum_change_request_approvals": null,
+    "name": "Production",
+    "project": 2,
+    "use_identity_composite_key_for_hashing": true,
+    "use_identity_overrides_in_local_eval": true,
+    "use_mv_v2_evaluation": true,
+    "use_v2_feature_versioning": false,
+    "uuid": "c98234e4-651f-44c2-bcfb-ce5c8c4d47f3"
+   }
+  ]
+ },
+ "status": 200
+}

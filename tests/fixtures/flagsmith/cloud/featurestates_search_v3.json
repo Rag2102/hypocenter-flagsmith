@@ -1,0 +1,28 @@
+{
+ "body": {
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+   {
+    "change_request": null,
+    "created_at": "2026-11-26T08:41:28.249524Z",
+    "deleted_at": null,
+    "enabled": false,
+    "environment": 120793,
+    "environment_feature_version": "d543f52f-3406-4c14-a87d-9ed25bfc03da",
+    "feature": 305146,
+    "feature_segment": null,
+    "feature_state_value": null,
+    "id": 1878046,
+    "identity": null,
+    "live_from": null,
+    "multivariate_feature_state_values": [],
+    "updated_at": "2026-11-26T08:41:28.267626Z",
+    "uuid": "d23e3559-b8be-4040-ae27-55fc9986ed8a",
+    "version": null
+   }
+  ]
+ },
+ "status": 200
+}
