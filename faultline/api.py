@@ -44,7 +44,7 @@ LIMITS = [("/investigate", 20, 60), ("/investigate/stream", 20, 60), ("/upload",
           ("/preflight", 30, 60), ("/page", 20, 60), ("/ack", 30, 60), ("/escalate", 20, 60), ("/pages/tick", 30, 60),
           ("/standing", 10, 60), ("/revoke", 10, 60), ("/flagsmith/webhook", 120, 60), ("/flagsmith/sync", 6, 60),
           ("/watchdog/tick", 6, 60), ("/flagsmith/rollouts", 6, 60),
-          ("/flagsmith/drift", 4, 60), ("/widen", 20, 60), ("/affected", 30, 60), ("/affected.csv", 10, 60),
+          ("/flagsmith/drift", 4, 60), ("/widen", 20, 60), ("/undo", 10, 60), ("/affected", 30, 60), ("/affected.csv", 10, 60),
           ("/flagcheck", 30, 60)]
 _hits: dict[tuple[str, str], deque] = {}
 
@@ -162,7 +162,7 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 346, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 350, "planted": "94.5–96.8%", "real": "292/360"}
 
 
 def focus() -> str | None:
@@ -576,6 +576,16 @@ def affected_csv(tenant: str, incident_id: str):
         w.writerow([r["identity"], a.get("flag"), a.get("arm"), *[r["traits"].get(k, "") for k in keys]])
     return PlainTextResponse(buf.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{incident_id}-affected.csv"'})
+
+
+class UndoBody(BaseModel):
+    who: str = ""
+
+
+@app.post("/api/{tenant}/actions/{action_id}/undo")
+def undo(tenant: str, action_id: str, body: UndoBody | None = None):
+    """Propose undoing an executed flag fix: the flag put back exactly as it was. It waits for approval."""
+    return _guard(flagsmith.propose_undo, _g(tenant), action_id, (body.who if body else "") or "")
 
 
 @app.post("/api/{tenant}/actions/{action_id}/widen")

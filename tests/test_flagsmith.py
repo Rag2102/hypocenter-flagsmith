@@ -199,7 +199,7 @@ def test_the_watchdog_does_nothing_for_an_unlinked_tenant(monkeypatch):
     assert watchdog.start() is False
 
 
-def _fake_flagsmith(monkeypatch, experiments=(), metric_direction="down"):
+def _fake_flagsmith(monkeypatch, experiments=(), metric_direction="down", keyed=True):
     """Link the tenant to a stub Flagsmith: one flag (new_payment_flow, variant v2), one metric, given experiments."""
     for k, v in {"FLAGSMITH_URL": "http://flagsmith.invalid", "FLAGSMITH_API_KEY": "k", "FLAGSMITH_ENVIRONMENT": "env1",
                  "FLAGSMITH_PROJECT": "2", "FLAGSMITH_TENANT": "kestrel", "FLAGSMITH_SERVICES": "new_payment_flow=payments"}.items():
@@ -214,7 +214,7 @@ def _fake_flagsmith(monkeypatch, experiments=(), metric_direction="down"):
         if path.endswith("/features/1/"):
             return 200, {"id": 1, "name": "new_payment_flow", "description": ""}
         if path.endswith("/mv-options/"):
-            return 200, {"results": [{"id": 9, "key": "v2", "string_value": "v2"}]}
+            return 200, {"results": [{"id": 9, "key": "v2" if keyed else None, "string_value": "v2"}]}
         if path.endswith("/experiments/") and method == "GET":
             return 200, {"results": [dict(e) for e in experiments]}
         if "/experiments/" in path and method == "GET":
@@ -254,6 +254,10 @@ def test_a_guarded_rollout_refuses_what_would_make_the_guardrail_meaningless(fre
     assert "still serves a variant" in flagsmith.guarded_rollout("kestrel", "new_payment_flow", 5)["reason"]
     _fake_flagsmith(monkeypatch, metric_direction="up")
     assert "can't be a guardrail" in flagsmith.guarded_rollout("kestrel", "new_payment_flow", 5)["reason"]
+    flagsmith._features.clear()
+    _fake_flagsmith(monkeypatch, keyed=False)       # seen on Flagsmith cloud, 27 Nov 2026: the experiment showed control only
+    assert "has no key" in flagsmith.guarded_rollout("kestrel", "new_payment_flow", 5)["reason"]
+    flagsmith._features.clear()
     monkeypatch.delenv("FLAGSMITH_URL")
     assert flagsmith.guarded_rollout("kestrel", "new_payment_flow", 5) == {"started": False, "reason": "tenant not linked to Flagsmith"}
 
@@ -468,3 +472,18 @@ def test_a_flag_is_guilty_only_once_the_interval_clears_zero():
     assert both["passed"] and both["experiment"]["verdict"] == "leaning_worse"   # leaning against it: never cleared
     from faultline import watchdog
     assert not watchdog.clears_bar(arm, 1)                                       # and the watchdog doesn't page on it
+
+
+def test_an_experiment_fix_and_its_undo_are_spelled_out_exactly():
+    snap = {"feature": "new_payment_flow", "feature_id": 1, "fingerprint": "abc123", "flag": None,
+            "experiment": {"id": 46, "status": "running", "enabled": True, "rollout_percentage": 100,
+                           "feature_state_value": {"type": "string", "value": "v1"},
+                           "split": [{"option": 9, "key": "v2", "pct": 20}]}}
+    p = flagsmith.plan(snap, "v2")
+    assert p["change"] == ["pause experiment 46 (its results stay as evidence)",
+                           "set v2 from 20% to 0% in experiment 46's rollout: everyone gets control"]
+    assert p["undo"] == ["set v2 back to 20% in experiment 46's rollout", "start experiment 46 again"]
+    assert p["on"] == "experiment 46 running, serving v2 for 20%"
+    seg = flagsmith.plan(snap, "v2", {"trait": "country", "value": "JP"})
+    assert "country = JP" in seg["change"][0] and "by hand" in seg["undo"][0]
+    assert flagsmith.plan(None) is None

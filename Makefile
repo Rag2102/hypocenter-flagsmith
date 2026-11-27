@@ -21,7 +21,7 @@ APP     = docker compose run --rm app
 SUITES  = --suites re2,re3 --systems ob,ss,tt
 BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/baselines:/b:ro" faultline-baselines
 
-.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud blame-eval record judge
+.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud blame-eval record judge northwind-cloud-experiment
 
 eval: up data signals faultline baselines compare
 
@@ -181,6 +181,19 @@ northwind-cloud:
 	  TENANT=northwind_cloud READ_ONLY=$(READ_ONLY)
 	$(MAKE) connect-up
 	$(CLOUD_PY) run
+
+# The experiment incident on Flagsmith cloud: two flags as real experiments, simulated searchers through the SDK,
+# Flagsmith's managed warehouse and engine, then the incident, approval and recovery (flagsmith/cloud_experiment.py).
+northwind-cloud-experiment:
+	set -a && . $(KEY_FILE) && set +a && cd flagsmith && SSL_CERT_FILE=$$(.venv/bin/python -m certifi) \
+	  NORTHWIND_URL=https://api.flagsmith.com .venv/bin/python cloud_experiment.py setup
+	set -a && . $(KEY_FILE) && set +a && $(MAKE) connect FLAGSMITH_URL=https://api.flagsmith.com \
+	  SERVICES=flagsmith/northwind.services.yml FLAGSMITH_PROJECT_NAME="Northwind Search" FLAGSMITH_ENVIRONMENT_NAME=prod \
+	  TENANT=northwind_exp_$$(date +%H%M)
+	$(MAKE) connect-up
+	set -a && . $(KEY_FILE) && set +a && cd flagsmith && SSL_CERT_FILE=$$(.venv/bin/python -m certifi) \
+	  NORTHWIND_URL=https://api.flagsmith.com TENANT=$$(grep '^FLAGSMITH_TENANT=' ../connect.env | cut -d= -f2) \
+	  .venv/bin/python cloud_experiment.py all
 
 INC ?= INC-302
 live-run:   ## the four agents played by Claude on one incident; needs ANTHROPIC_API_KEY, spends tokens

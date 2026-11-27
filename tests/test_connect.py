@@ -612,3 +612,66 @@ def test_the_api_key_and_webhook_secret_never_leave(fake, tmp_path, caplog):
     leaks = [chunk[max(0, chunk.find(key[4:]) - 300):chunk.find(key[4:]) + 60] for chunk in seen if key[4:] in chunk]
     assert not leaks, f"the API key leaked: {leaks[:3]}"
     assert secret not in text, "the webhook secret leaked"
+
+
+def test_connect_warns_about_a_variant_without_a_key(fake, tmp_path):
+    """A variant with no key gets no exposures recorded: an experiment on it shows control only (Flagsmith cloud,
+    27 Nov 2026). make connect names them."""
+    fake.features[103]["multivariate_options"] = [{"id": 31, "string_value": "grid", "key": None}]
+    r = _connect(tmp_path)
+    assert r["experiments"]["keyless"] == ["dark_mode (grid)"]
+    assert "variants with no key" in connect.render(r) and "give each a key" in connect.render(r)
+
+
+
+def _fix(client, iid):
+    return next(a for a in tools.list_actions(Graph(TENANT), iid) if a["kind"] == "disable_flag")
+
+
+def test_a_fix_shows_its_exact_change_and_is_refused_if_flagsmith_changed(fake, tmp_path):
+    """Like FlagRewind's drift check: the person approves the change they saw, on the state they saw. If the flag
+    changed in Flagsmith since the proposal, the approval is refused and the plan is redone on what is there."""
+    from faultline import api
+    _connect(tmp_path)
+    flagsmith.poll_changes()
+    fake.flip("search_v3", True, at=time.time() - 90)
+    flagsmith.poll_changes()
+    client = TestClient(api.app)
+    iid = _incident(client, TENANT)
+    a = _fix(client, iid)
+    assert a["plan"]["change"] == ["turn search_v3 off for everyone (it is on now)"]
+    assert a["plan"]["undo"] == ["turn search_v3 back on"] and a["plan"]["on"] == "on, no experiment"
+    fake.flip("search_v3", False)                                     # someone already turned it off by hand
+    r = client.post(f"/api/{TENANT}/actions/{a['id']}", json={"approve": True, "who": "priya"})
+    assert r.status_code == 400 and "changed in Flagsmith since this fix was proposed" in r.json()["detail"]
+    assert "it was on, no experiment, now off, no experiment" in r.json()["detail"]
+    a = _fix(client, iid)
+    assert a["status"] == "proposed" and a["plan"]["change"] == ["turn search_v3 off for everyone (it is off now)"]
+    r = client.post(f"/api/{TENANT}/actions/{a['id']}", json={"approve": True, "who": "priya"})
+    assert r.status_code == 200                                       # seen now: approving again goes through
+
+
+def test_an_executed_fix_can_be_undone_after_a_person_says_yes(fake, tmp_path):
+    """Like Firebreak's and FlagRewind's rollback: the state before the fix is kept, and an undo puts it back."""
+    from faultline import api
+    _connect(tmp_path)
+    flagsmith.poll_changes()
+    fake.flip("search_v3", True, at=time.time() - 90)
+    flagsmith.poll_changes()
+    client = TestClient(api.app)
+    iid = _incident(client, TENANT)
+    aid, _ = _approve(client, TENANT, iid)
+    fid = next(f for f, x in fake.features.items() if x["name"] == "search_v3")
+    assert fake.states[fid]["enabled"] is False
+    r = client.post(f"/api/{TENANT}/actions/{aid}/undo", json={"who": "priya"})
+    assert r.status_code == 200, r.text
+    u = r.json()
+    assert u["kind"] == "restore_flag" and u["status"] == "proposed" and u["plan"]["change"] == ["turn search_v3 back on"]
+    assert fake.states[fid]["enabled"] is False                       # nothing changes before a person says yes
+    assert client.post(f"/api/{TENANT}/actions/{aid}/undo").status_code == 400     # one undo at a time
+    r = client.post(f"/api/{TENANT}/actions/{u['id']}", json={"approve": True, "who": "priya"})
+    assert r.status_code == 200 and r.json()["flagsmith"]["how"] == "turned search_v3 back on"
+    assert fake.states[fid]["enabled"] is True
+    acts = {x["id"]: x for x in tools.list_actions(Graph(TENANT), iid)}
+    assert acts[aid]["undone_by"] == u["id"] and acts[u["id"]]["applied"] == "APPLIED"
+    assert tools.get_incident(Graph(TENANT), iid)["status"] == "open"   # the fix is taken back: the incident is open again

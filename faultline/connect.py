@@ -292,6 +292,10 @@ def connect(url: str, api_key: str, services_text: str, *, project: str | None =
     exp_ok = st == 200
     _, mets = flagsmith._all(f"/api/v1/environments/{ek}/experiment-metrics/") if exp_ok else (0, [])
     live = [e for e in exps if e.get("status") in ("running", "paused")]
+    # a variant without a key gets no exposures recorded: an experiment on it shows control only (seen on Flagsmith
+    # cloud and self-hosted, 27 Nov 2026: the key given when the flag is created isn't kept)
+    keyless = sorted(f"{f['name']} ({o.get('string_value') or o.get('integer_value') or o['id']})" for f in features
+                     for o in f.get("multivariate_options") or [] if not o.get("key"))
 
     # Flagsmith's MCP server: the second reading of a flag when a fix is checked
     os.environ["FLAGSMITH_MCP_URL"] = mcp_url
@@ -320,7 +324,7 @@ def connect(url: str, api_key: str, services_text: str, *, project: str | None =
             "environment": {"name": env["name"], "key": ek}, "tenant": built, "title": spec["name"],
             "flags": {k: (None if v is None else {"service": v[0], "how": v[1]}) for k, v in mapping.items()},
             "changes": {"mode": changes, "webhook": hook, "reachable": _health(public_url) if hook else None},
-            "experiments": {"available": exp_ok, "status": st, "live": len(live), "total": len(exps),
+            "experiments": {"available": exp_ok, "status": st, "live": len(live), "total": len(exps), "keyless": keyless,
                             "lower_is_better": [m["name"] for m in mets if m.get("direction") == "down"]},
             "mcp": mcp, "read_only": read_only, "env": {k: _masked(k, v) for k, v in env_out.items()},
             "written": str(out) if out else None}
@@ -359,6 +363,9 @@ def render(r: dict) -> str:
         "none yet: verdicts use timing and the call path. An experiment adds Flagsmith's own numbers; "
         "guarded_rollout starts one" if x["available"] else
         f"not available here (HTTP {x['status']}): verdicts use timing and the call path"))
+    if x.get("keyless"):
+        lines.append("               variants with no key: " + ", ".join(x["keyless"]) + ". Flagsmith records no exposures "
+                     "for them, so an experiment on one shows control only: give each a key in Flagsmith")
     m = r["mcp"]
     lines.append("  mcp          " + (f"Flagsmith's MCP server at {m['url']}: {m['tools']} tools (the second check that a fix landed)"
                                       if m["tools"] else f"Flagsmith's MCP server at {m['url']} didn't answer ({m['error']})"

@@ -952,7 +952,7 @@ def propose_action(g: Graph, incident_id: str, kind: str, target: str, summary: 
                    change_id: str | None = None, reason: str = "", also_for: list[str] | None = None) -> dict:
     """Propose a fix. also_for links the same fix to other open incidents the change explains, so one
     approval mitigates all of them."""
-    if kind not in ("rollback", "revert_config", "disable_flag", "page_owner"):
+    if kind not in ("rollback", "revert_config", "disable_flag", "page_owner", "restore_flag"):
         raise ValueError(f"unknown action kind {kind}")
     get_incident(g, incident_id)
     if not g.read("MATCH (s) WHERE (s:Service OR s:Node) AND s.name = $t RETURN s.name AS n", {"t": target}):
@@ -994,6 +994,10 @@ def propose_action(g: Graph, incident_id: str, kind: str, target: str, summary: 
             scope = None
         if scope:
             summary = g.read("MATCH (a:Action {id: $id}) RETURN a.summary AS s", {"id": aid})[0]["s"]
+        try:
+            flagsmith.prepare_fix(g, aid)          # the exact change, the exact undo, and the state they're for
+        except Exception:       # noqa: BLE001 - the plan is shown to the person; never lose the proposal over it
+            pass
     from . import proof          # proof uses the judge, which lives here: imported when first needed
     preview = proof.attach(g, aid)
     return {"id": aid, "kind": kind, "target": target, "summary": summary, "status": "proposed",
@@ -1012,13 +1016,15 @@ def list_actions(g: Graph, incident_id: str) -> list[dict]:
                a.at AS at, a.decided_by AS decided_by, s.name AS target, a.change_id AS change_id, covers,
                a.verified AS verified, a.verification AS verification, a.preview AS preview,
                a.applied AS applied, a.applied_detail AS applied_detail, sa.id AS standing, a.segment AS segment,
-               a.widened AS widened,
+               a.widened AS widened, a.plan AS plan, a.restores AS restores, a.undone_by AS undone_by,
+               a.before IS NOT NULL AS undoable,
                CASE WHEN cr IS NULL THEN null ELSE {id: cr.id, branch: cr.branch, path: cr.path, title: cr.title,
                     diff: cr.diff, body: cr.body, status: cr.status} END AS change_request
         ORDER BY a.at""", {"inc": incident_id})
     for r in rows:
         r["preview"] = json.loads(r["preview"]) if r["preview"] else None
         r["segment"] = json.loads(r["segment"]) if r["segment"] else None
+        r["plan"] = json.loads(r["plan"]) if r["plan"] else None
         r["covers"] = sorted(r["covers"])
     return rows
 
@@ -1036,6 +1042,12 @@ def decide_action(g: Graph, action_id: str, approve: bool, who: str) -> dict:
     a = rows[0]
     if a["status"] != "proposed":
         raise ValueError(f"{action_id} is already {a['status']}")
+    if approve and a["kind"] == "disable_flag":
+        from . import flagsmith
+        moved = flagsmith.drift(g, action_id)
+        if moved:       # the person approved a change to a state that isn't there any more: they see the new one first
+            raise ValueError(f"not approved: {moved}. The plan now shows what approving would do on what is there; "
+                             f"approve again if it still holds")
     covered = [r["id"] for r in g.read(
         "MATCH (:Action {id: $id})-[:FOR]->(i:Incident) RETURN i.id AS id", {"id": action_id})]
     at = clock(g, covered)
@@ -1055,6 +1067,10 @@ def decide_action(g: Graph, action_id: str, approve: bool, who: str) -> dict:
         OPTIONAL MATCH (p:Person {handle: $who})
         FOREACH (_ IN CASE WHEN p IS NULL THEN [] ELSE [1] END | MERGE (p)-[:APPROVED]->(a))""",
             {"id": action_id, "who": who})
+    if a["kind"] == "restore_flag":     # an undo: the fix is taken back, so the incident is open again
+        g.write("""MATCH (a:Action {id: $id})-[:FOR]->(i:Incident) WHERE i.status = 'mitigated' SET i.status = 'open'""",
+                {"id": action_id})
+        return {"id": action_id, "status": "executed", "incident": a["incident"], "incidents": covered}
     change_request(g, action_id)
     if a["kind"] != "page_owner":
         g.write("""

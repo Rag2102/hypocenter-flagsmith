@@ -19,7 +19,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20%26%20cloud%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-346%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-350%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 **Contents:** [What happened in our runs](#what-happened-in-our-runs) · [Try it](#try-it) ·
@@ -66,6 +66,7 @@ otherwise, and is logged step by step in
 | **A flag that remembers**<br>after the canary fix | Flagsmith now shows the tag **INC-501 · 22 Nov** on the flag. The next rollout at 20% was **refused**: 5% or less, unless a person overrides. |
 | **A project it had never seen**<br>`make connect`, Northwind | Polling saw the flag change **15 s** later. Confirmed **9 of 9** with no experiment. In read-only mode it **wrote nothing** to Flagsmith. |
 | **On Flagsmith cloud**<br>`make northwind-cloud`, 26 Nov | The same project on Flagsmith cloud's free plan, with an organisation API key. Cloud's environments use **feature versioning**, which refuses the usual flag update, so the fix now publishes a new version of the flag. Confirmed **9 of 9**; after approval **200 of 200** users were served off, then verified. The fix for one country worked there too: **100 of 100** JP users off, **100 of 100** US users kept the flag. Flagsmith's hosted MCP server answered with **54** tools. |
+| **Experiments on Flagsmith cloud**<br>`make northwind-cloud-experiment`, 27 Nov | Two flags as real Flagsmith experiments on cloud's free plan, **1,132** simulated searchers through the official SDK, Flagsmith's managed warehouse and its engine. The watchdog paged by itself at its first look (v2 **38% vs 0.8%**, chance 1.6%), before monitoring. **9 of 9**: G9 blamed `search_ranker` on Flagsmith's numbers (95% CI +414% to +9121%) and its own experiment cleared the newer decoy (41 of 460 vs 38 of 461). Over 99% sure, against 77% on timing alone. Approved: **200 of 200** users on control in 11 s; verified; Feature Health unhealthy, then healthy. |
 | **Blaming an innocent flag**<br>`make blame-eval`, 26 Nov | **<!-- claim:blame.experiments -->46,800<!-- /claim -->** simulated experiments, scored by Flagsmith's own `stats.py`. With two flags changed and one guilty, "blame the newest change" blamed the innocent one **<!-- claim:blame.newest_innocent -->50.7%<!-- /claim -->** of the time; Hypocenter's experiment check **<!-- claim:blame.g9_innocent -->0.9%<!-- /claim -->**, because it calls a flag guilty only once Flagsmith's 95% interval is clear of zero (on Flagsmith's 5% alone: **<!-- claim:blame.g9_innocent_5pct -->2.4%<!-- /claim -->**). Reading Flagsmith's 5% afresh at every look, the watchdog paged a person about **<!-- claim:blame.paged_flat -->13.8%<!-- /claim -->** of harmless canaries in an hour. It now asks for more evidence at each look: **<!-- claim:blame.paged_spent -->2.6%<!-- /claim -->**, still catching **<!-- claim:blame.caught_spent -->89.5%<!-- /claim -->** of buggy canaries within 30 minutes (median **<!-- claim:blame.median_min -->6 min<!-- /claim -->**). A buggy variant whose failing users crash before Flagsmith records them looks healthy: its experiment cleared the guilty flag **<!-- claim:blame.lost_before -->45.9%<!-- /claim -->** of the time. Hypocenter now checks the split first: **<!-- claim:blame.lost_after -->28.3%<!-- /claim -->**. [How](flagsmith/FINDINGS.md#blaming-an-innocent-flag-26-nov-2026) |
 | **Planted faults with decoys**<br>`python -m faultline.eval` | The planted change ranked first in **<!-- claim:planted.range -->94.5–96.8%<!-- /claim -->** of held-out seeds. "Blame the most recent change" gets 50%. |
 
@@ -384,6 +385,12 @@ The case file shows all of it in its **Flagsmith card** (on the right, above).
 - **The rollout tool asks first.** `guarded_rollout` is marked as a change, and 35 read tools are marked read-only.
   On a public server, the tools that change things aren't offered.
 - **Webhooks are checked.** Flagsmith webhooks without a valid signature are refused.
+- **You see the exact change, and the way back.** A flag fix shows what approving does in Flagsmith (for example
+  "pause experiment 54; set v2 from 20% to 0%") and its exact undo, on the state it was proposed on.
+- **An approval is for the state it saw.** If the flag changed in Flagsmith since the proposal (someone ramped it, or
+  already turned it off), approving is refused, says what changed, and the plan is redone.
+- **Every flag fix can be undone.** Hypocenter keeps the flag's state from just before the fix; **Undo this fix**
+  proposes putting it back (the split, and the experiment started again), and a person approves that too.
 - **Your key stays in `connect.env`.** A test runs a whole incident on a connected project with a dummy API key and
   webhook secret, then searches every graph property, API response, MCP tool result (`run_cypher` included) and log
   line for them. It found `make connect`'s report carrying both in plain text (printed nowhere, but one log line
@@ -421,7 +428,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->346<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->350<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 ```
 

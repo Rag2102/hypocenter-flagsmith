@@ -592,3 +592,52 @@ found one: the report `connect()` returns carried both in plain text. `make conn
 out, so they were shown nowhere, but one log line or endpoint away. The report now says
 `<hidden: N characters, in connect.env>`.
 
+## Experiments on Flagsmith cloud (27 Nov 2026)
+
+`make northwind-cloud-experiment` (flagsmith/cloud_experiment.py): the same Northwind Search project on Flagsmith cloud's
+free plan, two multivariate flags this time, each a real Flagsmith experiment with the lower-is-better metric
+`search_error`: `search_ranker` (search-api) v2 for 20%, whose searches fail 30% of the time, and `results_grid` (web)
+v2 for 50%, harmless and started 20 s after it (the newer change). 1,132 simulated searchers went through the official
+Python SDK (`get_experiment_flag` for the exposures, `track_event` for the failures) into Flagsmith's managed warehouse.
+Only the searchers and the alerts are made up.
+
+| Step | Result |
+|---|---|
+| Flagsmith's results, as its engine computed them | `search_ranker` v2 66 of 176 failed vs 5 of 649 (chance it beats control 1.6%, 95% CI +414% to +9121%); `results_grid` v2 41 of 460 vs 38 of 461 (36%) |
+| The watchdog | paged by itself at its first look, 142 s before the hand-posted alerts: "v2 shoppers fail 37.5% vs 0.8% ... under 3.04% at look 1" |
+| The incident | 9 of 9 checks; G9 blamed `search_ranker` on Flagsmith's numbers and cleared `results_grid` by its own experiment; over 99% sure, 77% on timing alone |
+| A person approves | experiment paused, v2 to 0%: 200 of 200 sampled users on control, landed, in 11 s |
+| Alerts resolve | verified; Feature Health unhealthy, then healthy |
+
+**What cloud showed, and what changed:**
+- **A variant without a key gets no exposures.** The first run's experiments showed control only: Flagsmith dropped
+  the key given when the flags were created (as self-hosted does), and a variant without a key has its exposures
+  dropped, so the experiment can never see it fail. `guarded_rollout` now refuses such a variant and says why, and
+  `make connect` lists every variant without a key (`test_connect_warns_about_a_variant_without_a_key`).
+- **Completing an experiment needs a rollout decision on cloud** (`rollout_decision`: control, a variant, or off).
+  Hypocenter never completes one (its fix pauses the experiment and sets the guilty arm to 0%), so only the run
+  script's cleanup changed.
+- **`srm_p_value` is empty on cloud too** (Flagsmith #9128); Hypocenter's own split check covers it.
+- **The free plan's warehouse said `pending_connection` while counting events** (3,942 by the second run): it works.
+- **A watchdog look takes over 30 s against cloud** (it waits up to 30 s for a results refresh), so an experiment that
+  starts mid-look shows a negative age once; it's skipped until it is old enough, as intended.
+
+## The exact change, a drift check, and undo (27 Nov 2026)
+
+Two rivals in the same incident space (Firebreak and FlagRewind) show the exact change before approval, keep the way
+back, and FlagRewind refuses a write when Flagsmith moved since the plan. Hypocenter now does all three:
+- **The plan.** When a flag fix is proposed, Hypocenter snapshots the flag in Flagsmith (the experiment's status and
+  whole rollout, or the flag's own setting) and shows what approving does, exactly, with the exact undo. Live on the
+  demo: "pause experiment 54 (its results stay as evidence); set v2 from 20% to 0% in experiment 54's rollout",
+  undo "set v2 back to 20% ...; start experiment 54 again".
+- **The drift check.** At approval the snapshot is taken again; a different fingerprint refuses the approval, says
+  what changed ("it was on, no experiment, now off, no experiment") and redoes the plan, so the person approves the
+  change they saw on the state they saw.
+- **Undo.** The state just before the fix is kept. **Undo this fix** proposes a `restore_flag` action; once a person
+  approves it, the split is put back and a paused experiment is started again (Flagsmith allows paused to running),
+  or the flag is turned back on (a published version on a versioned environment). The incident opens again. Live on
+  the demo: "put experiment 54's split back (v2 for 20%) and started it again", 41 of 200 sampled users on v2 again.
+  A fix for one segment is undone by hand for now (the plan says so).
+Tests: `test_a_fix_shows_its_exact_change_and_is_refused_if_flagsmith_changed`,
+`test_an_executed_fix_can_be_undone_after_a_person_says_yes`, `test_an_experiment_fix_and_its_undo_are_spelled_out_exactly`.
+

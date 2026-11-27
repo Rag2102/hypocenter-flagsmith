@@ -623,14 +623,16 @@ export function renderActions(inc) {
   box.innerHTML = `
     ${acts.length ? section("Proposed fixes", acts.map((a) => `<div class="action ${esc(a.status)}">
         <div class="ak label">${esc(a.id)} · ${esc(a.kind)} · ${esc(a.target)}${(a.covers || []).length > 1 ? ` · covers ${a.covers.map(esc).join(", ")}` : ""}</div>
-        <div class="s">${esc(a.summary)}</div>${scopeHtml(a)}${a.status === "proposed" ? recordFor(a) : ""}${proofHtml(a)}
-        ${a.status === "proposed" ? `<div class="btns"><button class="btn solid hot" data-a="${esc(a.id)}" data-ok="1">Approve fix</button><button class="btn quiet" data-a="${esc(a.id)}" data-ok="0">Reject</button></div>
-            <p class="faint small">${approveNote(a)}</p>`
+        <div class="s">${esc(a.summary)}</div>${scopeHtml(a)}${a.status === "proposed" ? recordFor(a) : ""}${a.status === "proposed" ? planHtml(a) : ""}${proofHtml(a)}
+        ${a.status === "proposed" ? `<div class="btns"><button class="btn solid hot" data-a="${esc(a.id)}" data-ok="1">${a.kind === "restore_flag" ? "Approve undo" : "Approve fix"}</button><button class="btn quiet" data-a="${esc(a.id)}" data-ok="0">Reject</button></div>
+            <p class="small bad" data-err="${esc(a.id)}" hidden></p>
+            <p class="faint small">${a.kind === "restore_flag" ? "Approving puts the flag back in Flagsmith exactly as it was before the fix, then checks what users are served. The incident opens again." : approveNote(a)}</p>`
           : `<div class="done">${esc(a.status)} by ${esc(a.decided_by || "?")}${a.status === "executed" ? appliedWhere(a) : ""}</div>
             ${a.standing ? `<div class="small ok">Approved under standing approval ${esc(a.standing)}: the owner was told, nobody was paged.</div>` : ""}
             ${crHtml(a.change_request)}
             ${a.applied ? `<div class="verify ${a.applied === "APPLIED" ? "ok" : a.applied === "NOT_APPLIED" ? "no" : "wait"}">${a.applied === "APPLIED" ? "✓" : a.applied === "NOT_APPLIED" ? "✗" : "…"} Landed (${esc(a.applied)}): ${esc(a.applied_detail)}</div>` : ""}
-            ${a.verified === true ? `<div class="verify ok">✓ Worked: ${esc(a.verification)}</div>` : a.verified === false ? `<div class="verify no">✗ Did not work: ${esc(a.verification)}. The incident is open again.</div>` : a.verification ? `<div class="verify wait">… ${esc(a.verification)}</div>` : ""}`}
+            ${a.verified === true ? `<div class="verify ok">✓ Worked: ${esc(a.verification)}</div>` : a.verified === false ? `<div class="verify no">✗ Did not work: ${esc(a.verification)}. The incident is open again.</div>` : a.verification ? `<div class="verify wait">… ${esc(a.verification)}</div>` : ""}
+            ${undoHtml(a, acts)}`}
       </div>`).join(""), pending ? `<span class="label warn">needs your approval</span>` : "")
       : inc.status !== "resolved" ? section("Proposed fixes", `<p class="faint small">The responder agent proposes the fix. Run the agents to get one.</p>`) : ""}
     ${inc.status !== "resolved" && (executed || f) ? section("Close it and teach the graph", `
@@ -642,9 +644,22 @@ export function renderActions(inc) {
     await tapi(`/actions/${b.dataset.widen}/widen`, { method: "POST" });
     renderActions(await tapi(`/incidents/${inc.id}`));
   }));
+  $$("button[data-undo]", box).forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { await tapi(`/actions/${b.dataset.undo}/undo`, { method: "POST", body: JSON.stringify({ who: "you" }) }); }
+    catch (e) { b.insertAdjacentHTML("afterend", `<p class="small bad">${esc(e.message)}</p>`); return; }
+    renderActions(await tapi(`/incidents/${inc.id}`));
+  }));
   $$("button[data-a]", box).forEach((b) => b.addEventListener("click", async () => {
     b.disabled = true;
-    await tapi(`/actions/${b.dataset.a}`, { method: "POST", body: JSON.stringify({ approve: b.dataset.ok === "1", who: "you" }) });
+    try {
+      await tapi(`/actions/${b.dataset.a}`, { method: "POST", body: JSON.stringify({ approve: b.dataset.ok === "1", who: "you" }) });
+    } catch (e) {       // refused: shown where the person clicked (Flagsmith changed since the proposal, already decided...)
+      renderActions(await tapi(`/incidents/${inc.id}`));
+      const err = $(`[data-err="${CSS.escape(b.dataset.a)}"]`);
+      if (err) { err.textContent = e.message; err.hidden = false; }
+      return;
+    }
     renderActions(await tapi(`/incidents/${inc.id}`));
     loadFlagsmithCard(inc.id);
     loadAffected(inc.id);
@@ -666,6 +681,24 @@ export function renderActions(inc) {
     act.refreshBoard?.();
     act.refreshMemory?.();
   });
+}
+
+/** What approving changes in Flagsmith, exactly, on the state it was proposed on, and the exact way back. */
+function planHtml(a) {
+  const p = a.plan;
+  if (!p) return "";
+  return `<div class="plan small"><div><b>In Flagsmith, approving will:</b> ${p.change.map(esc).join("; ")}</div>
+    <div class="faint">Proposed on: ${esc(p.on)} (fingerprint ${esc(p.fingerprint)}). If Flagsmith changes before you approve, the approval is refused and this plan is redone.</div>
+    <div><b>Undo:</b> ${p.undo.map(esc).join("; ")}</div></div>`;
+}
+
+/** An executed flag fix can be undone: the flag put back as it was, after a person approves. */
+function undoHtml(a, acts) {
+  if (a.kind !== "disable_flag" || !a.undoable) return "";
+  if (a.undone_by) return `<div class="small faint">Undone by ${esc(a.undone_by)}.</div>`;
+  if (acts.some((x) => x.restores === a.id && x.status === "proposed")) return "";
+  const lead = a.verified === false ? "The fix didn't clear the alerts. If this flag wasn't it, put it back:" : "Was it the wrong flag?";
+  return `<div class="btns"><span class="small faint">${lead}</span> <button class="btn quiet" data-undo="${esc(a.id)}">Undo this fix</button></div>`;
 }
 
 /** A flag fix for one segment only: why, how many keep the new version, and the way back to a fix for everyone. */

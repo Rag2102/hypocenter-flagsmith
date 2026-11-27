@@ -1346,6 +1346,9 @@ def apply_disable(g: Graph, action_id: str) -> dict | None:
         g.write("MATCH (a:Action {id: $id}) SET a.segment = NULL, a.widened = $w", {"id": action_id, "w": widened})
         seg = None
     worse = [v for v in experiment_verdicts(g, svc, key) if v["verdict"] == "worse"]
+    before = snapshot(key)       # the way back: an undo puts exactly this back
+    if before:
+        g.write("MATCH (a:Action {id: $id}) SET a.before = $b", {"id": action_id, "b": json.dumps(before, default=str)})
     if cfg()["read_only"]:
         res = manual_fix(key, worse[0]["arm"] if worse else None, seg)
         g.write("MATCH (a:Action {id: $id}) SET a.flagsmith = $r, a.verification = $how",
@@ -1362,6 +1365,195 @@ def apply_disable(g: Graph, action_id: str) -> dict | None:
     if res.get("applied"):
         report_rollout(g, svc, key, res.get("state") if seg else "off", a[0]["at"] or int(time.time()))
     g.write("MATCH (a:Action {id: $id}) SET a.flagsmith = $r", {"id": action_id, "r": json.dumps(res, default=str)})
+    return res
+
+
+
+# --- before a fix: what it will change, the state it was proposed on, and the way back ---------------------------
+
+def snapshot(feature: str) -> dict | None:
+    """The flag's state in Flagsmith that a fix changes: the experiment serving it (its status and whole rollout) or,
+    with none, the flag's own environment-wide setting. Its fingerprint is what an approval is checked against: a
+    person approves the change they saw, on the state they saw."""
+    c = cfg()
+    if not (c["url"] and c["environment"]):
+        return None
+    st, feats = _call("GET", f"/api/v1/projects/{c['project']}/features/?search={feature}")
+    f = next((x for x in _rows(feats) if x.get("name") == feature), None) if st == 200 else None
+    if not f:
+        return None
+    out = {"feature": feature, "feature_id": f["id"], "experiment": None, "flag": None}
+    exp = _experiment_on(f["id"])
+    if exp:
+        roll = exp.get("experiment_rollout") or {}
+        options = (_feature(f["id"]) or {}).get("mv") or {}
+        out["experiment"] = {
+            "id": exp["id"], "status": exp.get("status"), "enabled": roll.get("enabled", True),
+            "rollout_percentage": roll.get("rollout_percentage", 100), "feature_state_value": roll.get("feature_state_value"),
+            "split": [{"option": m["multivariate_feature_option"], "pct": m["percentage_allocation"],
+                       "key": str((options.get(m["multivariate_feature_option"]) or {}).get("key")
+                                  or (options.get(m["multivariate_feature_option"]) or {}).get("string_value")
+                                  or m["multivariate_feature_option"])}
+                      for m in roll.get("multivariate_feature_state_values") or []]}
+    else:
+        st, states = _call("GET", f"/api/v1/environments/{c['environment']}/featurestates/?feature={f['id']}")
+        row = next((x for x in _rows(states) if x.get("identity") is None and x.get("feature_segment") is None), None) \
+            if st == 200 else None
+        if row:
+            v = row.get("feature_state_value")
+            out["flag"] = {"enabled": bool(row.get("enabled")), "value": v.get("value") if isinstance(v, dict) else v}
+    out["fingerprint"] = hashlib.sha1(json.dumps({k: out[k] for k in ("experiment", "flag")}, sort_keys=True,
+                                                 default=str).encode()).hexdigest()[:12]
+    out["taken_at"] = int(time.time())
+    return out
+
+
+def _split_text(split: list[dict]) -> str:
+    return ", ".join(f"{s['key']} for {s['pct']:g}%" for s in split) or "no variant"
+
+
+def describe(snap: dict | None) -> str:
+    if not snap:
+        return "not in Flagsmith"
+    e, f = snap.get("experiment"), snap.get("flag")
+    if e:
+        return f"experiment {e['id']} {e['status']}, serving {_split_text(e['split'])}"
+    if f:
+        return f"{'on' if f['enabled'] else 'off'}" + (f" ({f['value']})" if f.get("value") not in (None, "") else "") + ", no experiment"
+    return "no environment-wide setting"
+
+
+def plan(snap: dict | None, arm: str | None = None, seg: dict | None = None) -> dict | None:
+    """The exact change the fix makes in Flagsmith, and the exact undo, from the state it was proposed on."""
+    if not snap:
+        return None
+    key, e, f = snap["feature"], snap.get("experiment"), snap.get("flag")
+    if seg:
+        change = [f"add a segment override on {key} for {seg['trait']} = {seg['value']}: those users get "
+                  + (f"control instead of {arm}" if arm else "the flag off")]
+        undo = [f"remove that segment override (by hand in Flagsmith for now: Hypocenter doesn't undo segment fixes yet)"]
+    elif e:
+        guilty = [s for s in e["split"] if arm is None or arm == s["key"]]
+        change = ([f"pause experiment {e['id']} (its results stay as evidence)"] if e["status"] == "running" else []) + \
+            [f"set {s['key']} from {s['pct']:g}% to 0% in experiment {e['id']}'s rollout: everyone gets control" for s in guilty]
+        undo = [f"set {s['key']} back to {s['pct']:g}% in experiment {e['id']}'s rollout" for s in guilty] + \
+            ([f"start experiment {e['id']} again"] if e["status"] == "running" else [])
+    elif f:
+        change = [f"turn {key} off for everyone (it is {'on' if f['enabled'] else 'off'} now)"]
+        undo = [f"turn {key} back on" if f["enabled"] else f"leave {key} off (it was already off)"]
+    else:
+        return None
+    return {"change": change, "undo": undo, "on": describe(snap), "fingerprint": snap["fingerprint"]}
+
+
+def _fix_target(g: Graph, action_id: str) -> dict | None:
+    rows = g.read("""MATCH (a:Action {id: $id})-[:TARGETS]->(s) OPTIONAL MATCH (a)-[:REVERTS]->(c:Change)
+                     RETURN a.kind AS kind, s.name AS service, c.key AS key, a.segment AS seg, a.snapshot AS snap,
+                            a.before AS before, a.status AS status, a.restores AS restores""", {"id": action_id})
+    return rows[0] if rows else None
+
+
+def prepare_fix(g: Graph, action_id: str) -> dict | None:
+    """When a flag fix is proposed on a linked tenant: the snapshot it is proposed on, and its exact change and undo."""
+    t = _fix_target(g, action_id)
+    if not t or t["kind"] != "disable_flag" or not t["key"] or not linked(g.tenant):
+        return None
+    snap = snapshot(t["key"])
+    worse = [v for v in experiment_verdicts(g, t["service"], t["key"]) if v["verdict"] == "worse"]
+    p = plan(snap, worse[0]["arm"] if worse else None, json.loads(t["seg"]) if t["seg"] else None)
+    g.write("MATCH (a:Action {id: $id}) SET a.snapshot = $s, a.plan = $p",
+            {"id": action_id, "s": json.dumps(snap, default=str) if snap else None, "p": json.dumps(p) if p else None})
+    return p
+
+
+def drift(g: Graph, action_id: str) -> str | None:
+    """At approval: has the flag changed in Flagsmith since the fix was proposed? Then the person approved a change
+    to a state that is no longer there; it is refused and the plan is redone on what is there now."""
+    t = _fix_target(g, action_id)
+    if not t or not t["snap"] or not linked(g.tenant):
+        return None
+    was, now = json.loads(t["snap"]), snapshot(t["key"])
+    if now is None or now["fingerprint"] == was["fingerprint"]:
+        return None
+    prepare_fix(g, action_id)
+    return f"{t['key']} changed in Flagsmith since this fix was proposed: it was {describe(was)}, now {describe(now)}"
+
+
+def propose_undo(g: Graph, action_id: str, who: str = "") -> dict:
+    """Undo an executed flag fix: a restore action that puts the flag back exactly as it was before the fix. It waits
+    for a person's approval like any fix."""
+    t = _fix_target(g, action_id)
+    if not t or t["kind"] != "disable_flag":
+        raise KeyError(f"{action_id} isn't a flag fix")
+    if t["status"] != "executed" or not t["before"]:
+        raise ValueError(f"{action_id} hasn't changed Flagsmith, so there is nothing to undo")
+    before = json.loads(t["before"])
+    if t["seg"]:
+        raise ValueError("a fix for one segment is undone by removing its segment override in Flagsmith (not automated yet)")
+    if g.read("MATCH (r:Action {restores: $id}) WHERE r.status IN ['proposed', 'executed'] RETURN r.id AS id", {"id": action_id}):
+        raise ValueError(f"{action_id} already has an undo")
+    done = plan(before)
+    rid = "ACT-" + hashlib.sha1(f"undo-{action_id}".encode()).hexdigest()[:8].upper()
+    inc = g.read("MATCH (:Action {id: $id})-[:FOR]->(i:Incident) RETURN i.id AS id", {"id": action_id})[0]["id"]
+    p = {"change": done["undo"], "undo": done["change"], "on": describe(before), "fingerprint": before["fingerprint"]}
+    g.write("""MATCH (a:Action {id: $id})-[:FOR]->(i:Incident), (a)-[:TARGETS]->(s)
+               CREATE (r:Action {id: $rid, kind: 'restore_flag', status: 'proposed', at: $at, restores: $id,
+                                 summary: $summary, reason: $reason, snapshot: a.before, plan: $plan, change_id: a.change_id})
+               CREATE (r)-[:FOR]->(i), (r)-[:TARGETS]->(s)""",
+            {"id": action_id, "rid": rid, "at": int(time.time()), "plan": json.dumps(p),
+             "summary": f"Undo {action_id}: put {t['key']} back as it was ({describe(before)})",
+             "reason": f"asked by {who}" if who else "asked from the incident room"})
+    return {"id": rid, "kind": "restore_flag", "status": "proposed", "restores": action_id, "incident": inc, "plan": p}
+
+
+def apply_restore(g: Graph, action_id: str) -> dict:
+    """An approved undo: the experiment's split put back (and started again if it was running), or the flag turned
+    back on. Then what users are served, as after a fix."""
+    r = g.read("""MATCH (r:Action {id: $id, kind: 'restore_flag'})-[:TARGETS]->(s) OPTIONAL MATCH (r)-[:REVERTS]->(c:Change)
+                  RETURN r.snapshot AS snap, r.restores AS fix, s.name AS service""", {"id": action_id})
+    if not r or not r[0]["snap"]:
+        return {"applied": False, "reason": "no snapshot to restore"}
+    snap, fix = json.loads(r[0]["snap"]), r[0]["fix"]
+    if not linked(g.tenant):
+        return {"applied": False, "reason": "tenant not linked to Flagsmith"}
+    c = cfg()
+    e, f = snap.get("experiment"), snap.get("flag")
+    if c["read_only"]:
+        res = {"applied": False, "read_only": True, "how": "read-only: in Flagsmith, " + "; ".join(plan(snap)["undo"])}
+    elif e:
+        base = f"/api/v1/environments/{c['environment']}/experiments/{e['id']}"
+        st, _ = _call("PATCH", base + "/rollout/", {"enabled": e["enabled"], "rollout_percentage": e["rollout_percentage"],
+                                                   "feature_state_value": e["feature_state_value"],
+                                                   "multivariate_feature_state_values": [
+                                                       {"multivariate_feature_option": s["option"], "percentage_allocation": s["pct"]}
+                                                       for s in e["split"]]})
+        if st == 200 and e["status"] == "running":
+            _call("POST", base + "/start/")
+        res = {"applied": st == 200, "status": st,
+               "how": f"put experiment {e['id']}'s split back ({_split_text(e['split'])})"
+                      + (" and started it again" if e["status"] == "running" else "")}
+    elif f and f["enabled"]:
+        st, states = _call("GET", f"/api/v1/environments/{c['environment']}/featurestates/?feature={snap['feature_id']}")
+        row = next((x for x in _rows(states) if x.get("identity") is None and x.get("feature_segment") is None), None)
+        if not row:
+            return {"applied": False, "reason": "no environment-wide state for the flag"}
+        if _versioned():
+            on = {**_off(row), "enabled": True}
+            st, _ = _publish_version(snap["feature_id"], update=[on])
+            st = 200 if st == 201 else st
+        else:
+            st, _ = _call("PATCH", f"/api/v1/environments/{c['environment']}/featurestates/{row['id']}/", {"enabled": True})
+        res = {"applied": st == 200, "status": st, "how": f"turned {snap['feature']} back on"}
+    else:
+        res = {"applied": True, "how": f"nothing to put back: {snap['feature']} was already off"}
+    if res.get("applied"):
+        now = served(snap["feature"])
+        res |= {"served": now.get("served"), "sample": now.get("sample")}
+    g.write("""MATCH (r:Action {id: $id}) SET r.flagsmith = $res, r.applied = $state, r.applied_detail = $how,
+                   r.verification = 'the flag is as it was before ' + $fix
+               WITH r MATCH (a:Action {id: $fix}) SET a.undone_by = $id""",
+            {"id": action_id, "res": json.dumps(res, default=str), "fix": fix, "how": res.get("how", ""),
+             "state": "APPLIED" if res.get("applied") else "NOT_APPLIED"})
     return res
 
 
@@ -1502,6 +1694,11 @@ def guarded_rollout(tenant: str, flag: str, percent: float, metric: str = "check
     opt = next((o for o in options.values() if variant in (None, o.get("key"), o.get("string_value"))), None)
     if not opt:
         return {"started": False, "reason": f"{flag} has no variant {variant or ''} to roll out".replace("  ", " ")}
+    if not opt.get("key"):
+        return {"started": False, "reason": f"{flag}'s variant {opt.get('string_value') or opt.get('id')} has no key: Flagsmith "
+                                            f"records no exposures for a variant without one, so the experiment would show "
+                                            f"control only and the guardrail could never see it fail. Give the variant a key "
+                                            f"in Flagsmith first"}
     history = flag_history(flag)
     if history and percent > HISTORY_MAX_PCT and not override_hold:
         return {"started": False, "history": history,
