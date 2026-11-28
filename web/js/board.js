@@ -32,7 +32,7 @@ function render() {
       ${[[count("open"), "open", "no fix yet", "hot"], [count("mitigated"), "mitigated", "fix applied"], [done.length, "resolved", "in memory"]]
         .map(([n, l, d, cls]) => `<div class="tile"><div class="n ${cls || ""}">${n}</div><div class="l"><b>${l}</b> <span class="faint">${d}</span></div></div>`).join("")}
     </div>
-    <div class="label-row">${label(state.focus ? "Live · from Flagsmith and monitoring" : "Open · judge's leading suspect")}<span class="label faint">${high} high confidence</span></div>
+    <div class="label-row">${label(state.focus ? "Live incidents" : "Open · judge's leading suspect")}${state.focus ? "" : `<span class="label faint">${high} high confidence</span>`}</div>
     <ul id="incident-list" class="board">
       ${open.map((i) => row(i)).join("") || `<li class="faint small pad">${!state.focus ? "Nothing open." : isOwn()
         ? "No live incident open. An alert from your monitoring opens one." : 'No live incident open. <span class="mono">make flagsmith-demo</span> starts one.'}</li>`}

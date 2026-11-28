@@ -59,13 +59,13 @@
           <input id="scrub-t" type="range" min="0" max="100" value="100" aria-label="Time in the incident">
           <span id="scrub-label" class="mono tiny"></span>
         </div>
+        <div class="canvas-empty">Open an incident to see the path from the flag to what broke.</div>
         <div class="legend mono">
           <span><i class="k sym"></i>symptom</span>
           <span><i class="k sus"></i>root cause</span>
           <span><i class="k alr"></i>alerting</span>
           <span><i class="k path"></i>failure path</span>
           <span><i class="k reach"></i>blast radius</span>
-          <span class="faint">size = PageRank</span>
         </div>
         <div id="tour" class="tour" role="status" aria-live="polite" hidden>
           <div class="tour-track"><div id="tour-progress"></div></div>

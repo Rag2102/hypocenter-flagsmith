@@ -448,7 +448,7 @@ details.hyp > summary::-webkit-details-marker { display: none; }
 
 /* ---- modern dark layer: pill controls, rounded case panels, heavy display type (same look as the landing page) */
 .btn { border-radius: 999px; padding: 6px 14px; transition: border-color .15s, background .15s, transform .15s; }
-.btn.solid:hover { background: #fff; border-color: #fff; }
+.btn.solid:hover { background: #000; border-color: #000; }
 .btn.solid.hot { background: var(--grad); border: 0; padding: 7px 15px; }
 .top { background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(12px); }
 @media (min-width: 1101px) { .top { height: 56px; } .layout { height: calc(100vh - 56px); } }
@@ -509,16 +509,14 @@ details.hyp > summary::-webkit-details-marker { display: none; }
 
 /* the verdict stamp: the one loud thing on the case file */
 .cf { position: relative; }
-.vstamp { position: relative; display: inline-block; margin: 14px 0 4px 4px; max-width: 100%; padding: 9px 14px 8px;
-  border: 3px solid currentColor; border-radius: 8px; transform: rotate(-3deg); text-align: center; text-decoration: none;
-  font: 800 15px/1.15 var(--serif); letter-spacing: .05em; text-transform: uppercase; background: rgba(9, 9, 11, .86);
-  animation: vstamp-in .32s cubic-bezier(.2, 1.6, .4, 1); }
-.vstamp small { display: block; margin-top: 5px; font: 500 11.5px/1.35 var(--sans); letter-spacing: 0; text-transform: none; opacity: .92; }
-.vstamp.bad { color: var(--accent); } .vstamp.warn { color: var(--amber); } .vstamp.ok { color: var(--green); }
-.vstamp.infra { color: var(--amber); } .vstamp.none { color: var(--muted); }
-@keyframes vstamp-in { from { transform: rotate(-3deg) scale(1.6); opacity: 0; } to { transform: rotate(-3deg) scale(1); opacity: 1; } }
+.vstamp { display: block; margin: 12px 0 6px; padding: 10px 14px; border-left: 4px solid currentColor; border-radius: 0 8px 8px 0;
+  text-decoration: none; font: 700 16px/1.3 var(--sans); background: var(--accent-soft); animation: vstamp-in .25s ease-out; }
+.vstamp small { display: block; margin-top: 3px; font: 400 13px/1.45 var(--sans); color: var(--muted); }
+.vstamp.bad { color: var(--accent); } .vstamp.warn { color: var(--amber); background: var(--amber-soft); }
+.vstamp.ok { color: var(--green); background: var(--green-soft); }
+.vstamp.infra { color: var(--amber); background: var(--amber-soft); } .vstamp.none { color: var(--muted); background: var(--sunk); }
+@keyframes vstamp-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .vstamp { animation: none; } }
-@media (max-width: 760px) { .vstamp { transform: none; animation: none; } }
 @media (prefers-reduced-motion: reduce) { .fade-in { animation: none; } }
 
 /* the Flagsmith card: each flag's experiment as two bars */
@@ -580,3 +578,25 @@ details.builtin[open] summary::before { content: "▾ "; }
 @media (min-width: 1101px) {
   body.focus .layout { grid-template-columns: 260px minmax(0, 1fr) minmax(480px, 42%); }
 }
+
+/* 28 Nov: the case file reads top-down, one font for labels, nothing overlapping */
+.label { font: 600 11.5px/1.4 var(--sans); letter-spacing: 0; text-transform: none; }
+.label.live { letter-spacing: 0; padding: 0 5px; border-radius: 3px; }
+.verdict-word { font-size: 34px; margin: 10px 0 8px; }
+.headline { font: 400 16px/1.55 var(--sans); letter-spacing: 0; margin-top: 10px; }
+.cf-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; }
+.gq { margin-top: 4px; }
+.gq > summary { cursor: pointer; font-size: 12px; color: var(--dim); }
+.gq > summary:hover { color: var(--text); }
+.gq[open] > summary { margin-bottom: 4px; }
+.checks .cq .q1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.legend { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; right: 18px; }
+.scrub { bottom: 38px; }
+body.focus .tiles { display: none; }
+.board .r1 { flex-wrap: wrap; row-gap: 2px; }
+.board .r1 .mono, .board .r1 .when { white-space: nowrap; }
+.canvas-empty { display: none; }
+body.nocase #cy, body.nocase .legend, body.nocase .scope, body.nocase .scrub { visibility: hidden; }
+body.nocase .canvas-empty { display: grid; place-items: center; position: absolute; inset: 0; padding: 24px; text-align: center;
+  color: var(--dim); font-size: 14px; }
+

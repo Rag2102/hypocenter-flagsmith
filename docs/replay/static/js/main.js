@@ -97,7 +97,7 @@ async function switchTenant(t) {
 
 /* ---------- right panel when no case is open ---------- */
 function start() {
-  if (state.focus) { focusStart(); graph.showSystem(); return; }
+  if (state.focus) { document.body.classList.add("nocase"); focusStart(); graph.showSystem(); return; }
   const box = $("#case");
   const cur = state.tenants.find((t) => t.id === state.tenant);
   const blurb = {

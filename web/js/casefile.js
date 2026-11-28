@@ -14,6 +14,7 @@ const ROLE_NOTE = {
 
 export async function openIncident(id, { run = false } = {}) {
   const v = ++state.view;
+  document.body.classList.remove("nocase");
   state.selected = id;
   state.last = null;
   act.markBoard?.(id);
@@ -101,21 +102,19 @@ function render(inc, out) {
   const ran = out.mode !== "preview";
   const cc = out.claim_check;
   const ok = cc && cc.supported === cc.total && cc.verdict_consistent;
-  const word = f.change_id || f.root_cause_service || "No cause found";
+  const word = (top?.change?.kind === "flag" && top.change.key) || f.change_id || f.root_cause_service || "No cause found";
   const shared = top?.change && (!f.change_id || f.change_id === top.change.id) ? (top.also_explains || []) : [];
   const steps = out.steps || [];
   const graphMs = steps.reduce((a, s) => a + (s.cypher || []).reduce((b, q) => b + q.ms, 0), 0);
 
   $("#case").innerHTML = `
   <article class="cf fade-in">
-    <div class="cf-top">${label(`Case file · ${esc(inc.id)}${ran ? ` · ${esc(out.run_id || "")}` : ""}`)}
-      <span class="cf-links"><a class="link" id="export" href="/api/${esc(state.tenant)}/incidents/${esc(inc.id)}/postmortem.md" download>${inc.status === "resolved" ? "export postmortem" : "export draft postmortem"}</a>
-      <button class="link" id="replay">replay traversal</button></span></div>
+    <div class="cf-top">${label(`Case file · ${esc(inc.id)}`)}</div>
     ${stampHtml(out, top)}
     <h2 class="verdict-word ${f.change_id ? "" : f.root_cause_service ? "infra" : "none"}">${esc(word)}</h2>
-    <div class="chips-row">${sev(inc.severity)} ${status(inc.status)} ${conf(r?.confidence || f.confidence, r?.confidence_p)}${r?.timing_only ? ` <span class="label faint" title="What the judge would say on timing and the call graph alone, before the flags' own experiments">${Math.round(100 * r.timing_only.confidence_p)}% on timing alone</span>` : ""}
-      ${cc ? `<span class="label ${ok ? "ok" : "bad"}" title="Every id, service and time in the verdict was looked up in the graph">${cc.supported}/${cc.total} claims checked</span>` : ""}
-      ${out.gate ? `<a class="label ${GATE_CLS[out.gate.verdict]}" href="#gate-sec" title="${esc(out.gate.headline)}">gate · ${esc(out.gate.verdict_label.toLowerCase())}</a>` : ""}</div>
+    <div class="chips-row">${sev(inc.severity)} ${status(inc.status)} ${conf(r?.confidence || f.confidence, r?.confidence_p)}
+      ${out.gate ? `<a class="label ${GATE_CLS[out.gate.verdict]}" href="#gate-sec" title="${esc(out.gate.headline)}">${out.gate.passed} of ${out.gate.total} checks passed</a>` : ""}
+      ${cc && !ok ? `<span class="label bad" title="Every id, service and time in the verdict is looked up in the graph">${cc.total - cc.supported} claims not in the graph</span>` : ""}</div>
     <p class="headline">${esc(f.summary || out.answer || "")}</p>
     <p class="cf-sub">${esc(inc.title)} · symptom on <b>${esc(inc.symptom)}</b> (${esc(inc.team)}) · started ${hhmm(inc.started)}, ${ago(inc.started)}</p>
     ${out.fallback_reason ? `<div class="banner">Claude was unavailable (${esc(out.fallback_reason)}); the offline playbook answered.</div>` : ""}
@@ -125,7 +124,7 @@ function render(inc, out) {
       <button id="go" class="btn solid">${ran ? "Run the agents again" : "Run the four agents"}</button>
       <span id="go-note" class="faint">${ran
         ? `${plural(steps.length, "step")} · ${graphMs.toFixed(0)} ms in FalkorDB · ${esc(out.mode === "claude" ? out.model : "offline playbook")}`
-        : `Read straight from the graph: ${out.graph?.queries ?? "?"} queries, ${out.graph?.ms ?? "?"} ms. The agents re-derive it and propose the fix.`}</span>
+        : ""}</span>
     </div>
 
     <div id="fs-card"></div>
@@ -151,6 +150,8 @@ function render(inc, out) {
       : `<p class="faint small">Not run yet. Everything above is the judge reading the graph directly. Run the agents to see each tool call and its Cypher, written to the graph as Episode handoffs.</p>`,
       ran ? `<span class="num faint">${graphMs.toFixed(0)} ms in graph</span>` : "")}
     </details>
+    <div class="cf-foot"><a class="link" id="export" href="/api/${esc(state.tenant)}/incidents/${esc(inc.id)}/postmortem.md" download>${inc.status === "resolved" ? "Export the postmortem" : "Export a draft postmortem"}</a>
+      <button class="link" id="replay">Replay the traversal on the graph</button>${ran && out.run_id ? `<span class="faint small">run ${esc(out.run_id)}</span>` : ""}</div>
   </article>`;
 
   $("#go").addEventListener("click", () => runAgents(inc));
@@ -223,7 +224,7 @@ async function loadObvious(id) {
     <p class="small faint">The rate its experiment measured over ${Math.round(k.window_s)} s, above the users without it. ${k.source === "flagsmith" ? "Flagsmith's counts at its last refresh." : "Simulated experiment."}</p></div>` : "";
   box.innerHTML = section("What the obvious fix would have done",
     `<p class="small">${esc(o.summary)}${left}</p>${cost}
-     <p class="faint tiny">The obvious fix: undo the newest change before it broke (${esc(o.obvious.change)}, ${o.obvious.minutes_before} min before), the same "most recent change" rule that gets 50% on the planted faults. Tried on a GRAPH.COPY like every fix, then the copy is dropped.</p>`,
+`,
     tag, "obvious");
 }
 
@@ -266,7 +267,7 @@ function whoHtml(f) {
   if (!w) return "";
   const did = w.did || (f.experiment?.id ? "started its experiment" : "changed it");
   const what = did[0].toUpperCase() + did.slice(1);
-  if (!w.who) return `<p class="fs-who small faint">Who ${f.experiment?.id ? "started its experiment" : "changed it"}: not known. ${esc(w.why || "")}</p>`;
+  if (!w.who) return "";
   const kind = w.kind === "hypocenter" ? `Hypocenter's approved fix ${esc(w.fix || "")}, with the API key <b>${esc(w.who)}</b>`
     : w.kind === "api_key" ? `the API key <b>${esc(w.who)}</b> <span class="faint">(a script, CI or Terraform)</span>`
     : `<b>${esc(w.name || w.who)}</b>${w.name ? ` <span class="faint">(${esc(w.who)})</span>` : ""}`;
@@ -359,7 +360,7 @@ function gateHtml(out) {
   const rows = gt.checks.map((c) => `<li class="${c.passed ? "ok" : "no"}"><span>${c.passed ? "✓" : "✗"}</span><div>
       <b class="mono">${esc(c.id)}</b> ${esc(c.name)} <span class="faint small">· ${esc(c.asks)}</span>
       <div class="small">${esc(c.detail)}</div>
-      ${c.queries.length ? queries(c.queries, 3) : `<div class="faint tiny">No query of its own: decided by running G2 to G5 on every other suspect.</div>`}</div></li>`).join("");
+      ${c.queries.length ? `<details class="gq"><summary>${plural(c.queries.length, "query", "queries")}</summary>${queries(c.queries, 3)}</details>` : ""}</div></li>`).join("");
   const others = gt.sweep.filter((x) => x.status !== "leader");
   const n = (st) => others.filter((x) => x.status === st).length;
   const mark = { rejected: ["no", "✗"], survives: ["warn", "!"], "not proven": ["warn", "?"] };
@@ -371,8 +372,7 @@ function gateHtml(out) {
   const w = out.gate_written;
   return `<div id="gate-sec">${section(`Evidence gate · ${gt.passed} of ${gt.total} checks`, `<p class="gate-head ${cls}">${esc(gt.headline)}</p>
     <ul class="checks gate">${rows}</ul>${sweep}
-    <p class="faint small">Confirmed means every check passed. A failed G1, G2 or G8 means the graph can't prove it; any other failure means the leader stands, but not with confidence.
-      ${w ? `Stored with this investigation as a GateRun with ${plural(w.tested, "TESTED edge")}.` : "Running the agents stores it with the investigation as a GateRun."}</p>`,
+    <p class="faint small">Confirmed means every check passed.${w ? ` Stored with this investigation (${plural(w.tested, "TESTED edge")}).` : ""}</p>`,
     `<span class="label ${cls}">${esc(gt.verdict_label)}</span>`, "gate")}</div>`;
 }
 
@@ -386,7 +386,7 @@ function proofHtml(a) {
     ${p.incidents.map((i) => `<div class="small"><b class="mono">${esc(i.incident)}</b>
       ${i.clears.length ? `clears ${i.clears.map((c) => `<span class="mono">${esc(c.service)}</span>`).join(", ")}` : "clears nothing"}${i.leaves.length ? ` · leaves ${i.leaves.map((c) => `<span class="mono">${esc(c.service)}</span>`).join(", ")}${i.then_explained_by ? ` (then explained by ${esc(i.then_explained_by)})` : ""}` : ""}
       ${i.elsewhere?.length ? `<div class="faint tiny">other faults below it stay with their own incidents: ${i.elsewhere.map((o) => `${esc(o.label)}${o.incidents.length ? ` (${o.incidents.map(esc).join(", ")})` : ""}`).join("; ")}</div>` : ""}</div>`).join("")}
-    <div class="faint tiny">GRAPH.COPY of this company's graph, the causal chain written in, every alert whose CAUSED_BY path ends at ${esc(p.change_id || p.target)} cleared, the judge asked again; then the copy is dropped.</div></div>`;
+</div>`;
 }
 
 /** Each chain of CAUSED_BY links, from the top alert down to the change (or silent failure) it started at. The
