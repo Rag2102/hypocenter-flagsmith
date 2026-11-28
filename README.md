@@ -3,7 +3,8 @@
 **Every percentage rollout is a randomised experiment you're already running. Hypocenter uses it as proof.**
 
 Checkout breaks, and two flags changed in the last minute. Hypocenter names the flag that did it, using Flagsmith's own
-experiment numbers, and clears the one that didn't. A person approves the fix, from a link Hypocenter posts to Slack.
+experiment numbers, and clears the one that didn't. A person approves the exact plan, from a link Hypocenter posts to
+Slack.
 Hypocenter turns off only the guilty variant, then asks Flagsmith what users are actually served before it calls it
 fixed.
 
@@ -16,7 +17,15 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 **Try it:** [in your browser, nothing to install](https://rag2102.github.io/hypocenter-flagsmith/replay/) (a recorded
 real run, played back) · `make flagsmith-demo` (live, Docker only, no keys) ·
-[on your own Flagsmith in 10 minutes](docs/try-it.md)
+[on your own Flagsmith in 10 minutes](docs/try-it.md) · [▶ the whole recorded run, 78 s](docs/video/replay-run.mp4)
+
+**Measured:** on 12 planted two-flag incidents, judged blind, Hypocenter got 11 right and a fresh Claude agent 10
+([results](docs/versus/results.md)). On <!-- claim:blame.experiments -->46,800<!-- /claim --> simulated experiments
+scored by Flagsmith's own statistics, "blame the newest change" blamed the innocent flag
+<!-- claim:blame.newest_innocent -->50.7%<!-- /claim --> of the time; Hypocenter
+<!-- claim:blame.g9_innocent -->0.9%<!-- /claim -->. <!-- claim:tests -->383<!-- /claim --> tests.
+
+<img src="docs/img/replay.gif" width="100%" alt="The recorded run played back on the Replay page: new_payment_flow rolls out, checkout_copy_v2 starts five seconds later, payments and checkout alert, the judge is 77% sure on timing alone, Flagsmith's numbers settle it at over 99% (v2 users fail 29.8% against 0.42%; checkout_copy_v2 6.0% against 6.0%, cleared), all 9 checks pass, a person approves turning off only v2, 200 of 200 users are served v1, every alert clears.">
 
 <img src="docs/img/case-28nov.png" width="430" align="right" alt="Hypocenter's case file for the recorded run, INC-501. The stamp reads FLAG GUILTY: TURN IT OFF: v2 users fail 30% vs 0.4%, checkout_copy_v2 cleared by its experiment. new_payment_flow, high confidence over 99%, 9 of 9 checks passed. Flagsmith's card: new_payment_flow guilty, v2 users fail 71 times as often (95% CI 7.6x to 135x); checkout_copy_v2 cleared, 6.0% against 6.0%. 282 users got v2 and 84 failed; with everyone on v2 about 441 would have.">
 
@@ -442,8 +451,9 @@ The case file shows all of it in its **Flagsmith card** (on the right, above).
   "pause experiment 54; set v2 from 20% to 0%") and its exact undo, on the state it was proposed on, and both as
   **Flagsmith CLI** commands to run by hand (`flagsmith flag disable`, or `flagsmith api` for an experiment), with no
   key written out. Read-only mode hands you those commands.
-- **An approval is for the state it saw.** If the flag changed in Flagsmith since the proposal (someone ramped it, or
-  already turned it off), approving is refused, says what changed, and the plan is redone.
+- **Approval is for the exact plan.** Each fix is proposed on a fingerprint of the flag's state in Flagsmith. If the
+  flag changed since the proposal (someone ramped it, or already turned it off), approving is refused, says what
+  changed, and the plan is redone.
 - **Every flag fix can be undone.** Hypocenter keeps the flag's state from just before the fix; **Undo this fix**
   proposes putting it back (the split, and the experiment started again), and a person approves that too.
 - **Your key stays in `connect.env`.** A test runs a whole incident on a connected project with a dummy API key and

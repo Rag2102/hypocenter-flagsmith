@@ -134,7 +134,8 @@ def proposal_message(g: Graph, incident_id: str, gate: dict, action: dict) -> di
         {"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(x for x in lines if x)[:2900]}},
         {"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(fix)[:2900]}},
         {"type": "context", "elements": [{"type": "mrkdwn", "text":
-            f"Nothing changes until a person approves. {('On call: ' + on_call + '. ') if on_call else ''}Sent by Hypocenter."}]},
+            f"Nothing changes until a person approves this exact plan: if the flag changes in Flagsmith first, approving is "
+            f"refused and the plan is redone. {('On call: ' + on_call + '. ') if on_call else ''}Sent by Hypocenter."}]},
         {"type": "actions", "elements": [_button("Review and approve", link, primary=True)]
             + ([_button("Open in Flagsmith", fs_link)] if fs_link else [])},
     ]

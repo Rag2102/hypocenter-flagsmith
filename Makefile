@@ -21,7 +21,7 @@ APP     = docker compose run --rm app
 SUITES  = --suites re2,re3 --systems ob,ss,tt
 BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/baselines:/b:ro" faultline-baselines
 
-.PHONY: smoke ui-screens eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud blame-eval record judge northwind-cloud-experiment record-flagsmith replay-site versus versus-score hooks
+.PHONY: smoke ui-screens replay-film eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud blame-eval record judge northwind-cloud-experiment record-flagsmith replay-site versus versus-score hooks
 
 eval: up data signals faultline baselines compare
 
@@ -240,3 +240,12 @@ smoke:
 ui-screens:
 	docker run --rm --network faultline_default -e APP=http://app:8090 -v "$(PWD)/demo:/d:ro" -v "$(PWD)/docs/img:/out" $(PW) \
 	  sh -c 'cd /tmp && npm i -s --no-audit --no-fund playwright-core@1.50.0 >/dev/null && cp /d/ui-screens.mjs . && node ui-screens.mjs /out'
+
+# The README's GIF and the silent video of the recorded run (demo/replay-film.mjs, Replay's clean view, then ffmpeg)
+replay-film:
+	mkdir -p data/film docs/video
+	docker run --rm --network faultline_default -e APP=http://app:8090 -v "$(PWD)/demo:/d:ro" -v "$(PWD)/data/film:/out" $(PW) \
+	  sh -c 'cd /tmp && npm i -s --no-audit --no-fund playwright-core@1.50.0 >/dev/null && cp /d/replay-film.mjs . && node replay-film.mjs /out'
+	ffmpeg -v error -y -ss 3.0 -i data/film/gif.webm -vf 'fps=8,scale=880:-1:flags=lanczos,palettegen=max_colors=128:stats_mode=diff' data/film/palette.png
+	ffmpeg -v error -y -ss 3.0 -i data/film/gif.webm -i data/film/palette.png -lavfi 'fps=8,scale=880:-1:flags=lanczos [x]; [x][1:v] paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle' docs/img/replay.gif
+	ffmpeg -v error -y -ss 7.3 -i data/film/full.webm -c:v libx264 -pix_fmt yuv420p -crf 26 -preset slow -movflags +faststart -an docs/video/replay-run.mp4
