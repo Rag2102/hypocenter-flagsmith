@@ -40,7 +40,7 @@ PUBLIC = os.environ.get("FAULTLINE_PUBLIC") == "1"
 INGEST_TOKEN = os.environ.get("FAULTLINE_INGEST_TOKEN", "")
 # route suffix -> (requests, per seconds), per client address
 LIMITS = [("/investigate", 20, 60), ("/investigate/stream", 20, 60), ("/upload", 4, 600), ("/bench", 2, 60), ("/reset", 2, 300), ("/ask", 30, 60),
-          ("/alerts/alertmanager", 60, 60), ("/changes", 60, 60), ("/feedback", 20, 60), ("/learning/train", 2, 300), ("/run", 30, 60),
+          ("/alerts/alertmanager", 60, 60), ("/alerts", 60, 60), ("/changes", 60, 60), ("/feedback", 20, 60), ("/learning/train", 2, 300), ("/run", 30, 60),
           ("/preflight", 30, 60), ("/page", 20, 60), ("/ack", 30, 60), ("/escalate", 20, 60), ("/pages/tick", 30, 60),
           ("/standing", 10, 60), ("/revoke", 10, 60), ("/flagsmith/webhook", 120, 60), ("/flagsmith/sync", 6, 60),
           ("/watchdog/tick", 6, 60), ("/flagsmith/rollouts", 6, 60),
@@ -59,7 +59,7 @@ def _client(request) -> str:
 async def public_guard(request, call_next):
     if PUBLIC and request.method == "POST":
         path = request.url.path
-        if path.endswith(("/alerts/alertmanager", "/changes", "/flagsmith/rollouts", "/ramp", "/watchdog/tick", "/flagsmith/drift")) and (
+        if path.endswith(("/alerts/alertmanager", "/alerts", "/changes", "/flagsmith/rollouts", "/ramp", "/watchdog/tick", "/flagsmith/drift")) and (
                 not INGEST_TOKEN or not hmac.compare_digest(request.headers.get("x-hypocenter-token", ""), INGEST_TOKEN)):
             return JSONResponse({"detail": "webhooks need X-Hypocenter-Token on this server"}, status_code=403)
         for suffix, n, per in LIMITS:
@@ -82,7 +82,7 @@ MAX_INGEST_BYTES = 1_000_000
 @app.middleware("http")
 async def cap_ingest(request, call_next):
     # Webhook bodies come from outside; refuse anything large before reading it.
-    if request.method == "POST" and request.url.path.endswith(("/alerts/alertmanager", "/changes", "/flagsmith/webhook")):
+    if request.method == "POST" and request.url.path.endswith(("/alerts/alertmanager", "/alerts", "/changes", "/flagsmith/webhook")):
         n = request.headers.get("content-length")
         if n is None or not n.isdigit() or int(n) > MAX_INGEST_BYTES:
             return JSONResponse({"detail": "body too large or without a length"}, status_code=413)
@@ -162,7 +162,7 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 383, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 385, "planted": "94.5–96.8%", "real": "292/360"}
 
 
 def focus() -> str | None:
@@ -462,8 +462,26 @@ def change(tenant: str, body: ChangeIn):
 def alertmanager(tenant: str, body: AMPayload):
     """Alerts pushed by monitoring. New paging alerts open an incident (see ingest.py for the rule) and the
     agents investigate it at once; resolved alerts can verify a fix that was waiting for recovery."""
+    return _ingest_and_investigate(tenant, _g(tenant), body.model_dump())
+
+
+@app.post("/api/{tenant}/alerts")
+async def any_monitoring(tenant: str, request: Request):
+    """Alerts from any monitoring tool that can POST JSON (Datadog, New Relic, Sentry, PagerDuty, a script): one alert
+    {"service", "summary", "severity", "status", "id"} or {"alerts": [...]}. Same opening rule, investigation and
+    fix verification as Alertmanager's webhook (ingest.from_generic)."""
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "send JSON: {\"service\": \"checkout\", \"summary\": \"...\", \"status\": \"firing\"}")
+    if not isinstance(body, dict):
+        raise HTTPException(400, "send one alert as a JSON object, or {\"alerts\": [...]}")
     g = _g(tenant)
-    out = _guard(ingest.ingest_alertmanager, g, body.model_dump())
+    return _ingest_and_investigate(tenant, g, ingest.from_generic(g, body))
+
+
+def _ingest_and_investigate(tenant: str, g, payload: dict) -> dict:
+    out = _guard(ingest.ingest_alertmanager, g, payload)
     out["flagsmith_health"] = [h for h in (flagsmith.after_recovery(g, v) for v in out.get("reverified") or []) if h]
     out["investigations"] = []
     climbed = sorted({x["incident"] for x in out.get("attached") or [] if x.get("climbed_to")} - set(out["opened"]))

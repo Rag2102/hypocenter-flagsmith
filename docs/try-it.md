@@ -128,6 +128,26 @@ In read-write mode, Flagsmith now shows two more things:
           send_resolved: true
   ```
 
+- **Grafana alerting.** A webhook contact point sends the same shape as Alertmanager: point it at the same address.
+- **Any other monitoring** (Datadog, New Relic, Sentry, PagerDuty, a script): post a little JSON to
+  `/api/<tenant>/alerts`. One alert, or `{"alerts": [...]}`; a resolved one finds its firing one by `id`:
+
+  ```bash
+  curl -s -X POST http://<hypocenter-host>:8090/api/<tenant>/alerts -H 'content-type: application/json' \
+    -d '{"id": "checkout-errors", "service": "checkout", "summary": "checkout errors 5% (SLO 1%)", "severity": "critical"}'
+  curl -s -X POST http://<hypocenter-host>:8090/api/<tenant>/alerts -H 'content-type: application/json' \
+    -d '{"id": "checkout-errors", "status": "resolved"}'
+  ```
+
+  In **Datadog**, add a webhook with this custom payload (put `service:<name>` in the monitor's tags):
+
+  ```json
+  {"id": "$ALERT_ID", "title": "$EVENT_TITLE", "status": "$ALERT_TRANSITION", "severity": "$ALERT_PRIORITY", "tags": "$TAGS"}
+  ```
+
+  `service` can be a field, a label, or a `service:<name>` tag. `Recovered`, `resolved`, `ok` and `closed` clear an
+  alert; `critical`, `P1`, `P2`, `high` and `error` page; anything else is a warning.
+
 - **Claude Code.** Ask about incidents, or start a guarded rollout, from Claude Code. Run this in the repo's folder:
 
   ```bash

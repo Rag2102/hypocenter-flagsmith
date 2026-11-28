@@ -120,6 +120,65 @@ def _climbed_incident(g: Graph, svc: str, at: int) -> dict | None:
     return None
 
 
+# --- alerts from any monitoring tool ----------------------------------------------------------------------------
+# Datadog, New Relic, Sentry, PagerDuty, a cron job: anything that can POST a little JSON. One alert, or {"alerts": [...]}:
+#   {"service": "checkout", "summary": "checkout errors 5% (SLO 1%)", "severity": "critical", "status": "firing",
+#    "id": "monitor-123", "labels": {"country": "JP"}}
+# The service can also come from labels.service or a "service:checkout" tag (Datadog's $TAGS). status "resolved",
+# "recovered", "ok" or "closed" clears it; a resolved alert finds its firing one by id (or service and summary), so
+# tools that don't repeat the start time still verify a fix. It goes through the same opening rule as Alertmanager.
+RESOLVED_WORDS = {"resolved", "recovered", "recovery", "ok", "closed", "normal", "resolve"}
+PAGE_WORDS = {"page", "critical", "high", "error", "fatal", "p1", "p2", "sev1", "sev2", "1", "2"}
+
+
+def _iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts).astimezone().isoformat()
+
+
+def _when(v) -> float | None:
+    if v in (None, ""):
+        return None
+    try:
+        n = float(v)
+        return n / 1000 if n > 1e12 else n        # epoch seconds, or milliseconds
+    except (TypeError, ValueError):
+        return float(_ts(v))
+
+
+def from_generic(g: Graph, body: dict) -> dict:
+    """A simple JSON alert (or a list of them) as the Alertmanager payload ingest_alertmanager reads."""
+    items = body["alerts"] if isinstance(body.get("alerts"), list) else [body]
+    out = []
+    for it in items[:500]:
+        if not isinstance(it, dict):
+            continue
+        labels = {str(k): str(v) for k, v in (it.get("labels") or {}).items()} if isinstance(it.get("labels"), dict) else {}
+        tags = it.get("tags") or []
+        if isinstance(tags, str):
+            tags = [t.strip() for t in tags.split(",")]
+        tagged = dict(str(t).split(":", 1) for t in tags if ":" in str(t))
+        svc = str(it.get("service") or labels.get("service") or tagged.get("service") or "").strip()
+        summary = str(it.get("summary") or it.get("title") or it.get("message") or it.get("text") or "alert").strip()[:200]
+        resolved = str(it.get("status") or "firing").strip().lower() in RESOLVED_WORDS
+        sev = str(it.get("severity") or "page").strip().lower()
+        sev = "critical" if sev in PAGE_WORDS else sev if sev in SEVERITIES else "warning"
+        key = "generic:" + str(it.get("id") or f"{svc}|{summary}")[:200]
+        now = time.time()
+        if resolved:
+            open_ = g.read("""MATCH (x:Alert {key: $k})-[:FIRED_ON]->(s:Service) WHERE x.cleared_at IS NULL
+                              RETURN x.at AS at, s.name AS service ORDER BY x.at DESC LIMIT 1""", {"k": key})
+            starts = open_[0]["at"] if open_ else (_when(it.get("at")) or now)
+            svc = svc or (open_[0]["service"] if open_ else "")       # a recovery may carry only the alert's id
+            ends = _iso(int(_when(it.get("ended_at")) or now))
+        else:
+            starts, ends = _when(it.get("at")) or now, "0001-01-01T00:00:00Z"
+        starts = int(starts)        # whole seconds: the resolved post must name the same start as the firing one
+        out.append({"status": "resolved" if resolved else "firing", "fingerprint": key, "startsAt": _iso(starts), "endsAt": ends,
+                    "labels": {**labels, "alertname": labels.get("alertname") or summary[:80], "service": svc, "severity": sev},
+                    "annotations": {"summary": summary}})
+    return {"status": "firing", "alerts": out}
+
+
 def ingest_alertmanager(g: Graph, payload: dict) -> dict:
     """Write each alert (idempotent on its fingerprint), clear resolved ones, then apply the opening rule.
     Returns what changed and which incidents were opened, so one curl shows the whole story."""
@@ -144,11 +203,12 @@ def ingest_alertmanager(g: Graph, payload: dict) -> dict:
             MATCH (s:Service {name: $svc})
             MERGE (x:Alert {id: $id})
             ON CREATE SET x.at = $at, x.severity = $sev, x.signal = $signal, x.source = 'alertmanager',
-                          x.received_at = $received, x.dims = $dims
+                          x.received_at = $received, x.dims = $dims, x.key = $key
             SET x.cleared_at = CASE WHEN $cleared IS NULL THEN x.cleared_at ELSE $cleared END
             MERGE (x)-[:FIRED_ON]->(s)""",
                 {"svc": svc, "id": aid, "at": at, "sev": sev, "signal": str(signal)[:200], "cleared": cleared,
-                 "received": int(time.time()), "dims": json.dumps(dimensions(labels)) if dimensions(labels) else None})   # when it reached Hypocenter (a page arrives well after its start)
+                 "received": int(time.time()), "dims": json.dumps(dimensions(labels)) if dimensions(labels) else None,
+                 "key": a.get("fingerprint")})   # when it reached Hypocenter (a page arrives well after its start)
         (updated if existed else created).append(aid)
         if not resolved and not existed and sev == "page":
             firing.append({"id": aid, "service": svc, "at": at, "signal": str(signal)[:200]})

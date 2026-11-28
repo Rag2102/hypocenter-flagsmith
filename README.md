@@ -12,7 +12,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20%26%20cloud%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-383%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-385%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 **Try it:** [in your browser, nothing to install](https://rag2102.github.io/hypocenter-flagsmith/replay/) (a recorded
@@ -23,7 +23,7 @@ real run, played back) · `make flagsmith-demo` (live, Docker only, no keys) ·
 ([results](docs/versus/results.md)). On <!-- claim:blame.experiments -->46,800<!-- /claim --> simulated experiments
 scored by Flagsmith's own statistics, "blame the newest change" blamed the innocent flag
 <!-- claim:blame.newest_innocent -->50.7%<!-- /claim --> of the time; Hypocenter
-<!-- claim:blame.g9_innocent -->0.9%<!-- /claim -->. <!-- claim:tests -->383<!-- /claim --> tests.
+<!-- claim:blame.g9_innocent -->0.9%<!-- /claim -->. <!-- claim:tests -->385<!-- /claim --> tests.
 
 <img src="docs/img/replay.gif" width="100%" alt="The recorded run played back on the Replay page: new_payment_flow rolls out, checkout_copy_v2 starts five seconds later, payments and checkout alert, the judge is 77% sure on timing alone, Flagsmith's numbers settle it at over 99% (v2 users fail 29.8% against 0.42%; checkout_copy_v2 6.0% against 6.0%, cleared), all 9 checks pass, a person approves turning off only v2, 200 of 200 users are served v1, every alert clears.">
 
@@ -82,6 +82,20 @@ always the same: which flag, is it safe to turn off, and did turning it off work
   judged on timing and the call graph, and the stamp says so.
 - **Found in Flagsmith while building it:** the kill switch that doesn't kill, and a completed experiment that keeps
   serving its variant. Both are [written up for Flagsmith](flagsmith/upstream-issue-kill-switch.md).
+
+## Adopt it in three steps
+
+Each step is useful on its own, and none needs the next. One container and FalkorDB; no LLM key (with one, Claude's
+spend has a hard cap).
+
+| Step | What you get | What it needs |
+|---|---|---|
+| **1. Watch** | When something breaks, the flag that did it, and the exact change to make. Read-only: Hypocenter never writes to Flagsmith; it sees you make the change and checks it landed and worked. | `make connect READ_ONLY=1`: an organisation API key, a few lines listing your services, and alerts from your monitoring (Alertmanager, Grafana, or any tool that can post JSON) |
+| **2. Guard pull requests** | A comment on every pull request that touches a flag: ship, review or hold, and why (it caused an incident before, its experiment says users fail more, an open incident points at it). A hold fails the check. | the [flag-check](.github/workflows/flag-check.yml) workflow, pointed at your Hypocenter |
+| **3. Approve fixes** | The verdict in Slack with **Review and approve**. Approving turns off only the guilty variant, then checks what users are served and that the alerts cleared; every fix can be undone. | write access for the key, and a Slack incoming webhook |
+
+Plain on/off flags work at every step. Experiments add Flagsmith's own numbers to the verdict, and `guarded_rollout`
+starts one at 5%.
 
 **Contents:** [What happened in our runs](#what-happened-in-our-runs) · [Try it](#try-it) ·
 [The story in three beats](#the-story-in-three-beats) · [How it fits together](#how-it-fits-together) ·
@@ -368,7 +382,9 @@ make connect-up                            # Hypocenter on http://localhost:8090
   experiment adds Flagsmith's numbers, and `guarded_rollout` starts one;
 - **offers read-only mode** with `READ_ONLY=1`. Hypocenter never writes to Flagsmith. It tells you exactly what to
   change, sees you change it, and checks the fix landed;
-- **prints what it found.** Point Alertmanager at the address it gives.
+- **prints what it found.** Point Alertmanager (or Grafana) at the address it gives. Any other monitoring tool,
+  Datadog, New Relic, Sentry or PagerDuty, posts a little JSON to `/api/<tenant>/alerts` instead
+  (`{"service": "checkout", "summary": "...", "severity": "critical"}`; examples in [try-it](docs/try-it.md#5-go-further-optional)).
 
 **Checked on a project it had never seen.** `make northwind` sets up a second Flagsmith organisation with none of the
 demo's names: Northwind Search, with flags `search_v3`, `ranking_boost` and `dark_mode`. Then it connects it and runs
@@ -500,7 +516,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->383<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->385<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 make smoke         # every page in a real browser (Playwright's image): no script errors, the tour, Replay, Flags
 ```

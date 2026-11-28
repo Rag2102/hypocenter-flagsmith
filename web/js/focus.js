@@ -28,7 +28,8 @@ function ownStart() {
     <section class="sec"><div class="label-row"><h3 class="label">What happens next</h3></div>
       <ol class="loop">
         <li><b>A flag changes in Flagsmith.</b> Hypocenter ${fs.changes === "webhook" ? "hears about it from Flagsmith's webhook" : "sees it within 15 s (it reads your flags; no public URL needed)"}.</li>
-        <li><b>An alert arrives</b> from Alertmanager, at <span class="mono">/api/${esc(state.tenant)}/alerts/alertmanager</span>. Hypocenter opens an incident,
+        <li><b>An alert arrives</b> from Alertmanager or Grafana at <span class="mono">/api/${esc(state.tenant)}/alerts/alertmanager</span>,
+          or from any monitoring tool as simple JSON at <span class="mono">/api/${esc(state.tenant)}/alerts</span>. Hypocenter opens an incident,
           names the flag (with Flagsmith's numbers when the flag has an experiment), and proves the fix on a copy of the graph.</li>
         <li><b>You approve.</b> ${fs.read_only ? "Read-only: Hypocenter tells you exactly what to change in Flagsmith, sees you change it, and checks it landed"
           : "Hypocenter turns the flag off in Flagsmith and checks what users are actually served"}. When the alerts clear, the fix is verified.</li>
