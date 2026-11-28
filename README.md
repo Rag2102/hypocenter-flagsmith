@@ -1,19 +1,11 @@
 # Hypocenter
 
-**Checkout just broke. Two flags changed in the last minute. Which one did it, and is it safe to turn off?**
+**Every percentage rollout is a randomised experiment you're already running. Hypocenter uses it as proof.**
 
-**What you get:** the flag that broke it, proved by Flagsmith's own experiment numbers. It's turned off only after a
-person says yes, then checked against what users are actually served.
-
-Hypocenter is an on-call agent for teams that ship behind [Flagsmith](https://flagsmith.com) flags.
-- **Before a rollout,** it starts it small and guarded, from a prompt.
-- **During it,** it watches Flagsmith's own experiment numbers, and catches a bad variant while it's still at 5%.
-- **When something breaks,** it blames a flag only when Flagsmith's randomised experiment proves that the users who
-  got it fail more. A person approves the fix, and Hypocenter checks **what users are actually served** before
-  calling it fixed.
-
-Guardrail metrics only watch what someone thought to measure. Hypocenter also follows the alerts down the call graph,
-so it catches what a guardrail misses. Then it uses Flagsmith's experiments to say which flag did it.
+Checkout breaks, and two flags changed in the last minute. Hypocenter names the flag that did it, using Flagsmith's own
+experiment numbers, and clears the one that didn't. A person approves the fix, from a link Hypocenter posts to Slack.
+Hypocenter turns off only the guilty variant, then asks Flagsmith what users are actually served before it calls it
+fixed.
 
 Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and Feature Flags**.
 
@@ -22,31 +14,72 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 <img alt="tests" src="https://img.shields.io/badge/tests-383%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
+**Try it:** [in your browser, nothing to install](https://rag2102.github.io/hypocenter-flagsmith/replay/) (a recorded
+real run, played back) · `make flagsmith-demo` (live, Docker only, no keys) ·
+[on your own Flagsmith in 10 minutes](docs/try-it.md)
+
+<img src="docs/img/case-28nov.png" width="430" align="right" alt="Hypocenter's case file for the recorded run, INC-501. The stamp reads FLAG GUILTY: TURN IT OFF: v2 users fail 30% vs 0.4%, checkout_copy_v2 cleared by its experiment. new_payment_flow, high confidence over 99%, 9 of 9 checks passed. Flagsmith's card: new_payment_flow guilty, v2 users fail 71 times as often (95% CI 7.6x to 135x); checkout_copy_v2 cleared, 6.0% against 6.0%. 282 users got v2 and 84 failed; with everyone on v2 about 441 would have.">
+
+## The run, in 30 seconds
+
+A real run of `make flagsmith-demo` on self-hosted Flagsmith, 28 Nov 2026. It's the run the browser replay plays.
+
+1. **Two flags change five seconds apart.** `new_payment_flow` v2, which has a real timeout bug, goes to 20% of
+   shoppers. Then a harmless pay-button label test, `checkout_copy_v2`, starts on checkout.
+2. **Checkout starts failing.** On timing alone the label test looks guiltier: it's the newest change, on the failing
+   service. Hypocenter's judge is only **77% sure** which flag did it.
+3. **Flagsmith's experiments settle it: over 99% sure.** v2 shoppers fail **71× as often** (29.8% against 0.42%).
+   The label test shows **no difference** (6.0% against 6.0%), so it's cleared.
+4. **The watchdog read it from Flagsmith 23 s before monitoring paged.** The verdict passes all
+   <!-- claim:gate.checks -->9<!-- /claim --> checks; Flagsmith's Feature Health marks the flag unhealthy.
+5. **A person approves turning off only v2.** 200 of 200 sampled users are back on v1, and Flagsmith's own MCP server
+   confirms v2 is at 0%. The alerts clear and the flag goes back to healthy.
+6. **265 s from rollout to a verified recovery.** 84 checkouts failed. With everyone on v2 over the same window,
+   about 441 would have.
+
+## What's new here
+
+Kill-switch bots turn off whatever changed last. Hypocenter treats a flag as innocent until Flagsmith's numbers say
+otherwise.
+
+- **The decoy, cleared by numbers.** When two flags change together, a percentage rollout already splits users at
+  random. If the users who got a flag fail more, the flag is the cause; if they don't, it's cleared. That's check G9,
+  on top of eight checks over the call graph ("no path, no blame").
+- **The kill switch that doesn't kill.** While a Flagsmith experiment runs, turning its flag off doesn't stop users
+  getting the variant. We measured it: flag off, still 64 of 300 users on v2. Hypocenter stops the variant the way
+  that works, and a drift audit looks for every flag where the configuration and what users get disagree.
+- **The obvious fix, tried first.** Before anyone approves, each fix is applied to a copy of the graph. In this run
+  the obvious move, turning off the newest change, cleared nothing; while it stood, about 80 more shoppers a minute
+  would have kept failing.
+- **Checking often, without crying wolf.** Reading Flagsmith's 5% afresh at every look paged a person about
+  **<!-- claim:blame.paged_flat -->13.8%<!-- /claim -->** of harmless canaries in an hour. The watchdog asks for more
+  evidence at each look: **<!-- claim:blame.paged_spent -->2.6%<!-- /claim -->**.
+
+## Why it matters
+
+A flag that does something nobody expected is how small changes become large outages: in 2012 a repurposed flag woke
+old code on one of Knight Capital's servers, and the firm lost about $440M in 45 minutes. The questions on call are
+always the same: which flag, is it safe to turn off, and did turning it off work?
+
+- **Minutes, not a page.** Caught from Flagsmith's numbers before monitoring paged, approved, fixed and verified in
+  under five minutes.
+- **It fits how a team already works.** The verdict and a one-tap **Review and approve** link go to Slack. A pull
+  request that touches a flag gets a comment saying ship, review or hold, and why
+  ([flag-check](.github/workflows/flag-check.yml)), for example that the flag caused INC-501 and should start at 5%.
+  A flag that caused an incident carries a tag in Flagsmith, so the next rollout is refused above 5% unless a person
+  overrides.
+- **Usable on your Flagsmith.** `make connect` links cloud or self-hosted in about 10 minutes, with a webhook or by
+  polling, read-only if you'd rather start that way. Plain on/off flags work too: without an experiment, a flag is
+  judged on timing and the call graph, and the stamp says so.
+- **Found in Flagsmith while building it:** the kill switch that doesn't kill, and a completed experiment that keeps
+  serving its variant. Both are [written up for Flagsmith](flagsmith/upstream-issue-kill-switch.md).
+
 **Contents:** [What happened in our runs](#what-happened-in-our-runs) · [Try it](#try-it) ·
-[The story in three beats](#the-story-in-three-beats) ·
-[How it fits together](#how-it-fits-together) · [In Flagsmith's own dashboard](#in-flagsmiths-own-dashboard) ·
-[What it's worth to a team](#what-its-worth-to-a-team) · [On your own Flagsmith](#on-your-own-flagsmith) ·
+[The story in three beats](#the-story-in-three-beats) · [How it fits together](#how-it-fits-together) ·
+[In Flagsmith's own dashboard](#in-flagsmiths-own-dashboard) · [On your own Flagsmith](#on-your-own-flagsmith) ·
 [What we found in Flagsmith](#what-we-found-in-flagsmith) · [How Flagsmith does the work](#how-flagsmith-does-the-work) ·
 [A person approves every change](#a-person-approves-every-change) · [Track 02 fit](#track-02-fit) ·
 [How it decides](#how-it-decides) · [Run the tests](#run-the-tests) · [Limits](#limits)
-
-<img src="docs/img/toggle-wars-case.png" width="450" align="right" alt="Hypocenter's case file for a live incident. The stamp reads FLAG GUILTY: TURN IT OFF, with high confidence over 99% against 77% on timing alone. The Flagsmith card below shows new_payment_flow guilty (v2 shoppers 27% failing against 0.7% without it) and checkout_copy_v2 cleared (5.2% against 6.2%), what the bad variant cost, Feature Health unhealthy then healthy, and the fix: 200 of 200 users served v1, and Flagsmith's MCP server reporting v2 at 0%">
-
-**One real incident, 22 Nov 2026** (`make flagsmith-demo`):
-1. `new_payment_flow` v2, which has a real timeout bug, goes to 20% of shoppers. Five seconds later, a harmless
-   pay-button label test starts on checkout.
-2. Checkout starts failing. On timing alone, Hypocenter's judge is only **77% sure**, because the decoy is the
-   newer change and sits on the failing service.
-3. Flagsmith's experiments settle it, and the judge counts them: **over 99% sure**.
-   - v2 shoppers fail **37× as often**: 79 of 290 failed, against 0.7% of 1,226 without it.
-   - The label test shows **no difference**: 5.2% vs 6.2%.
-4. The verdict passes all <!-- claim:gate.checks -->9<!-- /claim --> checks. Flagsmith's Feature Health marks the
-   flag unhealthy.
-5. A person approves turning off only v2. All 200 sampled users are back on v1, and **Flagsmith's own MCP server**
-   reports v2 at 0%. The alerts clear, and the flag goes back to healthy.
-6. Hypocenter proposes the cleanup: a diff that deletes the class with the bug.
-
-Rollout to approved fix took 125 s. With everyone on v2 over the same window, about 413 checkouts would have failed.
 
 ## What happened in our runs
 
@@ -438,7 +471,7 @@ The case file shows all of it in its **Flagsmith card** (on the right, above).
 | Flagsmith CLI, API or MCP server | **Flagsmith's own MCP server** checks every fix, beside Claude Code. Every fix and its undo also come as **Flagsmith CLI** commands, each kind run as generated on cloud and self-hosted. Plus the Admin, Experiments, Flags, webhook and Feature Health APIs, driven from Hypocenter's MCP tools |
 | Saves real time | A bad canary caught at 5% and fixed in under 2 minutes, before anyone pages: 20 failed checkouts instead of about 367 |
 | Works on your Flagsmith | `make connect`: cloud or self-hosted, any project, a webhook or polling, with or without experiments, read-only if you like |
-| A human approves changes | Every fix, and the rollout tool itself |
+| A human approves changes | Every fix, and the rollout tool itself; the fix comes to Slack with a one-tap link to its approve button |
 | Clear output | One stamp, Flagsmith's numbers under it, and each check with the query behind it |
 
 ## How it decides
