@@ -71,7 +71,8 @@ async function dbDetails() {
     <h4>Graphs · one per tenant</h4>
     <table>${e.graphs.map((g) => `<tr class="${g.tenant === state.tenant ? "cur" : ""}"><td>${esc(g.tenant)}</td><td>${g.nodes.toLocaleString()} n</td><td>${g.edges.toLocaleString()} e</td></tr>`).join("")}</table>
     <h4>Measured</h4>
-    <p>${p.tests} tests · ${esc(p.planted || "")} planted faults · ${esc(p.real || "")} RCAEval · <a href="/results">results</a></p>`
+    <p>${p.tests} tests · ${esc(p.planted || "")} planted faults · ${esc(p.real || "")} RCAEval · <a href="/results">results</a></p>
+    <p style="margin-top:8px"><a href="/explore">Explore the whole graph →</a></p>`
     : `<h4>Engine</h4><p>FalkorDB isn't answering. Every answer here is a graph query, so nothing is shown until it is back.</p>`);
 }
 

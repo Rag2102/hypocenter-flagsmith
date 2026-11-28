@@ -49,7 +49,7 @@ export function wireHeader({ onOpenDb } = {}) {
 
 // For a page with no header in its HTML (the landing page): the same markup, built here.
 export function headerHtml({ current = "", tenants = true } = {}) {
-  const links = [["/app", "Incidents"], ["/replay", "Replay"], ["/explore", "Explore"], ["/results", "Results"]];
+  const links = [["/app", "Incidents"], ["/flags", "Flags"], ["/replay", "Replay"], ["/results", "Results"]];
   return `<header class="sh" id="sh">
     <a class="sh-brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 26 L13 6 L17 17 L21 11 L28 26"/></svg><span>Hypocenter</span></a>
     <div class="sh-menu">

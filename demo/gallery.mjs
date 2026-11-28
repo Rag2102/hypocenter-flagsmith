@@ -33,7 +33,7 @@ await caseTo(p, "Timeline"); await p.waitForTimeout(700); await shot(p, "03-real
 await p.evaluate(() => localStorage.setItem("faultline.tenant", "kestrel"));    // the pages remember the last company
 await p.goto(`${APP}/replay`); await p.waitForTimeout(2500); await shot(p, "06-replay");
 
-await p.goto(`${APP}/explore`); await p.waitForTimeout(4500); await shot(p, "07-explore");
+await p.goto(`${APP}/flags`); await p.waitForTimeout(3500); await shot(p, "07-flags");
 
 await p.goto(`${APP}/results`); await p.waitForTimeout(1800); await into(p, "#real"); await p.waitForTimeout(1500); await shot(p, "08-results");
 

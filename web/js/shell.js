@@ -24,7 +24,7 @@ export function setTenant(t) {
 }
 
 const LINKS = [
-  ["/app", "Incidents"], ["/replay", "Replay"], ["/explore", "Explore"], ["/results", "Results"],
+  ["/app", "Incidents"], ["/flags", "Flags"], ["/replay", "Replay"], ["/results", "Results"],
 ];
 const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 26 L13 6 L17 17 L21 11 L28 26"/></svg>';
 
@@ -81,7 +81,7 @@ async function status() {
           <dt>Reads</dt><dd>${e.acl?.enabled ? `one read-only user per tenant (${e.acl.readers})` : e.acl?.error ? "shared user (ACL refused)" : "shared user"}</dd></dl>
       <h4>Graphs · one per tenant</h4>
       <table>${e.graphs.map((g) => `<tr class="${g.tenant === cur ? "cur" : ""}"><td>${esc(g.tenant)}</td><td>${g.nodes.toLocaleString()} n</td><td>${g.edges.toLocaleString()} e</td></tr>`).join("")}</table>
-      <p style="font-size:12px">Browse it yourself: <a href="http://localhost:3003" target="_blank" rel="noopener">FalkorDB browser on :3003</a></p>`;
+      <p style="font-size:12px"><a href="/explore">Explore the whole graph →</a> · <a href="http://localhost:3003" target="_blank" rel="noopener">FalkorDB browser on :3003</a></p>`;
   } catch {
     paintPill(health, false);
     drop.innerHTML = `<h4>Engine</h4><p>FalkorDB isn't answering. Every page here is a graph query, so nothing can load until it is back; this reconnects by itself.</p>`;

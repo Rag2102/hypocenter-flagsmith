@@ -162,7 +162,7 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 377, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 378, "planted": "94.5–96.8%", "real": "292/360"}
 
 
 def focus() -> str | None:
@@ -635,6 +635,30 @@ def flagsmith_watchdog_tick(tenant: str):
     return watchdog.tick(tenant)
 
 
+@app.get("/api/{tenant}/flagsmith/flags")
+def flagsmith_flags(tenant: str):
+    """The Flags page: every flag this tenant knows, from the graph alone (no calls to Flagsmith): the service that
+    reads it, its latest changes, its experiment's latest verdict, the last thing Feature Health was told, and the
+    incidents it caused. The next-rollout check (POST /flagcheck) and the drift audit are read beside it."""
+    from . import flagcheck
+    g = _g(tenant)
+    out = []
+    for key, svc in sorted(flagcheck.known_flags(g).items()):
+        changes = g.read("""MATCH (c:Change {kind: 'flag', key: $key}) RETURN c.id AS id, c.at AS at, c.summary AS summary
+                            ORDER BY c.at DESC LIMIT 3""", {"key": key})
+        meta = g.read("""MATCH (e:Experiment {key: $key}) RETURN e.id AS id, e.name AS name, e.split AS split, e.status AS status,
+                         e.source AS source ORDER BY e.as_of DESC LIMIT 1""", {"key": key})
+        health = g.read("""MATCH (h:HealthReport {key: $key}) RETURN h.health AS health, h.title AS title, h.at AS at,
+                           h.incident AS incident ORDER BY h.at DESC LIMIT 1""", {"key": key})
+        verdicts = flagsmith.experiment_verdicts(g, svc, key) if svc else []
+        out.append({"key": key, "service": svc, "changes": changes, "experiment": meta[0] if meta else None,
+                    "verdict": {k: verdicts[0].get(k) for k in ("arm", "metric", "verdict", "arm_rate", "control_rate", "arm_n",
+                                                                "control_n", "lift", "ci_low", "ci_high", "chance_to_win",
+                                                                "source", "as_of")} if verdicts else None,
+                    "health": health[0] if health else None, "incidents": flagcheck._past(g, key)})
+    return {"linked": flagsmith.linked(tenant), "flags": out}
+
+
 @app.get("/api/{tenant}/flagsmith")
 def flagsmith_status(tenant: str):
     """Is this tenant linked to Flagsmith, and every experiment verdict Hypocenter holds for it."""
@@ -859,7 +883,7 @@ def home(focus_: str | None = Query(None, alias="focus")):
 
 
 # path -> page; every page but the incident room is a static file around the same API
-PAGES = {"/hypocenter": "landing.html", "/app": "index.html", "/replay": "replay.html", "/explore": "explore.html",
+PAGES = {"/hypocenter": "landing.html", "/app": "index.html", "/replay": "replay.html", "/flags": "flags.html", "/explore": "explore.html",
          "/results": "results.html"}
 
 

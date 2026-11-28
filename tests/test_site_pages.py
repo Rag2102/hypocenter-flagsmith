@@ -98,6 +98,20 @@ def test_the_removed_pages_are_gone(fresh):
         assert c.get("/api/kestrel/oncall").status_code == 200
 
 
+def test_the_flags_page_reads_every_flag_from_the_graph(fresh):
+    """The Flags page: each flag the tenant knows, with its service and its experiment's latest verdict, from the
+    graph alone. Kestrel's seed has one simulated experiment, on profile_v2_reads."""
+    with _client() as c:
+        assert "/static/js/flags.js" in c.get("/flags").text
+        assert c.get("/explore").status_code == 200          # out of the nav, still served
+        flags = {f["key"]: f for f in c.get("/api/kestrel/flagsmith/flags").json()["flags"]}
+    f = flags["profile_v2_reads"]
+    assert f["service"] == "users"
+    assert f["verdict"]["verdict"] == "no_difference" and f["verdict"]["source"] == "seed"
+    assert f["changes"] and all("summary" in ch for ch in f["changes"])
+    assert f["incidents"] == [] and f["health"] is None
+
+
 def test_the_replay_page_plays_the_recorded_run():
     """Replay reads the recording the judge server and the Pages replay use; it must hold the run's live incident."""
     import json

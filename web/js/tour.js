@@ -76,7 +76,7 @@ function kestrelStory() {
       text: "Questions are graph traversals too: what breaks if ledger-db goes down, who owns it, why a change was made (from the team's chat). Follow-ups remember what \"it\" refers to.",
       before: async () => { await ask("what breaks if ledger-db goes down?"); await waitFor("#answer", { ms: 4000 }); } },
     { target: ".sh-nav", title: "Around the room",
-      text: "Replay plays back a real recorded run of the Flagsmith demo, step by step, ready to screen-record. Explore shows every node and edge of the graph. Results has all 360 real RCAEval failures against the published baselines, held-out set included.",
+      text: "Flags lists every flag in Flagsmith with its experiment's verdict, Feature Health, the incidents it caused, and whether its next rollout should ship or hold. Replay plays back a real recorded run of the Flagsmith demo, ready to screen-record. Results has all 360 real RCAEval failures against the published baselines.",
       before: async () => { act.dismissAnswer?.(); } },
     { target: "#sh-mode", title: "The Flagsmith view", optional: true,
       text: "Switch here for the Toggle Wars story: live incidents on a real shop, where a flag is blamed only when Flagsmith's own experiment shows its users fail more." },
