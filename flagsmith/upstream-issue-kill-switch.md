@@ -1,5 +1,9 @@
 # Draft issue for github.com/Flagsmith/flagsmith (for you to post; not posted)
 
+**Ready to post, split in two:** the kill switch as a new issue, [upstream/issue-kill-switch.md](upstream/issue-kill-switch.md);
+the stranded completed experiment as a comment on the existing
+[Flagsmith/flagsmith#9120](https://github.com/Flagsmith/flagsmith/issues/9120), [upstream/comment-9120.md](upstream/comment-9120.md).
+
 **Title:** Experiment variants keep being served after the flag is turned off, the experiment is paused, completed or deleted
 
 **Describe the bug**

@@ -19,6 +19,15 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 real run, played back) · `make flagsmith-demo` (live, Docker only, no keys) ·
 [on your own Flagsmith in 10 minutes](docs/try-it.md) · [▶ the whole recorded run, 78 s](docs/video/replay-run.mp4)
 
+**On your machine, no clone and no build** (the published image and FalkorDB; http://localhost:8090):
+
+```bash
+curl -O https://raw.githubusercontent.com/Rag2102/hypocenter-flagsmith/main/docker-compose.quickstart.yml && docker compose -f docker-compose.quickstart.yml up -d
+```
+
+Linking it to your own Flagsmith from the same folder is three more commands, in the
+[quickstart file](docker-compose.quickstart.yml)'s header.
+
 **Measured:** on 12 planted two-flag incidents, judged blind, Hypocenter got 11 right and a fresh Claude agent 10
 ([results](docs/versus/results.md)). On <!-- claim:blame.experiments -->46,800<!-- /claim --> simulated experiments
 scored by Flagsmith's own statistics, "blame the newest change" blamed the innocent flag
@@ -376,7 +385,9 @@ experiment, and gives the fix (`make flagsmith-drift`):
 <a id="on-your-own-flagsmith"></a>
 ## On your own Flagsmith
 
-**Step by step, with a test incident:** [Try it on your own Flagsmith in 10 minutes](docs/try-it.md).
+**Step by step, with a test incident:** [Try it on your own Flagsmith in 10 minutes](docs/try-it.md). Without cloning the
+repo: [docker-compose.quickstart.yml](docker-compose.quickstart.yml) runs the published image, and its header has the
+three commands that link it to your Flagsmith (read-only if you like).
 
 ```bash
 cp services.example.yml services.yml       # your services and who calls whom: a few lines

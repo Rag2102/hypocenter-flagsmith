@@ -1,0 +1,43 @@
+# Hypocenter with no clone and no build: the published image and FalkorDB.
+#
+#   curl -O https://raw.githubusercontent.com/Rag2102/hypocenter-flagsmith/main/docker-compose.quickstart.yml
+#   docker compose -f docker-compose.quickstart.yml up -d          # http://localhost:8090, the demo companies
+#
+# On your own Flagsmith (cloud or self-hosted), in the same folder:
+#
+#   curl -o services.yml https://raw.githubusercontent.com/Rag2102/hypocenter-flagsmith/main/services.example.yml
+#   (edit services.yml: your services and who calls whom)
+#   touch connect.env
+#   FLAGSMITH_URL=https://api.flagsmith.com FLAGSMITH_API_KEY=<organisation key> \
+#     docker compose -f docker-compose.quickstart.yml run --rm -e FLAGSMITH_URL -e FLAGSMITH_API_KEY -e READ_ONLY \
+#     -v "$PWD/services.yml:/app/services.yml:ro" -v "$PWD/connect.env:/app/connect.env" \
+#     app python -m faultline.connect --services /app/services.yml --out /app/connect.env
+#   docker compose -f docker-compose.quickstart.yml up -d          # now linked: it reads connect.env
+#
+# READ_ONLY=1 links it without ever writing to Flagsmith. Alerts: point Alertmanager or Grafana at
+# /api/<tenant>/alerts/alertmanager, or post simple JSON from any tool to /api/<tenant>/alerts.
+services:
+  falkordb:
+    image: falkordb/falkordb:v4.14.10
+    volumes:
+      - falkor_data:/var/lib/falkordb/data
+
+  app:
+    image: ghcr.io/rag2102/hypocenter-flagsmith:latest
+    environment:
+      FALKOR_HOST: falkordb
+      FALKOR_PORT: "6379"
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}                 # optional: without it the offline playbook answers
+      HYPOCENTER_SLACK_WEBHOOK: ${HYPOCENTER_SLACK_WEBHOOK:-}   # optional: verdicts and fixes posted to Slack
+    env_file:
+      - path: connect.env                                      # written by faultline.connect, above
+        required: false
+    ports:
+      - "127.0.0.1:${HYPOCENTER_PORT:-8090}:8090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"                    # a self-hosted Flagsmith on this machine
+    depends_on:
+      - falkordb
+
+volumes:
+  falkor_data:

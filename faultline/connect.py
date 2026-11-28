@@ -374,10 +374,12 @@ def render(r: dict) -> str:
                                       if m["url"] else "none: pass MCP_URL=... (Flagsmith's MCP server) for a second check that a fix landed"))
     lines.append("  mode         " + ("read-only: Hypocenter never writes to Flagsmith; you make the change, it checks it"
                                       if r["read_only"] else "read-write: an approved fix changes the flag in Flagsmith"))
-    lines.append(f"  alerts       point Alertmanager's webhook at <hypocenter>/api/{t['tenant']}/alerts/alertmanager "
-                 "(alerts need a `service` label)")
+    lines.append(f"  alerts       point Alertmanager or Grafana at <hypocenter>/api/{t['tenant']}/alerts/alertmanager "
+                 "(alerts need a `service` label), or post simple JSON from any tool to "
+                 f"<hypocenter>/api/{t['tenant']}/alerts")
     if r["written"]:
-        lines.append(f"Written: {r['written']}. Start Hypocenter with it: make connect-up")
+        lines.append(f"Written: {r['written']}. Start Hypocenter with it: make connect-up "
+                     "(or, with no clone: docker compose -f docker-compose.quickstart.yml up -d)")
     return "\n".join(lines)
 
 
