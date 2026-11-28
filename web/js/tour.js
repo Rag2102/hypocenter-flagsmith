@@ -199,6 +199,9 @@ async function go(i) {
   tour.busy = false;
   tour.ms = s.ms || readMs(s.text);
   paint(s, i, false);
+  // keyboard and screen-reader users land in the card: entering the dialog reads its title and text
+  const cta = $("#tr-cta button");
+  (cta && !$("#tr-cta").hidden ? cta : $("#tr-next")).focus({ preventScroll: true });
   schedule();
 }
 
@@ -274,7 +277,7 @@ function onKey(e) {
 export async function play() {
   if (tour) { end(); return; }
   const steps = state.focus ? focusStory() : kestrelStory();
-  tour = { steps, i: 0, playing: true, timer: 0, token: 0, busy: false, target: null, ms: 6000 };
+  tour = { steps, i: 0, playing: true, timer: 0, token: 0, busy: false, target: null, ms: 6000, from: document.activeElement };
   tour.root = build();
   document.body.classList.add("touring");
   const btn = $("#tour-btn");
@@ -292,11 +295,13 @@ export function end() {
   clearTimeout(tour.timer);
   cancelAnimationFrame(tour.raf);
   tour.root.remove();
+  const from = tour.from;
   tour = null;
   document.body.classList.remove("touring");
   document.removeEventListener("keydown", onKey, true);
   const btn = $("#tour-btn");
   if (btn) { btn.textContent = "Guided demo"; btn.classList.remove("on"); }
+  (from?.isConnected && from !== document.body ? from : btn)?.focus({ preventScroll: true });
 }
 
 export const stopTour = end;

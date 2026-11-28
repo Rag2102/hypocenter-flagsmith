@@ -26,14 +26,18 @@ async function load() {
   } catch (e) { $("#fl").innerHTML = `<p class="empty">Couldn't read the flags: ${esc(e.message)}</p>`; return; }
   dashboard = health?.flagsmith?.tenant === T ? health.flagsmith.dashboard : null;
   const keys = board.flags.map((f) => f.key);
-  try { checks = keys.length ? await tapi("/flagcheck", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ flags: keys }) }) : { checks: [] }; }
+  try { checks = keys.length ? await tapi("/flagsmith/checks") : { checks: [] }; }
   catch { checks = { checks: [] }; }
   const check = Object.fromEntries(checks.checks.map((c) => [c.flag, c]));
   const found = Object.fromEntries((drift?.findings || []).map((f) => [f.flag, f]));
   const watched = new Set((dog?.watching || []).map((w) => w.flag));
   strip(board, drift, dog);
-  $("#fl").innerHTML = board.flags.length
-    ? board.flags.map((f) => card(f, check[f.key], found[f.key], watched.has(f.key))).join("")
+  // flags with Flagsmith's own numbers first (a simulated seed experiment last), then the most urgent next rollout
+  const rank = { hold: 0, review: 1, unknown: 2, ship: 3 };
+  const real = (f) => (f.verdict?.source === "flagsmith" || (!f.verdict && board.linked) ? 0 : 1);
+  const flags = [...board.flags].sort((a, b) => real(a) - real(b) || (rank[check[a.key]?.decision] ?? 2) - (rank[check[b.key]?.decision] ?? 2) || a.key.localeCompare(b.key));
+  $("#fl").innerHTML = flags.length
+    ? flags.map((f) => card(f, check[f.key], found[f.key], watched.has(f.key))).join("")
     : `<p class="empty">No flags in ${esc(T)} yet. A flag shows up here once Hypocenter has seen it change, run as an experiment, or been mapped in Flagsmith.</p>`;
   $$("[data-live]").forEach((b) => b.onclick = () => liveCheck(b));
 }
@@ -44,8 +48,8 @@ function strip(board, drift, dog) {
   const linked = board.linked;
   const row = (cls, label, text) => `<div class="fl-cell"><span class="fl-dot ${cls}"></span><div><b>${label}</b><span>${text}</span></div></div>`;
   $("#fl-strip").innerHTML = [
-    row(linked ? "ok" : "", "Flagsmith", linked ? `linked${fs.read_only ? ", read-only" : ""} · changes by ${fs.changes === "webhook" ? "webhook" : "polling every 15 s"}${dashboard ? ` · <a href="${esc(dashboard)}" target="_blank" rel="noopener">open ↗</a>` : ""}` : `not linked for ${esc(T)}`),
-    row(dog?.running && dog.watching?.length ? "on" : "", "Guardrail watchdog", !dog?.running ? "off" : dog.watching?.length ? `watching ${dog.watching.length} experiment${dog.watching.length > 1 ? "s" : ""}${dog.raised?.length ? ` · ${dog.raised.length} alert${dog.raised.length > 1 ? "s" : ""} raised` : ""}` : "no experiment is serving a variant"),
+    row(linked ? "ok" : "", "Flagsmith", linked ? `${board.project ? `<b class="pj">${esc(board.project)}</b> · ` : ""}linked${fs.read_only ? ", read-only" : ""} · changes by ${fs.changes === "webhook" ? "webhook" : "polling every 15 s"}${dashboard ? ` · <a href="${esc(dashboard)}" target="_blank" rel="noopener">open ↗</a>` : ""}` : `not linked for ${esc(T)}`),
+    row(dog?.running && dog.watching?.length ? "on" : "", "Guardrail watchdog", !dog?.running ? "off" : dog.watching?.length ? `watching ${dog.watching.length} experiment${dog.watching.length > 1 ? "s" : ""}${dog.raised?.length ? ` · ${dog.raised.length} alert${dog.raised.length > 1 ? "s" : ""} raised` : ""}` : !dog.ticks ? "starting: its first look at Flagsmith is in progress" : "no experiment is serving a variant"),
     row(drift?.ran ? (drift.findings.length ? "hot" : "ok") : "", "Drift audit", drift?.ran ? `${drift.findings.length ? `${drift.findings.length} flag${drift.findings.length > 1 ? "s disagree" : " disagrees"} with what users get` : `all ${drift.flags} flags serve what they say`} · ${ago(drift.at)}${linked ? ` · <button class="lnk" id="drift-now">run now</button>` : ""}` : "hasn't run yet"),
   ].join("");
   $("#drift-now")?.addEventListener("click", async (e) => {
@@ -83,7 +87,7 @@ function card(f, c, drift, watched) {
     ${drift ? `<div class="fl-drift"><b>Kill switch check: users don't get what Flagsmith says</b><p>${esc(drift.causes?.[0] || drift.headline)}.</p><p class="fix">Fix: ${esc(drift.fixes?.[0] || "")}.</p></div>` : ""}
 
     <section class="fl-sec">
-      <h4>Experiment ${x?.status ? `<span class="chip">${esc(x.status)}</span>` : ""}${watched ? `<span class="chip ok">watchdog on it</span>` : ""}${v?.source && v.source !== "flagsmith" ? `<span class="chip">simulated</span>` : ""}</h4>
+      <h4>Experiment ${x?.status ? `<span class="chip">${esc(x.status)}</span>` : ""}${watched ? `<span class="chip ok">watchdog on it</span>` : ""}${v?.source && v.source !== "flagsmith" ? `<span class="chip" title="From the built-in Kestrel Pay demo, not from Flagsmith">simulated · built-in demo</span>` : ""}</h4>
       ${v ? `<p class="fl-v ${vcls}">${esc(v.arm)} ${esc(vword)} on <span class="mono">${esc(v.metric)}</span>${v.arm_rate && v.control_rate && v.arm_rate / v.control_rate >= 2 ? ` <span class="faint">· ${Math.round(v.arm_rate / v.control_rate)}× as often</span>` : ""}${v.ci_low != null ? ` <span class="faint">· 95% CI ${signed(v.ci_low)} to ${signed(v.ci_high)}</span>` : ""}</p>${bars(v)}
         ${x?.name ? `<p class="faint small">${esc(x.name)}${x.split ? ` · ${esc(x.split)}` : ""}${v.as_of ? ` · read ${ago(v.as_of)}` : ""}</p>` : ""}`
         : `<p class="faint small">No experiment yet. Without one, a verdict on this flag rests on timing and the call graph alone; <span class="mono">guarded_rollout</span> starts one.</p>`}
@@ -100,7 +104,7 @@ function card(f, c, drift, watched) {
       ${last ? `<span class="faint small">Last change ${ago(last.at)}: ${esc(last.summary || last.id)}</span>` : `<span class="faint small">No change seen yet</span>`}
       <div class="fl-btns">
         ${health?.flagsmith?.linked && health.flagsmith.tenant === T ? `<button class="btn sm" data-live="${esc(f.key)}">What users get now</button>` : ""}
-        ${dashboard ? `<a class="btn sm" href="${esc(dashboard)}" target="_blank" rel="noopener">Open in Flagsmith ↗</a>` : ""}
+        ${f.link || dashboard ? `<a class="btn sm" href="${esc(f.link || dashboard)}" target="_blank" rel="noopener">Open in Flagsmith ↗</a>` : ""}
       </div>
     </footer>
     <div class="fl-live" data-out="${esc(f.key)}" hidden></div>

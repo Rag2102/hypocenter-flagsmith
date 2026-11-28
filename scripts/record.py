@@ -56,7 +56,7 @@ def main() -> None:
     for p in ("/api/health", "/api/engine", "/api/tenants"):
         get(p)
     for p in ("/board", "/graph", "/company", "/memory", "/memory/stats", "/memory/fixes", "/learning",
-              "/flagsmith", "/flagsmith/flags", "/flagsmith/watchdog", "/flagsmith/drift", "/incidents", "/incidents?status=open",
+              "/flagsmith", "/flagsmith/flags", "/flagsmith/checks", "/flagsmith/watchdog", "/flagsmith/drift", "/incidents", "/incidents?status=open",
               "/incidents?status=resolved", "/oncall", "/explore", "/flags", "/depth"):
         get(T + p)
     for inc in get(T + "/incidents") or []:

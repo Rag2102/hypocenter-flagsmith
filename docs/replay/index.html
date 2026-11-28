@@ -11,15 +11,15 @@
   <link rel="stylesheet" href="static/header.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 26 L13 6 L17 17 L21 11 L28 26' fill='none' stroke='%23ff6b4a' stroke-width='3'/></svg>">
   <script type="speculationrules">{"prerender":[{"source":"document","where":{"selector_matches":".sh-nav a"},"eagerness":"moderate"}]}</script>
-<style>a[data-gone],.sh-menu,.sh-burger{display:none!important}</style>
+<style>a[data-gone],.sh-mode,a[href="/explore"],a[href="/results"],#clean{display:none!important}</style>
 <script src="static/js/replay-shim.js"></script>
 <script>if (!location.search) history.replaceState(null, "", "?incident=INC-501");</script>
 </head>
-<body><div id="recorded" style="position:sticky;top:0;z-index:9999;padding:6px 16px;font:13px/1.4 system-ui,sans-serif;background:#1c2c5b;color:#fff;text-align:center"><b>Recorded run</b> &middot; 27 Nov 2026, 08:02 UTC, commit c5403ff &middot; a real <code>make flagsmith-demo</code> on self-hosted Flagsmith, saved as the app answered it. The agents play back their recorded run; approving is off here: <code>make flagsmith-demo</code> runs it live.</div>
+<body><div id="recorded" style="position:relative;z-index:9999;padding:6px 16px;font:13px/1.4 system-ui,sans-serif;background:#1c2c5b;color:#fff;text-align:center"><b>Recorded run</b> &middot; 28 Nov 2026, 14:01 UTC, commit 9cbe07e &middot; a real <code>make flagsmith-demo</code> on self-hosted Flagsmith, saved as the app answered it. The agents play back their recorded run; approving is off here: <code>make flagsmith-demo</code> runs it live.</div>
   <header class="sh" id="sh">
     <a class="sh-brand" id="home" href="./index.html" title="Back to the start"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 26 L13 6 L17 17 L21 11 L28 26"/></svg><span>Hypocenter</span><span class="sh-tag" id="sh-tag" hidden>&times; Flagsmith</span></a>
     <div class="sh-menu">
-      <nav class="sh-nav" aria-label="Pages"><a href="./index.html" aria-current="page">Incidents</a><a data-gone="1" href="/flags">Flags</a><a data-gone="1" href="/replay">Replay</a><a data-gone="1" href="/results">Results</a></nav>
+      <nav class="sh-nav" aria-label="Pages"><a href="./index.html" aria-current="page">Incidents</a><a href="./flags.html">Flags</a><a href="./replay.html">Replay</a><a data-gone="1" href="/results">Results</a></nav>
       <div class="sh-mode" id="sh-mode" role="group" aria-label="Which incident room opens">
         <a href="./index.html?focus=on" data-mode="on" title="The Toggle Wars story: live incidents judged with Flagsmith's own experiments">Flagsmith view</a><a href="./index.html?focus=off" data-mode="off" title="Every company, the guided demo, real RCAEval failures and your uploads">Everything else</a>
       </div>
@@ -60,7 +60,7 @@
           <input id="scrub-t" type="range" min="0" max="100" value="100" aria-label="Time in the incident">
           <span id="scrub-label" class="mono tiny"></span>
         </div>
-        <div class="canvas-empty">Open an incident to see the path from the flag to what broke.</div>
+        <div class="canvas-empty"><div>Open an incident to see the path from the flag to what broke.<br><a href="./replay.html">Or watch a recorded run →</a></div></div>
         <div class="legend mono">
           <span><i class="k sym"></i>symptom</span>
           <span><i class="k sus"></i>root cause</span>

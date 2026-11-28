@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import agent, bench, connect, drift, execute, flagsmith, ingest, learn, paging, postmortem, preflight, public_postmortems, reasoning, results, seed, site, tools, upload, watchdog, world
+from . import agent, bench, connect, drift, execute, flagsmith, ingest, learn, notify, paging, postmortem, preflight, public_postmortems, reasoning, results, seed, site, tools, upload, watchdog, world
 from .db import Graph, ensure_reader, list_tenants
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -162,7 +162,7 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 378, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 383, "planted": "94.5–96.8%", "real": "292/360"}
 
 
 def focus() -> str | None:
@@ -183,7 +183,9 @@ def health():
     return {"ok": True, "graphs": list_tenants(), "claude": agent.claude_available(), "model": agent.MODEL,
             "now": tools.now(), "proof": PROOF, "public": PUBLIC, "focus": focus(),
             "flagsmith": {"tenant": c["tenant"], "linked": flagsmith.linked(c["tenant"]), "dashboard": c["dashboard"],
-                          "read_only": c["read_only"], "changes": c["changes"]}}
+                          "read_only": c["read_only"], "changes": c["changes"],
+                          "project": (flagsmith.project_info() or {}).get("name") if flagsmith.linked(c["tenant"]) else None},
+            "slack": notify.status()}
 
 
 # What each company's data is, said plainly in the UI next to its name.
@@ -656,7 +658,20 @@ def flagsmith_flags(tenant: str):
                                                                 "control_n", "lift", "ci_low", "ci_high", "chance_to_win",
                                                                 "source", "as_of")} if verdicts else None,
                     "health": health[0] if health else None, "incidents": flagcheck._past(g, key)})
-    return {"linked": flagsmith.linked(tenant), "flags": out}
+    linked = flagsmith.linked(tenant)
+    if linked:
+        for f in out:
+            f["link"] = flagsmith.feature_link(f["key"])
+    return {"linked": linked, "project": (flagsmith.project_info() or {}).get("name") if linked else None, "flags": out}
+
+
+@app.get("/api/{tenant}/flagsmith/checks")
+def flagsmith_checks(tenant: str):
+    """The next-rollout check (ship, review or hold, with reasons) for every flag this tenant knows: the same as POST
+    /flagcheck with all of them, as a read the Flags page, `make record` and the offline replay can share."""
+    from . import flagcheck
+    g = _g(tenant)
+    return _guard(flagcheck.check, g, sorted(flagcheck.known_flags(g)))
 
 
 @app.get("/api/{tenant}/flagsmith")

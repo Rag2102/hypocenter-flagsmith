@@ -245,7 +245,8 @@ def _read_env(path: Path) -> dict:
 
 def connect(url: str, api_key: str, services_text: str, *, project: str | None = None, environment: str | None = None,
             public_url: str | None = None, read_only: bool = False, tenant: str | None = None,
-            out: Path | None = None, ask=None, dashboard: str | None = None, mcp_url: str | None = None) -> dict:
+            out: Path | None = None, ask=None, dashboard: str | None = None, mcp_url: str | None = None,
+            slack_webhook: str | None = None) -> dict:
     """Everything `make connect` does. Returns the report it prints; writes `out` (connect.env)."""
     spec = load_services(services_text)
     dashboard = dashboard or _dashboard(url)        # for your browser: the address as you gave it
@@ -314,7 +315,8 @@ def connect(url: str, api_key: str, services_text: str, *, project: str | None =
                "FLAGSMITH_PROJECT": str(proj["id"]), "FLAGSMITH_TENANT": tid, "FLAGSMITH_SERVICES": services,
                "FLAGSMITH_CHANGES": changes, "FLAGSMITH_WEBHOOK_SECRET": secret if changes == "webhook" else "",
                "FLAGSMITH_READ_ONLY": "1" if read_only else "", "FLAGSMITH_DASHBOARD_URL": dashboard,
-               "FLAGSMITH_MCP_URL": mcp_url, "FLAGSMITH_CODE_DIR": "/code", "FAULTLINE_PUBLIC_URL": public_url or ""}
+               "FLAGSMITH_MCP_URL": mcp_url, "FLAGSMITH_CODE_DIR": "/code", "FAULTLINE_PUBLIC_URL": public_url or "",
+               "HYPOCENTER_SLACK_WEBHOOK": slack_webhook or ""}
     if out:
         out.write_text("# written by `make connect` (python -m faultline.connect): your Flagsmith, local only, keep it secret\n"
                        + "".join(f"{k}={v}\n" for k, v in env_out.items()))
@@ -330,7 +332,7 @@ def connect(url: str, api_key: str, services_text: str, *, project: str | None =
             "written": str(out) if out else None}
 
 
-SECRETS = ("FLAGSMITH_API_KEY", "FLAGSMITH_WEBHOOK_SECRET")
+SECRETS = ("FLAGSMITH_API_KEY", "FLAGSMITH_WEBHOOK_SECRET", "HYPOCENTER_SLACK_WEBHOOK")
 
 
 def _masked(k: str, v: str) -> str:
@@ -391,6 +393,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--public-url", default=e("PUBLIC_URL"), help="where Flagsmith can reach Hypocenter (else polling)")
     ap.add_argument("--mcp-url", default=e("MCP_URL") or None,
                     help="Flagsmith's MCP server (default for the cloud: https://mcp.flagsmith.com)")
+    ap.add_argument("--slack-webhook", default=e("SLACK_WEBHOOK") or None,
+                    help="a Slack incoming webhook: verdicts and fixes for live incidents, with a link to approve")
     ap.add_argument("--read-only", action="store_true", default=(e("READ_ONLY") or "") in ("1", "true", "yes"))
     ap.add_argument("--tenant", default=e("TENANT"), help="the tenant name (default: from services.yml's name)")
     ap.add_argument("--out", default=e("CONNECT_ENV") or "connect.env")
@@ -403,7 +407,7 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"no {path}: copy services.example.yml to services.yml and list your services")
     ask = None if a.no_input or not sys.stdin.isatty() else input
     r = connect(a.url, a.key, path.read_text(), project=a.project, environment=a.environment, public_url=a.public_url,
-                read_only=a.read_only, tenant=a.tenant, out=Path(a.out), ask=ask, mcp_url=a.mcp_url)
+                read_only=a.read_only, tenant=a.tenant, out=Path(a.out), ask=ask, mcp_url=a.mcp_url, slack_webhook=a.slack_webhook)
     print(render(r))
 
 

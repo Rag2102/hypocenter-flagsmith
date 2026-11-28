@@ -46,7 +46,7 @@ export function focusStart() {
     <h1 class="serif">Checkout just broke. Two flags changed in the last minute. Which one did it, and is it safe to turn off?</h1>
     <p>Hypocenter is an on-call agent. It reads Flagsmith's own experiment results as evidence, names the flag that hurts
       users, and asks a person before turning it off. Then it checks what Flagsmith really serves.</p>
-    <button class="btn solid" id="fs-tour">Take the guided tour</button>
+    <button class="btn" id="fs-tour">Take the guided tour</button>
     <div id="fs-live" class="fs-live"></div>
   </div>`;
   $("#fs-tour").addEventListener("click", () => act.playTour?.());
@@ -73,7 +73,7 @@ export async function live() {
   el.innerHTML = `<div class="fl-status">
     <div class="fl-row"><i class="dot ok"></i><b>Flagsmith linked</b>${fs.dashboard ? ` <a class="link" href="${esc(fs.dashboard)}" target="_blank" rel="noopener">open Flagsmith ↗</a>` : ""}</div>
     <div class="fl-row"><i class="dot ${w?.running && watching.length ? "on" : ""}"></i><b>Watchdog</b>
-      <span>${!w?.running ? "off" : watching.length ? `watching ${watching.map((x) => `<span class="mono">${esc(x.flag)}</span>`).join(", ")}` : "no experiment is serving a variant right now"}</span></div>
+      <span>${!w?.running ? "off" : watching.length ? `watching ${watching.map((x) => `<span class="mono">${esc(x.flag)}</span>`).join(", ")}` : !w.ticks ? "starting: its first look at Flagsmith is in progress" : "no experiment is serving a variant right now"}</span></div>
     ${last ? `<div class="fl-row"><i class="dot hot"></i><b>Last guardrail alert</b> <span class="small">${esc(last.summary)}</span></div>` : ""}
     ${d?.ran ? `<div class="fl-row"><i class="dot ${d.findings.length ? "hot" : "ok"}"></i><b>Drift audit</b>
       <span>${d.findings.length ? `${d.findings.length} flag${d.findings.length > 1 ? "s" : ""} where the configuration and what users get disagree`
@@ -81,7 +81,11 @@ export async function live() {
       ${d.findings.map((f) => `<div class="fl-drift small"><b>${esc(f.headline)}</b><br>${esc(f.causes[0])}.<br><span class="faint">Fix: ${esc(f.fixes[0])}.</span></div>`).join("")}` : ""}
     ${fs.read_only ? `<div class="fl-row"><i class="dot ok"></i><b>Read-only</b> <span>Hypocenter never writes to Flagsmith</span></div>` : ""}
     ${latest ? `<button class="btn solid" id="fs-latest">Open the latest live incident · ${esc(latest.id)}</button>`
-      : `<p class="small faint">No live incident yet.</p>`}
+      : `<div class="fl-empty"><b>Nothing is broken right now.</b>
+          <p class="small">See a whole incident anyway: a real run of <span class="mono">make flagsmith-demo</span>, played back step by step,
+            or a guided tour of this room. <span class="mono">make flagsmith-demo</span> starts a live one here.</p>
+          <div class="btns"><a class="btn solid" href="/replay">Watch the recorded run</a><button class="btn" id="fs-tour2">Take the guided tour</button></div></div>`}
   </div>`;
   $("#fs-latest")?.addEventListener("click", () => act.openIncident(latest.id));
+  $("#fs-tour2")?.addEventListener("click", () => act.playTour?.());
 }

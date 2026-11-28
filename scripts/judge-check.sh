@@ -37,6 +37,17 @@ code=$?
 echo "$checks" | grep -E '^(PASS|FAIL)' | sed 's/^/    /'
 step "$([ $code -eq 0 ] && echo PASS || echo FAIL)" "product checks" "$(echo "$checks" | tail -1)"
 
+# the pages in a real browser: only when Playwright's image is already here (or SMOKE=1), since it is ~2 GB
+smoke_note=""
+if [ "${SMOKE:-}" = 1 ] || docker image inspect mcr.microsoft.com/playwright:v1.50.0-noble >/dev/null 2>&1; then
+  out=$(make -s smoke 2>&1)
+  code=$?
+  echo "$out" | grep -E '^(PASS|FAIL)' | sed 's/^/    /'
+  step "$([ $code -eq 0 ] && echo PASS || echo FAIL)" "browser" "$(echo "$out" | tail -1)"
+else
+  smoke_note="Not run here: the browser smoke test (make smoke, or SMOKE=1 make judge-check; Playwright's image is ~2 GB)."
+fi
+
 echo
 printf '%-6s %-16s %s\n' RESULT STEP DETAIL
 failed=0
@@ -47,4 +58,5 @@ for r in "${results[@]}"; do
 done
 echo
 echo "Not run here: the RCAEval comparison needs ~3.3 GB of data (make eval, or make eval-quick once it is downloaded)."
+[ -n "$smoke_note" ] && echo "$smoke_note"
 exit $failed

@@ -897,6 +897,14 @@ def investigate(tenant: str, incident_id: str) -> dict:
         if out["standing"]["fired"]:
             from . import execute       # applied and checked like any approval, whichever route opened the incident
             out["standing"] |= execute.after_executed(g, tenant, proposed[-1]["id"])
+        # Slack (when a webhook is set, live incidents only): the verdict and a link to approve, or what a standing
+        # approval did. Approval itself stays in the incident room.
+        from . import notify
+        try:
+            out["slack"] = (notify.on_outcome(g, proposed[-1]["id"], "standing") if out["standing"]["fired"]
+                            else notify.on_proposed(g, incident_id, checked, proposed[-1]))
+        except Exception as e:      # noqa: BLE001 - a message must never touch the verdict
+            out["slack"] = {"sent": False, "reason": type(e).__name__}
     return out
 
 

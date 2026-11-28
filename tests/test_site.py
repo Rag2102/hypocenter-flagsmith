@@ -84,7 +84,8 @@ def test_focus_mode_is_off_until_flagsmith_is_linked(monkeypatch):
         for k, v in LINKED.items():
             monkeypatch.setenv(k, v)
         h = c.get("/api/health").json()
-        assert h["focus"] == "flagsmith" and h["flagsmith"] == {"tenant": "kestrel", "linked": True, "dashboard": "", "read_only": False, "changes": "poll"}
+        assert h["focus"] == "flagsmith" and h["flagsmith"] == {"tenant": "kestrel", "linked": True, "dashboard": "", "read_only": False, "changes": "poll",
+                                                    "project": None}
 
 
 def test_in_focus_mode_the_front_door_is_the_incident_room_and_the_full_site_stays_reachable(monkeypatch):

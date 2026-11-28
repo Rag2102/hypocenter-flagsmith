@@ -12,7 +12,7 @@ for f in $files; do
       echo "pre-commit: $f holds secrets; it must not be committed (it's in .gitignore for that reason)" >&2; fail=1 ;;
   esac
 done
-patterns='ser\.[A-Za-z0-9]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|FLAGSMITH_API_KEY(_[A-Za-z0-9_]+)?=[A-Za-z0-9._-]{16,}'
+patterns='ser\.[A-Za-z0-9]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|FLAGSMITH_API_KEY(_[A-Za-z0-9_]+)?=[A-Za-z0-9._-]{16,}|hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]{16,}'
 if [ "$1" = "--all" ]; then
   hits=$(git grep -n -I -E "$patterns" -- . ':!scripts/git-hooks/pre-commit' ':!tests/test_hooks.py' 2>/dev/null)
 else

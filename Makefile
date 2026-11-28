@@ -21,7 +21,7 @@ APP     = docker compose run --rm app
 SUITES  = --suites re2,re3 --systems ob,ss,tt
 BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/baselines:/b:ro" faultline-baselines
 
-.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud blame-eval record judge northwind-cloud-experiment record-flagsmith replay-site versus versus-score hooks
+.PHONY: smoke ui-screens eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud blame-eval record judge northwind-cloud-experiment record-flagsmith replay-site versus versus-score hooks
 
 eval: up data signals faultline baselines compare
 
@@ -167,6 +167,7 @@ flagsmith-down:
 # --- your own Flagsmith ----------------------------------------------------------------------------------------
 #   make connect FLAGSMITH_URL=https://api.flagsmith.com FLAGSMITH_API_KEY=<organisation key> SERVICES=services.yml
 #   optional: PUBLIC_URL=https://hypocenter.example.com (a webhook; else polling)  READ_ONLY=1  TENANT=name
+#             SLACK_WEBHOOK=https://hooks.slack.com/... (verdicts and fixes posted to Slack, with a link to approve)
 #             MCP_URL=... (Flagsmith's MCP server; the cloud's is used by default)
 #             FLAGSMITH_PROJECT_NAME=...  FLAGSMITH_ENVIRONMENT_NAME=...  (when the key sees more than one)
 SERVICES ?= services.yml
@@ -178,7 +179,7 @@ connect:   ## link Hypocenter to your Flagsmith and your services; writes connec
 	docker compose up -d falkordb
 	docker compose build -q app
 	docker compose run --rm -v "$(PWD)/$(SERVICES):/app/services.yml:ro" -v "$(PWD)/connect.env:/app/connect.env" \
-	  -e FLAGSMITH_URL -e FLAGSMITH_API_KEY -e PUBLIC_URL -e MCP_URL -e READ_ONLY -e TENANT -e FLAGSMITH_PROJECT_NAME \
+	  -e FLAGSMITH_URL -e FLAGSMITH_API_KEY -e PUBLIC_URL -e MCP_URL -e READ_ONLY -e TENANT -e FLAGSMITH_PROJECT_NAME -e SLACK_WEBHOOK \
 	  -e FLAGSMITH_ENVIRONMENT_NAME app python -m faultline.connect --services /app/services.yml --out /app/connect.env
 
 connect-up:   ## Hypocenter with connect.env: http://localhost:8090. CODE_DIR=../your-repo for cleanup proposals
@@ -227,3 +228,15 @@ northwind-cloud-experiment:
 INC ?= INC-302
 live-run:   ## the four agents played by Claude on one incident; needs ANTHROPIC_API_KEY, spends tokens
 	docker compose run --rm -e ANTHROPIC_API_KEY -e FAULTLINE_GRAPH_PREFIX=livecheck_ -v "$(PWD)/docs:/app/docs" app python -m faultline.live_run $(INC)
+
+# Browser smoke test (scripts/smoke.mjs) in Playwright's own image, against the running app: every page, the tour,
+# Replay and Flags, with no script errors. The image is large the first time (~2 GB).
+PW = mcr.microsoft.com/playwright:v1.50.0-noble
+smoke:
+	docker run --rm --network faultline_default -e APP=http://app:8090 -v "$(PWD)/scripts:/s:ro" $(PW) \
+	  sh -c 'cd /tmp && npm i -s --no-audit --no-fund playwright-core@1.50.0 >/dev/null && cp /s/smoke.mjs . && node smoke.mjs'
+
+# The README's screens of the UI (demo/ui-screens.mjs): run right after make flagsmith-demo, while its incident is live
+ui-screens:
+	docker run --rm --network faultline_default -e APP=http://app:8090 -v "$(PWD)/demo:/d:ro" -v "$(PWD)/docs/img:/out" $(PW) \
+	  sh -c 'cd /tmp && npm i -s --no-audit --no-fund playwright-core@1.50.0 >/dev/null && cp /d/ui-screens.mjs . && node ui-screens.mjs /out'

@@ -78,5 +78,11 @@ def test_the_committed_recording_is_a_real_run():
         assert f"/api/kestrel/incidents/{inc}{p}" in r
     assert "event: done" in r[f"/api/kestrel/incidents/{inc}/investigate/stream"]["body"]
     text = json.dumps(rec)
-    assert "FLAGSMITH_API_KEY" not in text and "ser." not in json.dumps(r["/api/health"])
+    # no key: the CLI commands name the variable ($FLAGSMITH_API_KEY), never its value (the commit guard's pattern)
+    assert not re.search(r"FLAGSMITH_API_KEY(_[A-Za-z0-9_]+)?=[A-Za-z0-9._-]{16,}", text)
+    assert "ser." not in json.dumps(r["/api/health"])
+    link = ROOT / "flagsmith" / "link.env"            # the local demo's real key, where it exists
+    if link.exists():
+        keys = [ln.split("=", 1)[1].strip() for ln in link.read_text().splitlines() if ln.startswith("FLAGSMITH_API_KEY=")]
+        assert all(k and k not in text for k in keys)
     assert not re.search(r"/environment/(?!<environment>)[A-Za-z0-9_-]{12,}", text)     # no environment key in links

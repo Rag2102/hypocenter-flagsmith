@@ -87,7 +87,9 @@ export function flagsmithHtml(health) {
   if (!fs.linked) return `<h4>Flagsmith</h4><p style="margin-bottom:14px">Not linked. <code>make flagsmith-up</code> starts a self-hosted Flagsmith and links it; <code>make connect</code> links your own.</p>`;
   return `<h4>Flagsmith</h4>
     <dl><dt>Status</dt><dd>linked${fs.read_only ? " · read-only" : ""}</dd>
-        <dt>Project</dt><dd>${escH(fs.tenant)}</dd>
+        <dt>Project</dt><dd>${escH(fs.project || fs.tenant)}</dd>
         <dt>Flag changes</dt><dd>${fs.changes === "webhook" ? "webhook" : "polled every 15 s"}</dd></dl>
-    ${fs.dashboard ? `<p style="margin:-6px 0 14px"><a href="${escH(fs.dashboard)}" target="_blank" rel="noopener">Open Flagsmith ↗</a></p>` : ""}`;
+    ${fs.dashboard ? `<p style="margin:-6px 0 14px"><a href="${escH(fs.dashboard)}" target="_blank" rel="noopener">Open Flagsmith ↗</a></p>` : ""}
+    <h4>Slack</h4><p style="margin-bottom:14px">${health?.slack?.enabled ? "Verdicts and fixes for live incidents are posted, with a link to approve here."
+      : "Off. Set <code>HYPOCENTER_SLACK_WEBHOOK</code> to a Slack incoming webhook to post verdicts, with a link to approve."}</p>`;
 }

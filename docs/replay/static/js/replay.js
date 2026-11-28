@@ -13,7 +13,7 @@ let EV = [], i = -1, playing = false, timer = 0, speed = 1, REC = null, T0 = 0, 
 
 async function boot() {
   let rec;
-  try { rec = await (await fetch("static/recorded/kestrel.json")).json(); }
+  try { rec = await (await fetch("recorded/kestrel.json")).json(); }
   catch { $("#rp-caption").innerHTML = `<h2>No recording here.</h2><p><code>make flagsmith-demo</code>, then <code>make record</code>, saves one.</p>`; return; }
   REC = rec;
   const R = (p) => rec.responses[p]?.body;

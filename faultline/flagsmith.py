@@ -360,6 +360,39 @@ def who_changed(g: Graph, change_id: str) -> dict | None:
             "fix": fix[0]["id"] if fix else None, "experiment": r["experiment"]}
 
 
+_project_info: dict = {"at": 0.0, "info": None}
+PROJECT_INFO_S = 300
+
+
+def project_info() -> dict | None:
+    """The linked project's name and each flag's id in Flagsmith, for the UI's labels and links into Flagsmith's
+    dashboard. Two reads, kept for PROJECT_INFO_S (a failed read is retried after a minute)."""
+    c = cfg()
+    if not (c["url"] and c["project"]):
+        return None
+    now = time.time()
+    if now - _project_info["at"] < (PROJECT_INFO_S if _project_info["info"] else 60):
+        return _project_info["info"]
+    _project_info["at"] = now
+    st, proj = _call("GET", f"/api/v1/projects/{c['project']}/")
+    if st != 200 or not isinstance(proj, dict):
+        _project_info["info"] = None
+        return None
+    st, feats = _all(f"/api/v1/projects/{c['project']}/features/")
+    _project_info["info"] = {"name": proj.get("name"), "features": {f["name"]: f["id"] for f in feats if f.get("name")} if st == 200 else {}}
+    return _project_info["info"]
+
+
+def feature_link(key: str) -> str | None:
+    """Where this flag opens in Flagsmith's dashboard, or None when it can't be built."""
+    c, info = cfg(), project_info()
+    if not (c["dashboard"] and c["project"] and c["environment"]):
+        return None
+    base = f"{c['dashboard']}/project/{c['project']}/environment/{c['environment']}/features"
+    fid = ((info or {}).get("features") or {}).get(key)
+    return f"{base}?feature={fid}" if fid else base
+
+
 # --- in: polling, when Flagsmith can't reach Hypocenter ----------------------------------------------------------
 
 def _all(path: str) -> tuple[int, list]:
@@ -1621,9 +1654,14 @@ def apply_restore(g: Graph, action_id: str) -> dict:
 
 
 def after_recovery(g: Graph, verification: dict) -> dict | None:
-    """Monitoring says the fix worked: tell Flagsmith the flag is healthy again."""
+    """Monitoring says the fix worked: tell Flagsmith the flag is healthy again (and Slack, when a webhook is set)."""
     if not linked(g.tenant) or verification.get("verified") is not True:
         return None
+    from . import notify
+    try:
+        notify.on_outcome(g, verification.get("action"), "verified")
+    except Exception:       # noqa: BLE001 - a message must never touch the recovery
+        pass
     a = g.read("""MATCH (a:Action {id: $id, kind: 'disable_flag'}) OPTIONAL MATCH (a)-[:REVERTS]->(c:Change)
                   RETURN c.key AS key, a.applied AS applied, a.segment AS seg""", {"id": verification.get("action")})
     if not a or not a[0]["key"]:

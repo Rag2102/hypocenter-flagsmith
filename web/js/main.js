@@ -37,6 +37,17 @@ function goHome() {
   setTab("board"); markBoard(null); dismiss(); start();
 }
 
+// Land on the fix a Slack message linked to: the case file scrolled to it, its approve button focused and marked.
+// Approving is still a person's click here, with the plan, the drift check and the undo in front of them.
+function showApprove(id) {
+  const b = document.querySelector(`#actions button[data-a="${CSS.escape(id)}"][data-ok="1"]`);
+  const card = b?.closest(".action") || $("#actions");
+  if (!card) return;
+  card.scrollIntoView({ block: "center" });
+  card.classList.add("from-slack");
+  b?.focus({ preventScroll: true });
+}
+
 function setTab(tab) {
   state.tab = tab;
   $$(".tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === tab)));
@@ -201,6 +212,7 @@ function wire() {
   applyFocus();                                   // may pin the tenant to the one linked to Flagsmith
   try { await switchTenant(state.tenant); } catch { await switchTenant("kestrel"); }
   if (q.get("incident")) await act.openIncident(q.get("incident")).catch(() => {});
+  if (q.get("approve")) showApprove(q.get("approve"));     // from Slack's "Review and approve"
   if (state.focus) {
     // live incidents arrive from Flagsmith and monitoring while the room is open: keep the board current
     setInterval(async () => {

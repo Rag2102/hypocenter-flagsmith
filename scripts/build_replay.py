@@ -88,6 +88,21 @@ def rewrite_js(text: str) -> str:
     return text
 
 
+# the pages in the replay, and where their nav links go; every other page isn't part of it
+PAGES = {"/flags": "./flags.html", "/replay": "./replay.html"}
+
+
+def page(html: str, banner: str) -> str:
+    """One page of the replay: relative links, the pages that exist here linked, the rest hidden, the shim first."""
+    html = rewrite_js(html)
+    for path, rel in PAGES.items():
+        html = html.replace(f'href="{path}"', f'href="{rel}"')
+    html = html.replace('href="/', 'data-gone="1" href="/')       # the other pages aren't part of the replay
+    html = html.replace("</head>", '<style>a[data-gone],.sh-mode,a[href="/explore"],a[href="/results"],#clean{display:none!important}</style>\n'
+                                   '<script src="static/js/replay-shim.js"></script>\n</head>', 1)
+    return html.replace("<body>", "<body>" + banner, 1)
+
+
 def build(out: Path = OUT) -> Path:
     rec = json.loads((WEB / "recorded" / "kestrel.json").read_text())
     if out.exists():
@@ -96,7 +111,10 @@ def build(out: Path = OUT) -> Path:
     (out / "static" / "js").mkdir(parents=True)
     (out / "recorded").mkdir()
     for js in (WEB / "js").glob("*.js"):
-        (out / "static" / "js" / js.name).write_text(rewrite_js(js.read_text()))
+        text = rewrite_js(js.read_text())
+        if js.name == "replay.js":
+            text = text.replace('"static/recorded/kestrel.json"', '"recorded/kestrel.json"')
+        (out / "static" / "js" / js.name).write_text(text)
     for css in WEB.glob("*.css"):
         shutil.copy(css, out / "static" / css.name)
     if (WEB / "img").exists():
@@ -106,17 +124,13 @@ def build(out: Path = OUT) -> Path:
     shutil.copy(WEB / "recorded" / "kestrel.json", out / "recorded" / "kestrel.json")
     (out / "static" / "js" / "replay-shim.js").write_text(SHIM.replace("%LIVE%", json.dumps(LIVE)))
     when = datetime.fromtimestamp(rec["recorded_at"], timezone.utc).strftime("%d %b %Y, %H:%M UTC")
-    banner = ('<div id="recorded" style="position:sticky;top:0;z-index:9999;padding:6px 16px;font:13px/1.4 system-ui,sans-serif;'
+    banner = ('<div id="recorded" style="position:relative;z-index:9999;padding:6px 16px;font:13px/1.4 system-ui,sans-serif;'
               'background:#1c2c5b;color:#fff;text-align:center"><b>Recorded run</b> &middot; ' + when +
               (f", commit {rec['commit']}" if rec.get("commit") else "") +
               " &middot; a real <code>make flagsmith-demo</code> on self-hosted Flagsmith, saved as the app answered it. "
               "The agents play back their recorded run; approving is off here: <code>make flagsmith-demo</code> runs it live.</div>")
-    html = rewrite_js((WEB / "index.html").read_text())
-    html = html.replace('href="/', 'data-gone="1" href="/')       # the other pages aren't part of the replay
-    html = html.replace("</head>", '<style>a[data-gone],.sh-menu,.sh-burger{display:none!important}</style>\n'
-                                   '<script src="static/js/replay-shim.js"></script>\n</head>', 1)
-    html = html.replace("<body>", "<body>" + banner, 1)
-    (out / "index.html").write_text(html)
+    for src, dst in (("index.html", "index.html"), ("replay.html", "replay.html"), ("flags.html", "flags.html")):
+        (out / dst).write_text(page((WEB / src).read_text(), banner))
     live = next((b["id"] for b in rec["responses"].get("/api/kestrel/board", {}).get("body") or [] if b.get("source")), None)
     if live:      # land on the run's own incident, as make judge does
         (out / "index.html").write_text((out / "index.html").read_text().replace(

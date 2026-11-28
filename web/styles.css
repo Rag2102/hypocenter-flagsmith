@@ -570,3 +570,14 @@ body.nocase .canvas-empty { display: grid; place-items: center; position: absolu
 @media (prefers-reduced-motion: reduce) { .tr-ring, .tr-card { transition: none; } .tr-beacon::after { animation: none; } }
 /* narrow screens: with no case open, the empty graph would push the start panel below the fold */
 @media (max-width: 1100px) { body.nocase .center { display: none; } }
+
+/* the Flagsmith room with nothing live: somewhere to go instead of an empty screen */
+.fl-empty { display: grid; gap: 6px; margin-top: 4px; padding: 12px 14px; border-radius: 10px; background: #fff; border: 1px dashed var(--line-2); }
+.fl-empty b { font-size: 14.5px; }
+.fl-empty .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.fl-empty .btn.solid { justify-self: auto; margin-top: 0; }
+.canvas-empty a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.focus-start #fs-tour { margin-top: 4px; }
+
+/* a fix opened from Slack's "Review and approve" */
+.action.from-slack { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px rgba(194, 65, 12, .15); border-radius: 6px; }

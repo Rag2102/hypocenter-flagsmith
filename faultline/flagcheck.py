@@ -48,22 +48,31 @@ def _past(g: Graph, key: str) -> list[dict]:
     return sorted(rows, key=lambda r: r["at"] or 0)
 
 
-def _open_on(g: Graph, key: str) -> list[str]:
-    """Open incidents whose verdict leads with a change to this flag."""
-    out = []
+def _open_leaders(g: Graph) -> dict[str, str]:
+    """Each open incident's leading flag, as {incident: flag key}: one evidence gate per open incident."""
+    out = {}
     for i in g.read("MATCH (i:Incident) WHERE i.status IN ['open', 'mitigated'] RETURN i.id AS id"):
         try:
             gate = tools.evidence_gate(g, i["id"])
         except (KeyError, ValueError):
             continue
         lead = next((s for s in gate.get("sweep") or [] if s["status"] == "leader"), None)
-        if lead and lead.get("change") and g.read("MATCH (c:Change {id: $id, key: $key}) RETURN c.id AS id",
-                                                  {"id": lead["change"], "key": key}):
-            out.append(i["id"])
+        if lead and lead.get("change"):
+            row = g.read("MATCH (c:Change {id: $id}) WHERE c.key IS NOT NULL RETURN c.key AS key", {"id": lead["change"]})
+            if row:
+                out[i["id"]] = row[0]["key"]
     return out
 
 
-def check_flag(g: Graph, key: str, summary: str = "", service: str | None = None) -> dict:
+def _open_on(g: Graph, key: str, leaders: dict[str, str] | None = None) -> list[str]:
+    """Open incidents whose verdict leads with a change to this flag. Checking several flags, pass _open_leaders(g)
+    once instead of running every gate again for each flag."""
+    leaders = _open_leaders(g) if leaders is None else leaders
+    return [i for i, k in leaders.items() if k == key]
+
+
+def check_flag(g: Graph, key: str, summary: str = "", service: str | None = None,
+               leaders: dict[str, str] | None = None) -> dict:
     svc = service or known_flags(g).get(key)
     if not svc:
         return {"flag": key, "service": None, "decision": "unknown",
@@ -95,7 +104,7 @@ def check_flag(g: Graph, key: str, summary: str = "", service: str | None = None
         v = worse[0]
         raise_to("hold", f"its experiment says {v['arm']} users fail more right now on {v['metric']}: "
                          f"{v['arm_rate']:.1%} vs {v['control_rate']:.1%} without it")
-    live = _open_on(g, key)
+    live = _open_on(g, key, leaders)
     if live:
         raise_to("hold", f"{', '.join(live)} {'is' if len(live) == 1 else 'are'} open with {key} as the leading cause")
     first = flagsmith.HISTORY_MAX_PCT if (past or tags) else 20
@@ -114,6 +123,7 @@ def check_flag(g: Graph, key: str, summary: str = "", service: str | None = None
 
 
 def check(g: Graph, flags: list[str], summary: str = "", services: dict | None = None) -> dict:
-    checks = [check_flag(g, k, summary, (services or {}).get(k)) for k in dict.fromkeys(flags)]
+    leaders = _open_leaders(g)          # every open incident's gate once, not once per flag
+    checks = [check_flag(g, k, summary, (services or {}).get(k), leaders) for k in dict.fromkeys(flags)]
     worst = max((c["decision"] for c in checks), key=lambda d: ORDER[d], default="ship")
     return {"decision": worst, "checks": checks, "tenant": g.tenant}

@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://16-4-94-72.sslip.io"><img alt="live demo" src="https://img.shields.io/badge/live%20demo-16--4--94--72.sslip.io-ff6b4a"></a>
   <a href="judge-check-clean-clone.txt"><img alt="make judge-check: passes on a fresh clone" src="https://img.shields.io/badge/make%20judge--check-passes%20on%20a%20fresh%20clone-2ea44f"></a>
-  <a href="#reproduce-it"><img alt="tests: 378 passing" src="https://img.shields.io/badge/tests-378%20passing-2ea44f"></a>
+  <a href="#reproduce-it"><img alt="tests: 383 passing" src="https://img.shields.io/badge/tests-383%20passing-2ea44f"></a>
   <a href="mutants.txt"><img alt="mutants: 28 of 28 caught" src="https://img.shields.io/badge/mutants-28%20of%2028%20caught-2ea44f"></a>
   <a href="#proof-at-a-glance"><img alt="RCAEval: 360 real failures" src="https://img.shields.io/badge/RCAEval-360%20real%20failures-ff6b4a"></a>
   <a href="#falkordb-feature-map"><img alt="FalkorDB v4.14.10, 8 of 8 algorithms" src="https://img.shields.io/badge/FalkorDB-v4.14.10%20%C2%B7%208%2F8%20algorithms-ff6b4a"></a>
@@ -136,10 +136,10 @@ Every number links to how it was measured. Where Hypocenter loses, the row says 
 </tr>
 <tr>
 <td><img src="media/screens/03-real-failure.png" alt="A real Online Boutique failure with RCAEval telemetry as sparklines"><br><sub><b>A real failure.</b> Online Boutique from RCAEval, a CPU fault on currencyservice: the alerts as real metric traces.</sub></td>
-<td><img src="media/screens/06-on-call.png" alt="On-call: who to page for each open incident, from the rota in the graph"><br><sub><b>On-call.</b> Who to page for each open incident, from the rota in the graph; who was on call when it started.</sub></td>
+<td><img src="img/ui-replay.png" alt="Replay: the recorded make flagsmith-demo run, step by step"><br><sub><b>Replay.</b> The recorded <code>make flagsmith-demo</code> run, step by step: the timeline, the flags on each service, the evidence building up.</sub></td>
 </tr>
 <tr>
-<td><img src="media/screens/07-explore.png" alt="Explore: every node and edge of a company graph"><br><sub><b>Explore.</b> Every node and edge the agents reason over, by label, with a node inspector and a query box.</sub></td>
+<td><img src="img/ui-flags.png" alt="Flags: every flag in Flagsmith with its experiment, Feature Health, incidents and next-rollout check"><br><sub><b>Flags.</b> Every flag in Flagsmith: its experiment, Feature Health, the incidents it caused, whether its next rollout should ship. Explore (every node and edge) is at <code>/explore</code>.</sub></td>
 <td><img src="media/screens/08-results.png" alt="Results: all 360 RCAEval failures as a heatmap against the baselines"><br><sub><b>Results.</b> All 360 RCAEval failures against the baselines, read from the files that publish them.</sub></td>
 </tr>
 <tr>
@@ -154,7 +154,7 @@ Every number links to how it was measured. Where Hypocenter loses, the row says 
 <p align="center">
   <img src="media/screens/11-phone-landing.png" width="32%" alt="The site on a phone">
   &nbsp;
-  <img src="media/screens/12-phone-on-call.png" width="32%" alt="On-call on a phone">
+  <img src="img/ui-phone-replay.png" width="32%" alt="Replay on a phone">
   <br><sub>Every page works at phone width.</sub>
 </p>
 
@@ -309,7 +309,7 @@ The Python package is still called `faultline` (the project's working name); eve
 | Command | What it checks | Time |
 |---|---|---|
 | `make judge-check` | build, start, every test, then the product on scratch graphs: verdicts, depth, unknowns, fix proofs, the evidence gate, the pre-deploy check, the read-only user per tenant, the README's numbers, Break it, the planted eval, isolation | ~2 min |
-| `docker compose run --rm app pytest -q` | the <!-- claim:tests -->378<!-- /claim --> tests, against a real FalkorDB on separate test graphs | ~1 min |
+| `docker compose run --rm app pytest -q` | the <!-- claim:tests -->383<!-- /claim --> tests, against a real FalkorDB on separate test graphs | ~1 min |
 | `make mutants` | 28 safeguards broken one at a time on a scratch copy; a test must catch each | ~2 min |
 | CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml), GitHub Actions) | on every push: the tests against a real FalkorDB, then `make claims` | ~3 min |
 | `make claims` | every number tagged in this README against the file that measured it (`faultline/claims.py`; the live ones run in `tests/test_claims.py`) | seconds |
@@ -956,6 +956,7 @@ docker compose up -d --build
 - Tests: `docker compose run --rm app pytest -q`
 - **For a judge: `make judge-check`** (about 2 minutes, Docker only, no key). It builds and starts everything, runs every test, then checks the product itself on scratch graphs it drops afterwards: the agents' verdict on each Kestrel incident, depth 1 against full depth, a question about something not in the graph, the fix proofs, the Break-it experiments, the planted-fault eval against this README's number, and isolation under concurrent runs. The output of a run on a fresh clone is in [docs/judge-check-clean-clone.txt](judge-check-clean-clone.txt).
 - **The README's images** come from the running app: `node demo/screens.mjs docs/img` for the screenshots, `node demo/gif.mjs` then `bash demo/gif.sh` for the GIF (both need `playwright-core`).
+  The UI screens (`docs/img/ui-*.png`): `make ui-screens`, right after `make flagsmith-demo`, in Playwright's image.
 - **`make live-run`** (needs `ANTHROPIC_API_KEY`, spends tokens): the four agents played by Claude on INC-302, on scratch graphs, written down as a transcript: every tool each agent chose, the findings, which claims the graph backed, and whether the model agreed with the judge.
 - **`make mutants`** breaks each safeguard on purpose, one at a time, on a scratch copy of the code, and checks a test notices: the depth limit, the "not in the graph" answer, the alert-order rule, the skeptic, the claim checks, fix verification, the read-only guards, tenant ids, the answer key staying out of the judge, the public-server guards, graph copies being dropped, the follow-up memory, chat mentions, each agent's tool list, dropping claims the graph can't back, treating no path as safe, ignoring a rival that passes the same checks, and tenant reads bypassing their read-only user. **28 of 28 caught** ([docs/mutants.txt](mutants.txt)).
 

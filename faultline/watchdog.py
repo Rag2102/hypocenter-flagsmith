@@ -116,18 +116,9 @@ def tick(tenant: str | None = None) -> dict:
                                   "at": round(now)}
             except Exception as e:      # noqa: BLE001 - a failed look must not stop the experiments below
                 status["errors"] = (status["errors"] + [f"poll: {type(e).__name__}: {e}"[:300]])[-10:]
-        global _drift_at
-        if now - _drift_at >= drift.DRIFT_S and not c["read_only"]:
-            # every flag whose configuration and what users get disagree (the kill switch that doesn't kill)
-            _drift_at = now
-            try:
-                d = drift.audit(tenant)
-                status["drift"] = {"at": d.get("at"), "flags": d.get("flags"), "found": [f["headline"] for f in d.get("findings") or []],
-                                   "reason": d.get("reason")}
-            except Exception as e:      # noqa: BLE001
-                status["errors"] = (status["errors"] + [f"drift: {type(e).__name__}: {e}"[:300]])[-10:]
         st, exps = flagsmith._call("GET", f"/api/v1/environments/{env}/experiments/")
         if st != 200:
+            _maybe_drift(tenant, c, now)
             return {"watching": False, "reason": f"experiments: HTTP {st}"}
         st, mets = flagsmith._call("GET", f"/api/v1/environments/{env}/experiment-metrics/")
         metrics = {m["id"]: m for m in flagsmith._rows(mets)} if st == 200 else {}
@@ -208,7 +199,23 @@ def tick(tenant: str | None = None) -> dict:
                     row.update(opened=out.get("opened"), attached=out.get("attached"))
                     raised.append(row)
         status.update(ticks=status["ticks"] + 1, last_tick=round(now), watching=watching)
+        # the drift audit last: it samples 100 users per flag, so a restarted watchdog reports what it watches first
+        _maybe_drift(tenant, c, now)
         return {"watching": watching, "raised": raised, "cleared": cleared}
+
+
+def _maybe_drift(tenant: str, c: dict, now: float) -> None:
+    """Every DRIFT_S: every flag whose configuration and what users get disagree (the kill switch that doesn't kill)."""
+    global _drift_at
+    if now - _drift_at < drift.DRIFT_S or c["read_only"]:
+        return
+    _drift_at = now
+    try:
+        d = drift.audit(tenant)
+        status["drift"] = {"at": d.get("at"), "flags": d.get("flags"), "found": [f["headline"] for f in d.get("findings") or []],
+                           "reason": d.get("reason")}
+    except Exception as e:      # noqa: BLE001
+        status["errors"] = (status["errors"] + [f"drift: {type(e).__name__}: {e}"[:300]])[-10:]
 
 
 def _retry_autostop(tenant: str, key: str, service: str) -> dict | None:

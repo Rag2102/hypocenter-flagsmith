@@ -16,6 +16,8 @@ services:
       FALKOR_HOST: falkordb
       FALKOR_PORT: "6379"
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # optional: without it the offline investigator answers
+      HYPOCENTER_SLACK_WEBHOOK: ${HYPOCENTER_SLACK_WEBHOOK:-}   # optional: Slack incoming webhook (faultline/notify.py)
+      HYPOCENTER_APP_URL: ${HYPOCENTER_APP_URL:-}               # where Slack's links point (default http://localhost:8090)
     depends_on:
       - falkordb
     ports:

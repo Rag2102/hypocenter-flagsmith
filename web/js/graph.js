@@ -81,11 +81,21 @@ export async function loadGraph() {
     layout = { name: "concentric", concentric: (n) => 100 - (depth[n.id()] ?? d), levelWidth: () => 1, minNodeSpacing: 8,
       padding: 24, nodeDimensionsIncludeLabels: true, startAngle: -Math.PI / 2 };
   }
+  // node boxes are sized to their labels and the graph caches those sizes: draw once the monospace font is here (or
+  // after 1.5 s without it), so a label in the font that arrived late doesn't overflow a box measured in the fallback
+  const FONT = "600 11px 'IBM Plex Mono'";
+  const fontLate = !document.fonts?.check?.(FONT);
+  await Promise.race([document.fonts?.load(FONT), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
   cy = window.cytoscape({ container: $("#cy"), elements, style: style(), wheelSensitivity: 0.2, minZoom: 0.1, maxZoom: 2.5, layout });
   home = Object.fromEntries(cy.nodes().map((n) => [n.id(), { ...n.position() }]));
   cy.on("tap", "node", (e) => act.showService(e.target.id()));
   window.__cy = cy;
   scopeButtons();
+  // the font still hadn't arrived: draw the graph again once it does, back on whatever view was showing
+  if (fontLate && !document.fonts?.check?.(FONT)) {
+    const made = cy;
+    document.fonts.load(FONT).then(() => { if (cy === made) loadGraph().then(() => act.restoreGraph?.()); }).catch(() => {});
+  }
 }
 
 export function fit(cap = 1.3) {

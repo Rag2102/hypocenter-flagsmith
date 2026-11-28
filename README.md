@@ -19,7 +19,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20%26%20cloud%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-378%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-383%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 **Contents:** [What happened in our runs](#what-happened-in-our-runs) · [Try it](#try-it) ·
@@ -73,13 +73,13 @@ otherwise, and is logged step by step in
 
 ## Try it
 
-**In your browser, nothing to install:** [the recorded run](https://rag2102.github.io/hypocenter-flagsmith/replay/),
-the incident room on GitHub Pages.
+**In your browser, nothing to install:** [the recorded run](https://rag2102.github.io/hypocenter-flagsmith/replay/)
+on GitHub Pages: the incident room, the Flags page, and Replay, which plays the whole run back step by step.
 
-**In 10 seconds, with no Docker:** `make judge` (or `python3 scripts/judge.py`) opens the incident room on a recorded
-real run of `make flagsmith-demo`: the case file, Flagsmith's numbers, the gate, the approved fix and its
-verification, as the app answered them, and "Run the four agents" plays their investigation back step by step. It
-needs Python 3 and nothing else; approving is off there.
+**In 10 seconds, with no Docker:** `make judge` (or `python3 scripts/judge.py`) opens the same recorded real run of
+`make flagsmith-demo`: the case file, Flagsmith's numbers, the gate, the approved fix and its verification, as the app
+answered them, and "Run the four agents" plays their investigation back step by step. It needs Python 3 and nothing
+else; approving is off there.
 
 **Live:**
 
@@ -100,13 +100,23 @@ You need Docker and nothing else: no Flagsmith account, no API keys. It starts:
 - **Hypocenter**.
 
 The script does what a person would do, the rollout and the approval, and otherwise only watches. You can watch too:
-- the incident room at **http://localhost:8090** (it opens in focus mode: only the live incidents, the Flagsmith
-  story beside them; *Everything else* in the nav shows the rest of Hypocenter);
+- the incident room at **http://localhost:8090**. It opens on the Flagsmith story: the live incidents, and the case
+  file beside them. **Guided demo** walks you through it with a pointer on each part. The nav has **Flags** (every
+  flag: its experiment, Feature Health, the incidents it caused, and whether its next rollout should ship or hold),
+  **Replay** (a recorded run, step by step, with a clean view for screen recording) and **Results**; the
+  *Flagsmith view / Everything else* switch opens every company and demo;
 - Flagsmith at **http://localhost:8000** (the login is in `flagsmith/local-credentials.env`);
 - Prometheus at **:9090**.
 
 `make flagsmith-down` stops it all. To run it on **your own Flagsmith and services**, follow
 [Try it on your own Flagsmith in 10 minutes](docs/try-it.md).
+
+<table>
+<tr><td width="50%"><img src="docs/img/ui-room.png" alt="The Flagsmith room: the live incident's call graph and its case file, the stamp reading FLAG GUILTY"><br><sub><b>The incident room.</b> The live incident: the path from the flag to what broke, and the case file.</sub></td>
+<td width="50%"><img src="docs/img/ui-tour.png" alt="The guided demo: the page dimmed, one part of the case file ringed, a card beside it explaining it"><br><sub><b>Guided demo.</b> A pointer on each part of the room, explained beside it.</sub></td></tr>
+<tr><td><img src="docs/img/ui-flags.png" alt="The Flags page: a card per flag with its next-rollout check, its experiment's numbers, the drift audit and the incidents it caused"><br><sub><b>Flags.</b> Every flag in Flagsmith, and whether it's safe to touch.</sub></td>
+<td><img src="docs/img/ui-replay.png" alt="Replay: the recorded run's timeline, the system with its flags, and Hypocenter's evidence building up"><br><sub><b>Replay.</b> The recorded run, step by step, ready to screen-record.</sub></td></tr>
+</table>
 
 ## The story in three beats
 
@@ -384,6 +394,12 @@ The case file shows all of it in its **Flagsmith card** (on the right, above).
 
 - **Every fix is a proposal.** A person approves or rejects it, and exactly one decision wins even if several people
   click at once.
+- **The proposal comes to you in Slack.** Set `HYPOCENTER_SLACK_WEBHOOK` to a Slack incoming webhook (or pass
+  `SLACK_WEBHOOK=` to `make connect`). For every live incident Hypocenter posts the verdict, Flagsmith's numbers, the
+  exact change and what it was proved to clear, with **Review and approve** opening the case file at that fix's
+  approve button. It posts again when a standing approval stops a canary and when monitoring verifies the fix.
+  The decision itself stays in Hypocenter, next to the plan, the drift check and the undo. An incoming webhook needs no
+  Slack app and no public address, and its address is never logged, returned by the API or written to the graph.
 - **Fixes are tested first.** Each one is tried on a copy of the graph before approval, so you can see which alerts
   it should clear.
 - **The rollout tool asks first.** `guarded_rollout` is marked as a change, and 35 read tools are marked read-only.
@@ -406,6 +422,8 @@ The case file shows all of it in its **Flagsmith card** (on the right, above).
   nothing is sent: the offline playbook answers, and the case file says why.
 - **No key gets into git.** `make hooks` installs a pre-commit check that refuses credential files (`connect.env`,
   `.env`, the local Flagsmith credentials) and anything that looks like a key.
+- **A few noisy users can't convict a flag.** The evidence is Flagsmith's experiment, which counts each identity
+  once, not each request, so a handful of users retrying can't turn 0.4% into 30%.
 - **An experiment with a broken split is not evidence.** If users weren't split as the experiment says (Flagsmith's
   sample ratio check, or the same test run by Hypocenter while the split holds), it can't blame or clear a flag.
 - **Nothing is called fixed on one signal.** What Flagsmith serves (did it land?) and what monitoring reports (did
@@ -439,8 +457,9 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->378<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->383<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
+make smoke         # every page in a real browser (Playwright's image): no script errors, the tour, Replay, Flags
 ```
 
 The Flagsmith tests use payloads recorded from a real self-hosted Flagsmith, and cover the cases that went wrong in

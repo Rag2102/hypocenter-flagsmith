@@ -112,6 +112,19 @@ def test_the_flags_page_reads_every_flag_from_the_graph(fresh):
     assert f["incidents"] == [] and f["health"] is None
 
 
+def test_the_next_rollout_checks_for_every_flag(fresh):
+    """GET /flagsmith/checks: the same per-flag check as POST /flagcheck, for every flag the tenant knows, and the
+    open incidents' gates are run once for all of them (the same answer as checking one flag at a time)."""
+    from faultline import flagcheck
+    with _client() as c:
+        got = c.get("/api/kestrel/flagsmith/checks").json()
+    keys = sorted(flagcheck.known_flags(fresh))
+    assert [x["flag"] for x in got["checks"]] == keys
+    one = {k: flagcheck.check_flag(fresh, k)["decision"] for k in keys}
+    assert {x["flag"]: x["decision"] for x in got["checks"]} == one
+    assert got["decision"] in ("ship", "review", "hold")
+
+
 def test_the_replay_page_plays_the_recorded_run():
     """Replay reads the recording the judge server and the Pages replay use; it must hold the run's live incident."""
     import json
