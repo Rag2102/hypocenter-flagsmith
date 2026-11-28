@@ -157,27 +157,7 @@ async function sendUpload(blob, name) {
   }
 }
 
-/* ---------- theme: the OS decides unless the toggle picked one ---------- */
-const THEMES = ["auto", "light", "dark"];
-function applyTheme(t) {
-  if (t === "auto") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = t;
-  const b = $("#theme");
-  b.textContent = { auto: "◐", light: "○", dark: "●" }[t];
-  b.title = `Theme: ${t}${t === "auto" ? " (follows your system)" : ""}`;
-  graph.restyle();
-}
-
 function wire() {
-  let theme = "auto";
-  try { theme = localStorage.getItem("faultline.theme") || "auto"; } catch {}
-  applyTheme(theme);
-  $("#theme").addEventListener("click", () => {
-    theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
-    try { localStorage.setItem("faultline.theme", theme); } catch {}
-    applyTheme(theme);
-  });
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => graph.restyle());
   $("#scrub-t").addEventListener("input", (e) => { state.view++; graph.replayAt(e.target.value / 1000); });
   $("#scrub-play").addEventListener("click", () => graph.playReplay(++state.view));
   $("#tenant-sel").addEventListener("change", (e) => { if (e.target.value !== state.tenant) switchTenant(e.target.value); });
@@ -235,6 +215,5 @@ function wire() {
     }, 8000);
     return;
   }
-  if (["memory", "company"].includes(q.get("tab"))) setTab(q.get("tab"));
   if (q.get("demo") === "1") setTimeout(play, 1200);
 })();

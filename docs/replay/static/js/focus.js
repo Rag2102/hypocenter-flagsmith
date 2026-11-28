@@ -33,7 +33,6 @@ export const isOwn = () => String(state.tenant || "").startsWith("my_");
 function ownStart() {
   const fs = state.health?.flagsmith || {};
   $("#case").innerHTML = `<div class="start fade-in focus-start">
-    <span class="label">Hypocenter × your Flagsmith</span>
     <h1 class="serif">Your Flagsmith project is connected. When something breaks, Hypocenter says which flag did it, and whether it's safe to turn off.</h1>
     <div id="fs-live" class="fs-live"></div>
     <section class="sec"><div class="label-row"><h3 class="label">What happens next</h3></div>
@@ -47,7 +46,6 @@ function ownStart() {
     <section class="sec"><div class="label-row"><h3 class="label">Try it now</h3></div>
       <p class="small">Turn a mapped flag on in Flagsmith, wait 20 s, then send one test alert:
         <span class="mono">docs/try-it.md</span>, step 4. The incident appears on the left by itself.</p></section>
-    <p class="small faint">The built-in demo and the rest of Hypocenter are under <a class="link" href="./index.html?focus=off">Everything else</a>.</p>
   </div>`;
   return live();
 }
@@ -55,27 +53,10 @@ function ownStart() {
 export function focusStart() {
   if (isOwn()) return ownStart();
   $("#case").innerHTML = `<div class="start fade-in focus-start">
-    <span class="label">Hypocenter × Flagsmith</span>
     <h1 class="serif">Checkout just broke. Two flags changed in the last minute. Which one did it, and is it safe to turn off?</h1>
     <p>Hypocenter is an on-call agent. It reads Flagsmith's own experiment results as evidence, names the flag that hurts
       users, and asks a person before turning it off. Then it checks what Flagsmith really serves.</p>
     <div id="fs-live" class="fs-live"></div>
-    <section class="sec"><div class="label-row"><h3 class="label">The story in three beats</h3></div>
-      <ol class="loop">
-        <li><b>Roll out from a prompt.</b> Ask Claude Code to ship a flag to 5% of users. <span class="mono">guarded_rollout</span>
-          checks the service first, then starts a Flagsmith experiment with an error metric that must not go up.</li>
-        <li><b>Caught at 5%, before anyone pages.</b> Too small for monitoring to notice. The watchdog reads Flagsmith's
-          verdict on that metric and raises the alert itself.</li>
-        <li><b>Two flags, one guilty.</b> Timing can't tell them apart; each flag's experiment can. The fix turns off only
-          the guilty variant, and Hypocenter checks what users are served afterwards.</li>
-      </ol></section>
-    <section class="sec"><div class="label-row"><h3 class="label">Run it</h3></div>
-      <pre class="run mono">make flagsmith-demo     # two flags, one guilty
-make flagsmith-canary   # a 5% canary, caught from Flagsmith's numbers</pre>
-      <p class="small faint">Docker only: self-hosted Flagsmith, a small real shop with a real bug behind a flag, Prometheus
-        and Alertmanager. New incidents appear on the left by themselves.</p></section>
-    <p class="small faint">The rest of Hypocenter (replays, the benchmark on real outages, the company graph) is under
-      <a class="link" href="./index.html?focus=off">Everything else</a>.</p>
   </div>`;
   return live();
 }

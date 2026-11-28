@@ -102,7 +102,6 @@ function render(inc, out) {
   const cc = out.claim_check;
   const ok = cc && cc.supported === cc.total && cc.verdict_consistent;
   const word = f.change_id || f.root_cause_service || "No cause found";
-  const kind = f.change_id ? "root cause" : top?.host ? "nothing changed: a failing host" : f.root_cause_service ? "nothing changed: infrastructure" : "no cause found";
   const shared = top?.change && (!f.change_id || f.change_id === top.change.id) ? (top.also_explains || []) : [];
   const steps = out.steps || [];
   const graphMs = steps.reduce((a, s) => a + (s.cypher || []).reduce((b, q) => b + q.ms, 0), 0);
@@ -117,7 +116,6 @@ function render(inc, out) {
     <div class="chips-row">${sev(inc.severity)} ${status(inc.status)} ${conf(r?.confidence || f.confidence, r?.confidence_p)}${r?.timing_only ? ` <span class="label faint" title="What the judge would say on timing and the call graph alone, before the flags' own experiments">${Math.round(100 * r.timing_only.confidence_p)}% on timing alone</span>` : ""}
       ${cc ? `<span class="label ${ok ? "ok" : "bad"}" title="Every id, service and time in the verdict was looked up in the graph">${cc.supported}/${cc.total} claims checked</span>` : ""}
       ${out.gate ? `<a class="label ${GATE_CLS[out.gate.verdict]}" href="#gate-sec" title="${esc(out.gate.headline)}">gate · ${esc(out.gate.verdict_label.toLowerCase())}</a>` : ""}</div>
-    <div class="kind label">${esc(kind)}</div>
     <p class="headline">${esc(f.summary || out.answer || "")}</p>
     <p class="cf-sub">${esc(inc.title)} · symptom on <b>${esc(inc.symptom)}</b> (${esc(inc.team)}) · started ${hhmm(inc.started)}, ${ago(inc.started)}</p>
     ${out.fallback_reason ? `<div class="banner">Claude was unavailable (${esc(out.fallback_reason)}); the offline playbook answered.</div>` : ""}
@@ -131,13 +129,14 @@ function render(inc, out) {
     </div>
 
     <div id="fs-card"></div>
+    ${actionsShell()}
+    <div id="obvious-card"></div>
     ${gateHtml(out)}
+    <details class="more"><summary>More about this incident: the root cause, who got it, the timeline, the agents' work</summary>
     ${top ? section("Root cause", facts(r, top)) : ""}
     ${chainHtml(r, out)}
     ${impactHtml(r)}
-    ${actionsShell()}
     <div id="affected-card"></div>
-    <div id="obvious-card"></div>
     ${timelineHtml(out.timeline, r)}
     ${r?.skeptic ? section("Skeptic · tried to knock the leader over", skeptic(r.skeptic), `<span class="label ${r.skeptic.verdict === "upheld" ? "ok" : "warn"}">${esc(r.skeptic.verdict)}</span>`, "skeptic") : ""}
     ${argumentHtml(r, out)}
@@ -151,6 +150,7 @@ function render(inc, out) {
     ${section("Agent handoffs", ran ? `<details id="handoffs" class="handoffs"><summary>How the agents got there · ${plural(steps.length, "step")}</summary>${stepsHtml(steps)}</details>`
       : `<p class="faint small">Not run yet. Everything above is the judge reading the graph directly. Run the agents to see each tool call and its Cypher, written to the graph as Episode handoffs.</p>`,
       ran ? `<span class="num faint">${graphMs.toFixed(0)} ms in graph</span>` : "")}
+    </details>
   </article>`;
 
   $("#go").addEventListener("click", () => runAgents(inc));

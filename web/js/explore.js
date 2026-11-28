@@ -4,14 +4,14 @@ import { $, $$, api, cypher, esc, mountShell, tenant } from "./shell.js";
 mountShell();
 const T = tenant();
 const COLOR = {
-  Service: "#93c5fd", Change: "#ff6b4a", Alert: "#ff8a6e", Incident: "#ffb347", Hypothesis: "#c4b5fd", Evidence: "#a78bfa",
-  Action: "#6ee7b7", Person: "#f9a8d4", Team: "#f472b6", OnCallShift: "#be185d", Commit: "#52525b", Deployment: "#67e8f9",
-  Pod: "#22d3ee", Node: "#0ea5e9", Image: "#164e63", ConfigMap: "#a3e635", ConfigKey: "#65a30d", Journey: "#fde047",
-  Lesson: "#facc15", Runbook: "#d6d3d1", Episode: "#78716c", Investigation: "#a8a29e", Operation: "#60a5fa", LogPattern: "#fb7185",
-  Zone: "#334155", Org: "#f4f4f5",
+  Service: "#2c5b8a", Change: "#c2410c", Alert: "#ea580c", Incident: "#b45309", Hypothesis: "#6d28d9", Evidence: "#a78bfa",
+  Action: "#2b7448", Person: "#db2777", Team: "#f472b6", OnCallShift: "#be185d", Commit: "#52525b", Deployment: "#0891b2",
+  Pod: "#06b6d4", Node: "#0ea5e9", Image: "#164e63", ConfigMap: "#65a30d", ConfigKey: "#3f6212", Journey: "#ca8a04",
+  Lesson: "#a16207", Runbook: "#a8a29e", Episode: "#78716c", Investigation: "#a8a29e", Operation: "#60a5fa", LogPattern: "#fb7185",
+  Zone: "#334155", Org: "#18181b",
 };
 const HIDE_FIRST = new Set(["Commit", "OnCallShift", "Image", "Episode", "Evidence"]);   // busy labels start hidden; one click shows them
-const color = (l) => COLOR[l] || "#a1a1aa";
+const color = (l) => COLOR[l] || "#52525b";
 let cy = null, data = null, shown = null, layoutName = "cose";
 
 $("#tenant-chip").textContent = `tenant · ${T}`;
@@ -51,12 +51,12 @@ function draw() {
     container: $("#cy"), elements: els, minZoom: 0.1, maxZoom: 3, wheelSensitivity: 0.25,
     style: [
       { selector: "node", style: { "background-color": (n) => color(n.data("kind")), width: (n) => 8 + Math.min(26, Math.sqrt(n.data("deg")) * 4), height: (n) => 8 + Math.min(26, Math.sqrt(n.data("deg")) * 4),
-        label: (n) => (n.data("deg") >= 4 || n.data("kind") === "Service" || n.data("kind") === "Incident" ? n.data("label") : ""), color: "#a1a1aa", "font-family": "IBM Plex Mono", "font-size": 8,
+        label: (n) => (n.data("deg") >= 4 || n.data("kind") === "Service" || n.data("kind") === "Incident" ? n.data("label") : ""), color: "#52525b", "font-family": "IBM Plex Mono", "font-size": 8,
         "text-valign": "bottom", "text-margin-y": 3, "border-width": 0 } },
-      { selector: "edge", style: { width: 0.6, "line-color": "#2c2c34", "curve-style": "haystack", opacity: 0.8 } },
-      { selector: "node.hl", style: { "border-width": 2.5, "border-color": "#f4f4f5", label: "data(label)", color: "#f4f4f5", "z-index": 10 } },
-      { selector: "node.nb", style: { label: "data(label)", color: "#d4d4d8" } },
-      { selector: "edge.hl", style: { "line-color": "#ff6b4a", width: 1.6, opacity: 1, label: "data(type)", "font-size": 7, color: "#ff8a6e", "font-family": "IBM Plex Mono", "text-rotation": "autorotate" } },
+      { selector: "edge", style: { width: 0.6, "line-color": "#d4d4d8", "curve-style": "haystack", opacity: 0.8 } },
+      { selector: "node.hl", style: { "border-width": 2.5, "border-color": "#18181b", label: "data(label)", color: "#18181b", "z-index": 10 } },
+      { selector: "node.nb", style: { label: "data(label)", color: "#3f3f46" } },
+      { selector: "edge.hl", style: { "line-color": "#c2410c", width: 1.6, opacity: 1, label: "data(type)", "font-size": 7, color: "#ea580c", "font-family": "IBM Plex Mono", "text-rotation": "autorotate" } },
       { selector: ".dim", style: { opacity: 0.12 } },
     ],
     layout: layoutOpts(),

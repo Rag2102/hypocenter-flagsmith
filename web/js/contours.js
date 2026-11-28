@@ -72,7 +72,7 @@ export function mountContours(canvas) {
           case 10: seg(top, right); seg(left, bot); break;
         }
       }
-      ctx.strokeStyle = li === 3 ? "rgba(255,107,74,0.22)" : `rgba(255,255,255,${0.045 + (li % 2) * 0.02})`;
+      ctx.strokeStyle = li === 3 ? "rgba(194, 65, 12, 0.22)" : `rgba(0, 0, 0, ${0.045 + (li % 2) * 0.02})`;
       ctx.lineWidth = li === 3 ? 1.2 : 1;
       ctx.stroke();
     });

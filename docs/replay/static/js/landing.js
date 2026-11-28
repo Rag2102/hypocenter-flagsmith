@@ -128,41 +128,41 @@ const LABELS = [
 // ---- Fig 0.1 / 0.2 / 0.3: small drawings of the three ideas ---------------------------------------------------
 const iso = (x, y, z, ox, oy) => [ox + (x - y) * 0.866, oy + (x + y) * 0.5 - z];
 const plane = (z, ox, oy, s = 46) => `M${[[-s, -s], [s, -s], [s, s], [-s, s]].map(([x, y]) => iso(x, y, z, ox, oy).join(",")).join("L")}Z`;
-const mono = (x, y, t, fill = "#6b6b74", size = 8, anchor = "start") => `<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${fill}" font-size="${size}" font-family="IBM Plex Mono">${t}</text>`;
+const mono = (x, y, t, fill = "#71717a", size = 8, anchor = "start") => `<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${fill}" font-size="${size}" font-family="IBM Plex Mono">${t}</text>`;
 {
   // 0.1: three layers (symptom, services, changes); one path drops through all of them, one stops short
   const L = [36, 0, -36], O = [120, 72];
   const a = iso(-14, -10, L[0], ...O), b = iso(6, -4, L[1], ...O), c = iso(18, 14, L[2], ...O);
   const x1 = iso(-30, 20, L[1], ...O), x2 = iso(-34, 30, L[2], ...O);
   $("#fig1").innerHTML = `
-    ${L.map((z, i) => `<path d="${plane(z, ...O)}" fill="${i === 0 ? "rgba(255,107,74,.05)" : "rgba(255,255,255,.015)"}" stroke="#2c2c34"/>`).join("")}
+    ${L.map((z, i) => `<path d="${plane(z, ...O)}" fill="${i === 0 ? "rgba(194, 65, 12, .05)" : "rgba(0, 0, 0, .015)"}" stroke="#d4d4d8"/>`).join("")}
     ${mono(206, iso(46, 46, L[0], ...O)[1] - 26, "symptom")}${mono(206, iso(46, 46, L[1], ...O)[1] - 26, "services")}${mono(206, iso(46, 46, L[2], ...O)[1] - 26, "changes")}
-    <path d="M${x1}L${x2}" stroke="#4a4a52" stroke-dasharray="3 4"/>
-    ${mono(x2[0] - 40, x2[1] + 14, "× off path", "#6b6b74", 9)}
-    <path d="M${a}L${b}L${c}" stroke="#ff6b4a" stroke-width="2" fill="none" class="flow"/>
-    ${[a, b, c].map((q, i) => `<circle cx="${q[0]}" cy="${q[1]}" r="${i === 2 ? 5 : 4}" fill="${i === 2 ? "#ff6b4a" : "#f4f4f5"}"/>`).join("")}`;
+    <path d="M${x1}L${x2}" stroke="#a1a1aa" stroke-dasharray="3 4"/>
+    ${mono(x2[0] - 40, x2[1] + 14, "× off path", "#71717a", 9)}
+    <path d="M${a}L${b}L${c}" stroke="#c2410c" stroke-width="2" fill="none" class="flow"/>
+    ${[a, b, c].map((q, i) => `<circle cx="${q[0]}" cy="${q[1]}" r="${i === 2 ? 5 : 4}" fill="${i === 2 ? "#c2410c" : "#18181b"}"/>`).join("")}`;
   // 0.2: hypotheses weighed: evidence for grows left, against grows right
   const bars = (y, label, pro, con, hot) => `
-    ${mono(20, y - 6, label, hot ? "#f4f4f5" : "#a1a1aa", 10)}
-    <rect x="20" y="${y}" width="200" height="10" rx="3" fill="#18181d"/>
-    <rect x="${120 - pro}" y="${y}" width="${pro}" height="10" rx="3" fill="${hot ? "#ff6b4a" : "#4b4b55"}"><animate attributeName="width" values="0;${pro};${pro}" keyTimes="0;.4;1" dur="5s" repeatCount="indefinite"/><animate attributeName="x" values="120;${120 - pro};${120 - pro}" keyTimes="0;.4;1" dur="5s" repeatCount="indefinite"/></rect>
-    <rect x="120" y="${y}" width="${con}" height="10" rx="3" fill="#33333b"><animate attributeName="width" values="0;${con};${con}" keyTimes="0;.4;1" dur="5s" repeatCount="indefinite"/></rect>`;
+    ${mono(20, y - 6, label, hot ? "#18181b" : "#52525b", 10)}
+    <rect x="20" y="${y}" width="200" height="10" rx="3" fill="#ececee"/>
+    <rect x="${120 - pro}" y="${y}" width="${pro}" height="10" rx="3" fill="${hot ? "#c2410c" : "#a1a1aa"}"><animate attributeName="width" values="0;${pro};${pro}" keyTimes="0;.4;1" dur="5s" repeatCount="indefinite"/><animate attributeName="x" values="120;${120 - pro};${120 - pro}" keyTimes="0;.4;1" dur="5s" repeatCount="indefinite"/></rect>
+    <rect x="120" y="${y}" width="${con}" height="10" rx="3" fill="#d4d4d8"><animate attributeName="width" values="0;${con};${con}" keyTimes="0;.4;1" dur="5s" repeatCount="indefinite"/></rect>`;
   $("#fig2").innerHTML = `
-    <line x1="120" y1="12" x2="120" y2="140" stroke="#2c2c34" stroke-dasharray="2 3"/>
-    ${mono(114, 10, "for", "#6ee7b7", 8, "end")}${mono(126, 10, "against")}
+    <line x1="120" y1="12" x2="120" y2="140" stroke="#d4d4d8" stroke-dasharray="2 3"/>
+    ${mono(114, 10, "for", "#2b7448", 8, "end")}${mono(126, 10, "against")}
     ${bars(36, "D-5201 · 0.96 · leads", 92, 8, true)}${bars(80, "C-5101 · 0.63", 50, 44)}${bars(124, "F-5202 · 0.11 · its experiment clears it", 10, 60)}`;
   // 0.3: the graph and its copy; on the copy the fix clears the two alerts, again and again
   const dots = [[-24, -18], [10, -26], [22, 8], [-8, 16], [-30, 24]], O3 = [120, 80];
   const g = (z, copy) => dots.map(([x, y], i) => {
     const [cx, cy] = iso(x, y, z, ...O3), hot = i < 2;
-    return `<circle cx="${cx}" cy="${cy}" r="4" fill="${hot ? "#ff6b4a" : "#a1a1aa"}">${copy && hot ? '<animate attributeName="fill" values="#ff6b4a;#ff6b4a;#6ee7b7;#6ee7b7;#ff6b4a" keyTimes="0;.35;.5;.9;1" dur="4s" repeatCount="indefinite"/>' : ""}</circle>`;
+    return `<circle cx="${cx}" cy="${cy}" r="4" fill="${hot ? "#c2410c" : "#52525b"}">${copy && hot ? '<animate attributeName="fill" values="#c2410c;#c2410c;#2b7448;#2b7448;#c2410c" keyTimes="0;.35;.5;.9;1" dur="4s" repeatCount="indefinite"/>' : ""}</circle>`;
   }).join("");
   $("#fig3").innerHTML = `
-    <path d="${plane(-14, ...O3)}" fill="rgba(255,255,255,.015)" stroke="#2c2c34"/>
-    <path d="${plane(34, ...O3)}" fill="rgba(255,107,74,.04)" stroke="#ff6b4a" stroke-dasharray="4 4"/>
-    <path d="M${iso(-24, -18, -14, ...O3)}L${iso(-24, -18, 34, ...O3)}" stroke="#2c2c34" stroke-dasharray="2 3"/>
+    <path d="${plane(-14, ...O3)}" fill="rgba(0, 0, 0, .015)" stroke="#d4d4d8"/>
+    <path d="${plane(34, ...O3)}" fill="rgba(194, 65, 12, .04)" stroke="#c2410c" stroke-dasharray="4 4"/>
+    <path d="M${iso(-24, -18, -14, ...O3)}L${iso(-24, -18, 34, ...O3)}" stroke="#d4d4d8" stroke-dasharray="2 3"/>
     ${g(-14, false)}${g(34, true)}
-    ${mono(196, iso(46, 46, 34, ...O3)[1] - 26, "GRAPH.COPY", "#ff6b4a")}${mono(196, iso(46, 46, -14, ...O3)[1] - 26, "real graph")}`;
+    ${mono(196, iso(46, 46, 34, ...O3)[1] - 26, "GRAPH.COPY", "#c2410c")}${mono(196, iso(46, 46, -14, ...O3)[1] - 26, "real graph")}`;
 }
 
 // ---- where it sits: inputs on raised tiles, the graph on a plate, the agents above it, proof going out ------------
@@ -183,13 +183,13 @@ const mono = (x, y, t, fill = "#6b6b74", size = 8, anchor = "start") => `<text x
   ];
   // icons in a 40×40 square centred on 0, drawn onto the tile's top face
   const ICON = {
-    alert: '<path d="M-14 4 L-6 4 L-2 -8 L3 10 L7 0 L13 0"/><circle cx="13" cy="-8" r="2.5" fill="#ff6b4a" stroke="none"/>',
+    alert: '<path d="M-14 4 L-6 4 L-2 -8 L3 10 L7 0 L13 0"/><circle cx="13" cy="-8" r="2.5" fill="#c2410c" stroke="none"/>',
     branch: '<circle cx="-10" cy="-10" r="3"/><circle cx="-10" cy="10" r="3"/><circle cx="10" cy="-2" r="3"/><path d="M-10 -7 L-10 7 M-10 -2 C -10 -2, 0 -2, 7 -2"/>',
     pods: '<rect x="-13" y="-13" width="11" height="11"/><rect x="2" y="-13" width="11" height="11"/><rect x="-13" y="2" width="11" height="11"/><rect x="2" y="2" width="11" height="11"/>',
     person: '<circle cx="0" cy="-6" r="5"/><path d="M-11 12 C -11 2, 11 2, 11 12"/>',
     clock: '<circle cx="0" cy="0" r="12"/><path d="M0 -7 L0 0 L6 4"/>',
     bars: '<path d="M-12 12 L-12 2 M-4 12 L-4 -6 M4 12 L4 -1 M12 12 L12 -11"/>',
-    check: '<rect x="-14" y="-7" width="28" height="14" rx="7"/><circle cx="7" cy="0" r="4" fill="#6ee7b7" stroke="none"/>',
+    check: '<rect x="-14" y="-7" width="28" height="14" rx="7"/><circle cx="7" cy="0" r="4" fill="#2b7448" stroke="none"/>',
     bell: '<path d="M-9 6 L-9 -2 C -9 -12, 9 -12, 9 -2 L9 6 L12 9 L-12 9 Z"/><path d="M-3 12 L3 12"/>',
     doc: '<path d="M-10 -13 L6 -13 L11 -8 L11 13 L-10 13 Z"/><path d="M-5 -4 L6 -4 M-5 2 L6 2 M-5 8 L2 8"/>',
     plug: '<path d="M-12 -6 L-4 -6 L-4 6 L-12 6 Z M-4 0 L4 0 M4 -9 L12 -9 L12 9 L4 9 Z"/>',
@@ -200,60 +200,60 @@ const mono = (x, y, t, fill = "#6b6b74", size = 8, anchor = "start") => `<text x
     <path d="M${x - w} ${y} L${x} ${y + hh} L${x} ${y + hh + t} L${x - w} ${y + t} Z" fill="${side}" stroke="${stroke}" stroke-width=".8"/>
     <path d="M${x + w} ${y} L${x} ${y + hh} L${x} ${y + hh + t} L${x + w} ${y + t} Z" fill="${side}" stroke="${stroke}" stroke-width=".8" opacity=".85"/>
     <path class="face" d="M${x} ${y - hh} L${x + w} ${y} L${x} ${y + hh} L${x - w} ${y} Z" fill="${top}" stroke="${stroke}" stroke-width="1"/>`;
-  const tile = (x, y, icon) => `${slab(x, y, 10, "#141418", "#0c0c0f", "#34343d")}
-    <path d="M${x} ${y - Hh + 6} L${x + W - 10} ${y} L${x} ${y + Hh - 6} L${x - W + 10} ${y} Z" fill="none" stroke="#24242b"/>
-    <g transform="${F(x, y)}" fill="none" stroke="#d4d4d8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"><g transform="scale(.55)">${ICON[icon]}</g></g>`;
+  const tile = (x, y, icon) => `${slab(x, y, 10, "#ffffff", "#f4f4f5", "#c4c4cc")}
+    <path d="M${x} ${y - Hh + 6} L${x + W - 10} ${y} L${x} ${y + Hh - 6} L${x - W + 10} ${y} Z" fill="none" stroke="#e4e4e7"/>
+    <g transform="${F(x, y)}" fill="none" stroke="#3f3f46" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"><g transform="scale(.55)">${ICON[icon]}</g></g>`;
   const label = (x, y, t, sub, end) => `
-    <text x="${x}" y="${y - 3}" text-anchor="${end ? "end" : "start"}" fill="#f4f4f5" font-size="17" font-weight="500" font-family="Inter">${esc(t)}</text>
-    <text x="${x}" y="${y + 18}" text-anchor="${end ? "end" : "start"}" fill="#8b8b94" font-size="13" font-family="Inter">${esc(sub)}</text>`;
-  const caps = (x, y, t, anchor = "start", fill = "#8b8b94", size = 12) => `<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${fill}" font-size="${size}" letter-spacing="2.4" font-family="IBM Plex Mono">${t}</text>`;
+    <text x="${x}" y="${y - 3}" text-anchor="${end ? "end" : "start"}" fill="#18181b" font-size="17" font-weight="500" font-family="Inter">${esc(t)}</text>
+    <text x="${x}" y="${y + 18}" text-anchor="${end ? "end" : "start"}" fill="#71717a" font-size="13" font-family="Inter">${esc(sub)}</text>`;
+  const caps = (x, y, t, anchor = "start", fill = "#71717a", size = 12) => `<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${fill}" font-size="${size}" letter-spacing="2.4" font-family="IBM Plex Mono">${t}</text>`;
   const diamond = (path, color, dur, begin = 0, rev = false) => `<path d="M0 -4 L6 0 L0 4 L-6 0 Z" fill="${color}"><animateMotion dur="${dur}s" begin="${begin}s" repeatCount="indefinite" rotate="0"${rev ? ' keyPoints="1;0" keyTimes="0;1" calcMode="linear"' : ""}><mpath href="#${path}"/></animateMotion></path>`;
 
   const svg = $("#sits");
-  let h = `<defs><pattern id="isogrid" width="56" height="32.3" patternUnits="userSpaceOnUse"><path d="M0 0 L56 32.3 M56 0 L0 32.3" stroke="#18181d" stroke-width="1"/></pattern>
+  let h = `<defs><pattern id="isogrid" width="56" height="32.3" patternUnits="userSpaceOnUse"><path d="M0 0 L56 32.3 M56 0 L0 32.3" stroke="#ececee" stroke-width="1"/></pattern>
     <radialGradient id="plateglow"><stop offset="0" stop-color="#7c6cf6" stop-opacity=".22"/><stop offset="1" stop-color="#7c6cf6" stop-opacity="0"/></radialGradient></defs>
     <rect width="1000" height="620" fill="url(#isogrid)"/>`;
   // the graph plate
   const PX = 500, PY = 400, PW = 160, PH = 92;
   const plate = (y, top, stroke, t) => `
-    <path d="M${PX - PW} ${y} L${PX} ${y + PH} L${PX} ${y + PH + t} L${PX - PW} ${y + t} Z" fill="#0b0b0e" stroke="${stroke}" stroke-width="1"/>
-    <path d="M${PX + PW} ${y} L${PX} ${y + PH} L${PX} ${y + PH + t} L${PX + PW} ${y + t} Z" fill="#0b0b0e" stroke="${stroke}" stroke-width="1"/>
+    <path d="M${PX - PW} ${y} L${PX} ${y + PH} L${PX} ${y + PH + t} L${PX - PW} ${y + t} Z" fill="#ffffff" stroke="${stroke}" stroke-width="1"/>
+    <path d="M${PX + PW} ${y} L${PX} ${y + PH} L${PX} ${y + PH + t} L${PX + PW} ${y + t} Z" fill="#ffffff" stroke="${stroke}" stroke-width="1"/>
     <path d="M${PX} ${y - PH} L${PX + PW} ${y} L${PX} ${y + PH} L${PX - PW} ${y} Z" fill="${top}" stroke="${stroke}" stroke-width="1.4"/>`;
   h += `<ellipse cx="${PX}" cy="${PY + 10}" rx="240" ry="130" fill="url(#plateglow)"/>`;
   // flows in: from each input tile to a point along the plate's upper-left edge
   const INX = 250, INY = (i) => 112 + i * 78, OUTX = 760, OUTY = (i) => 150 + i * 98;
   IN.forEach((_, i) => {
     const t = (i + 0.5) / IN.length, tx = PX - PW + PW * t, ty = PY - PH * t;
-    h += `<path id="fin${i}" class="wire" data-for="in${i}" d="M${INX + W} ${INY(i)} C ${INX + W + 90} ${INY(i)}, ${tx - 90} ${ty + 30}, ${tx} ${ty}" fill="none" stroke="#5b5b66" stroke-dasharray="3 5"/>`;
-    h += diamond(`fin${i}`, i % 3 === 0 ? "#ff6b4a" : "#e4e4e7", 4 + i * 0.4, -i * 0.7);
+    h += `<path id="fin${i}" class="wire" data-for="in${i}" d="M${INX + W} ${INY(i)} C ${INX + W + 90} ${INY(i)}, ${tx - 90} ${ty + 30}, ${tx} ${ty}" fill="none" stroke="#71717a" stroke-dasharray="3 5"/>`;
+    h += diamond(`fin${i}`, i % 3 === 0 ? "#c2410c" : "#27272a", 4 + i * 0.4, -i * 0.7);
   });
-  h += plate(PY + 20, "#0e0e12", "#2c2c34", 12) + plate(PY, "#121218", "#7c6cf6", 14);
+  h += plate(PY + 20, "#ffffff", "#d4d4d8", 12) + plate(PY, "#f4f4f5", "#7c6cf6", 14);
   // a small graph on the plate, drawn on its face
   const nodes = [[-48, -10], [-14, -34], [22, -40], [-4, 2], [36, -2], [-30, 30], [18, 34]];
   const edges = [[0, 1], [1, 2], [1, 3], [3, 4], [2, 4], [3, 5], [3, 6], [4, 6]];
   const hot = new Set(["1-3", "3-6"]);
   h += `<g transform="matrix(${0.866 * 1.55},${0.5 * 1.55},${-0.866 * 1.55},${0.5 * 1.55},${PX},${PY})">
-    ${edges.map(([a, b]) => `<line x1="${nodes[a][0]}" y1="${nodes[a][1]}" x2="${nodes[b][0]}" y2="${nodes[b][1]}" stroke="${hot.has(`${a}-${b}`) ? "#6ee7b7" : "#6b6b74"}" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`).join("")}
-    ${nodes.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${i === 1 ? 5 : 3.6}" fill="${i === 1 ? "#ff6b4a" : "#0b0b0e"}" stroke="${i === 1 ? "#ff6b4a" : "#d4d4d8"}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>`).join("")}</g>`;
+    ${edges.map(([a, b]) => `<line x1="${nodes[a][0]}" y1="${nodes[a][1]}" x2="${nodes[b][0]}" y2="${nodes[b][1]}" stroke="${hot.has(`${a}-${b}`) ? "#2b7448" : "#71717a"}" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`).join("")}
+    ${nodes.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${i === 1 ? 5 : 3.6}" fill="${i === 1 ? "#c2410c" : "#ffffff"}" stroke="${i === 1 ? "#c2410c" : "#3f3f46"}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>`).join("")}</g>`;
   h += `<g class="part" data-id="core" tabindex="0" role="button" aria-label="FalkorDB graph"><path d="M${PX} ${PY - PH} L${PX + PW} ${PY} L${PX} ${PY + PH} L${PX - PW} ${PY} Z" fill="transparent"/></g>`;
   // the agents plate and its two links to the graph
   const AX = 500, AY = 168;
-  h += `<path id="fhyp" d="M${AX - 22} ${AY + 40} L${AX - 22} ${PY - PH + 14}" stroke="#5b5b66" stroke-dasharray="3 5" fill="none"/>
-    <path id="fver" d="M${AX + 22} ${PY - PH + 14} L${AX + 22} ${AY + 40}" stroke="#5b5b66" stroke-dasharray="3 5" fill="none"/>
-    ${diamond("fhyp", "#e4e4e7", 2.6)}${diamond("fver", "#8b7cf6", 2.6, -1.3)}
+  h += `<path id="fhyp" d="M${AX - 22} ${AY + 40} L${AX - 22} ${PY - PH + 14}" stroke="#71717a" stroke-dasharray="3 5" fill="none"/>
+    <path id="fver" d="M${AX + 22} ${PY - PH + 14} L${AX + 22} ${AY + 40}" stroke="#71717a" stroke-dasharray="3 5" fill="none"/>
+    ${diamond("fhyp", "#27272a", 2.6)}${diamond("fver", "#8b7cf6", 2.6, -1.3)}
     ${caps(AX - 34, 268, "HYPOTHESES", "end")}${caps(AX + 34, 268, "VERDICTS")}`;
   h += `<g class="part" data-id="agents" tabindex="0" role="button" aria-label="Hypocenter agents">
-    ${slab(AX, AY, 12, "#121216", "#0b0b0e", "#3a3a44", W * 1.9, Hh * 1.9)}
-    ${[[-34, 0, "#a1a1aa"], [0, -14, "#a1a1aa"], [32, 2, "#6ee7b7"]].map(([dx, dy, c]) => {
+    ${slab(AX, AY, 12, "#ececee", "#ffffff", "#c4c4cc", W * 1.9, Hh * 1.9)}
+    ${[[-34, 0, "#52525b"], [0, -14, "#52525b"], [32, 2, "#2b7448"]].map(([dx, dy, c]) => {
       const x = AX + dx, y = AY + dy - 8;
-      return `<path d="M${x} ${y - 9} L${x + 11} ${y - 3} L${x} ${y + 3} L${x - 11} ${y - 3} Z M${x - 11} ${y - 3} L${x - 11} ${y + 9} L${x} ${y + 15} L${x + 11} ${y + 9} L${x + 11} ${y - 3} M${x} ${y + 3} L${x} ${y + 15}" fill="#0e0e12" stroke="${c}" stroke-width="1.3" stroke-linejoin="round"/>`;
+      return `<path d="M${x} ${y - 9} L${x + 11} ${y - 3} L${x} ${y + 3} L${x - 11} ${y - 3} Z M${x - 11} ${y - 3} L${x - 11} ${y + 9} L${x} ${y + 15} L${x + 11} ${y + 9} L${x + 11} ${y - 3} M${x} ${y + 3} L${x} ${y + 15}" fill="#ffffff" stroke="${c}" stroke-width="1.3" stroke-linejoin="round"/>`;
     }).join("")}
-    <text x="${AX}" y="${AY - 104}" text-anchor="middle" fill="#f4f4f5" font-size="19" font-weight="500" font-family="Inter">Hypocenter agents</text>
+    <text x="${AX}" y="${AY - 104}" text-anchor="middle" fill="#18181b" font-size="19" font-weight="500" font-family="Inter">Hypocenter agents</text>
     ${caps(AX, AY - 80, "TRIAGE · INVESTIGATE · SKEPTIC · RESPOND", "middle")}</g>`;
   // flows out: from the agents plate to each output tile
   OUT.forEach((_, i) => {
-    h += `<path id="fout${i}" class="wire" data-for="out${i}" d="M${AX + W * 1.9} ${AY} C ${AX + W * 1.9 + 110} ${AY}, ${OUTX - W - 120} ${OUTY(i)}, ${OUTX - W} ${OUTY(i)}" fill="none" stroke="#5b5b66" stroke-dasharray="3 5"/>`;
-    h += diamond(`fout${i}`, "#6ee7b7", 3.4 + i * 0.4, -i * 0.8);
+    h += `<path id="fout${i}" class="wire" data-for="out${i}" d="M${AX + W * 1.9} ${AY} C ${AX + W * 1.9 + 110} ${AY}, ${OUTX - W - 120} ${OUTY(i)}, ${OUTX - W} ${OUTY(i)}" fill="none" stroke="#71717a" stroke-dasharray="3 5"/>`;
+    h += diamond(`fout${i}`, "#2b7448", 3.4 + i * 0.4, -i * 0.8);
   });
   IN.forEach(([t, sub, icon], i) => {
     h += `<g class="part" data-id="in${i}" tabindex="0" role="button" aria-label="${esc(t)}">${tile(INX, INY(i), icon)}${label(INX - W - 22, INY(i), t, sub, true)}</g>`;
@@ -261,9 +261,9 @@ const mono = (x, y, t, fill = "#6b6b74", size = 8, anchor = "start") => `<text x
   OUT.forEach(([t, sub, icon], i) => {
     h += `<g class="part" data-id="out${i}" tabindex="0" role="button" aria-label="${esc(t)}">${tile(OUTX, OUTY(i), icon)}${label(OUTX + W + 22, OUTY(i), t, sub)}</g>`;
   });
-  h += caps(30, 36, "EVIDENCE IN", "start", "#6b6b74", 11) + caps(970, 36, "PROOF OUT", "end", "#6b6b74", 11);
+  h += caps(30, 36, "EVIDENCE IN", "start", "#71717a", 11) + caps(970, 36, "PROOF OUT", "end", "#71717a", 11);
   h += `<circle cx="${PX + 190}" cy="${PY + 98}" r="5" fill="#8b7cf6"/>
-    <text x="${PX + 204}" y="${PY + 104}" fill="#f4f4f5" font-size="20" font-weight="500" font-family="Inter">FalkorDB graph</text>
+    <text x="${PX + 204}" y="${PY + 104}" fill="#18181b" font-size="20" font-weight="500" font-family="Inter">FalkorDB graph</text>
     ${caps(PX + 204, PY + 132, "ONE GRAPH PER TENANT")}${caps(PX + 204, PY + 154, "PATHS · COPIES · CAUSED_BY")}${caps(PX + 204, PY + 176, "MEMORY ON THE NODES")}`;
   svg.innerHTML = h;
 
@@ -364,18 +364,18 @@ CREATE (i)-[:TAUGHT]->(:Lesson {text: $lesson, at: $at})` },
   };
   const svg = $("#story");
   const node = (k) => { const [x, y, t, kind] = N[k]; return `
-    <g class="n" id="n-${k}"><rect x="${x - 60}" y="${y - 18}" width="120" height="36" rx="10" fill="#111115" stroke="#2c2c34"/>
-    <text x="${x}" y="${y + 5}" text-anchor="middle" fill="#a1a1aa" font-size="13.5" font-weight="500" font-family="IBM Plex Mono">${t}</text>
-    ${kind ? mono(x, y - 25, kind, "#5b5b66", 9.5, "middle") : ""}</g>`; };
-  const edge = (id, d, label, lx, ly, anchor = "middle") => `<path class="e" id="e-${id}" d="${d}" fill="none" stroke="#2c2c34" stroke-width="1.4" marker-end="url(#arr)"/>${label ? `<text class="x" id="t-${id}" x="${lx}" y="${ly}" text-anchor="${anchor}" fill="#4b4b55" font-size="10" font-family="IBM Plex Mono">${label}</text>` : ""}`;
-  const badge = (id, x, y, text) => `<g class="x" id="b-${id}"><rect x="${x}" y="${y}" width="${text.length * 6.6 + 16}" height="20" rx="10" fill="#24110b" stroke="#ff6b4a" stroke-opacity=".55"/>${mono(x + 8, y + 14, text, "#ff9a80", 10.5)}</g>`;
-  const note = (id, x, y, text, color = "#6b6b74", anchor = "middle") => `<text class="x" id="${id}" x="${x}" y="${y}" text-anchor="${anchor}" fill="${color}" font-size="11" font-family="IBM Plex Mono">${text}</text>`;
+    <g class="n" id="n-${k}"><rect x="${x - 60}" y="${y - 18}" width="120" height="36" rx="10" fill="#ffffff" stroke="#d4d4d8"/>
+    <text x="${x}" y="${y + 5}" text-anchor="middle" fill="#52525b" font-size="13.5" font-weight="500" font-family="IBM Plex Mono">${t}</text>
+    ${kind ? mono(x, y - 25, kind, "#71717a", 9.5, "middle") : ""}</g>`; };
+  const edge = (id, d, label, lx, ly, anchor = "middle") => `<path class="e" id="e-${id}" d="${d}" fill="none" stroke="#d4d4d8" stroke-width="1.4" marker-end="url(#arr)"/>${label ? `<text class="x" id="t-${id}" x="${lx}" y="${ly}" text-anchor="${anchor}" fill="#a1a1aa" font-size="10" font-family="IBM Plex Mono">${label}</text>` : ""}`;
+  const badge = (id, x, y, text) => `<g class="x" id="b-${id}"><rect x="${x}" y="${y}" width="${text.length * 6.6 + 16}" height="20" rx="10" fill="#fde4d8" stroke="#c2410c" stroke-opacity=".55"/>${mono(x + 8, y + 14, text, "#ea580c", 10.5)}</g>`;
+  const note = (id, x, y, text, color = "#71717a", anchor = "middle") => `<text class="x" id="${id}" x="${x}" y="${y}" text-anchor="${anchor}" fill="${color}" font-size="11" font-family="IBM Plex Mono">${text}</text>`;
   svg.setAttribute("viewBox", "0 0 600 470");
   svg.innerHTML = `
     <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="context-stroke"/></marker></defs>
-    ${mono(86, 18, "CHANGES", "#6b6b74", 10.5, "middle")}${mono(300, 18, "SERVICES", "#6b6b74", 10.5, "middle")}${mono(508, 18, "SYMPTOM", "#6b6b74", 10.5, "middle")}
-    <rect class="x" id="copy" x="12" y="120" width="576" height="338" rx="16" fill="rgba(255,107,74,.035)" stroke="#ff6b4a" stroke-dasharray="5 5"/>
-    ${note("copy-t", 578, 140, "GRAPH.COPY · proof_7c1e", "#ff6b4a", "end")}
+    ${mono(86, 18, "CHANGES", "#71717a", 10.5, "middle")}${mono(300, 18, "SERVICES", "#71717a", 10.5, "middle")}${mono(508, 18, "SYMPTOM", "#71717a", 10.5, "middle")}
+    <rect class="x" id="copy" x="12" y="120" width="576" height="338" rx="16" fill="rgba(194, 65, 12, .035)" stroke="#c2410c" stroke-dasharray="5 5"/>
+    ${note("copy-t", 578, 140, "GRAPH.COPY · proof_7c1e", "#c2410c", "end")}
     ${edge("calls1", "M448 208 C 405 208, 405 158, 362 158", "CALLS", 405, 170)}
     ${edge("calls2", "M332 176 L332 268", "CALLS", 340, 226, "start")}
     ${edge("calls3", "M448 220 C 410 270, 420 410, 362 410", "via 4 hops", 424, 336, "start")}
@@ -390,25 +390,25 @@ CREATE (i)-[:TAUGHT]->(:Lesson {text: $lesson, at: $at})` },
     ${badge("auth", 202, 182, "A-9101 · 13:38")}
     ${note("pdb-a", 300, 446, "alerts belong to INC-301")}
     ${note("users-a", 270, 320, "no alert")}
-    ${note("s-d", 86, 192, "0.96 · leads", "#ff6b4a")}
+    ${note("s-d", 86, 192, "0.96 · leads", "#c2410c")}
     ${note("s-f", 86, 322, "0.53 · users quiet")}
     ${note("s-c", 86, 444, "0.63 · INC-301's")}
-    ${note("pred", 508, 282, "predicted: clears 2 of 2", "#6ee7b7")}`;
+    ${note("pred", 508, 282, "predicted: clears 2 of 2", "#2b7448")}`;
 
   const paint = (k, mode) => {
     const g = svg.querySelector(`#n-${k}`), r = g.querySelector("rect"), t = g.querySelector("text");
-    const C = { off: ["#111115", "#26262c", "#4b4b55", 0.45], idle: ["#111115", "#2c2c34", "#a1a1aa", 1], on: ["#16161b", "#5b5b64", "#f4f4f5", 1],
-      hot: ["#24110b", "#ff6b4a", "#f4f4f5", 1], ok: ["#0e231c", "#6ee7b7", "#6ee7b7", 1], hidden: ["#111115", "#2c2c34", "#a1a1aa", 0] }[mode];
+    const C = { off: ["#ffffff", "#d4d4d8", "#a1a1aa", 0.45], idle: ["#ffffff", "#d4d4d8", "#52525b", 1], on: ["#f4f4f5", "#71717a", "#18181b", 1],
+      hot: ["#fde4d8", "#c2410c", "#18181b", 1], ok: ["#e6f2ea", "#2b7448", "#2b7448", 1], hidden: ["#ffffff", "#d4d4d8", "#52525b", 0] }[mode];
     r.setAttribute("fill", C[0]); r.setAttribute("stroke", C[1]); t.setAttribute("fill", C[2]); g.style.opacity = C[3];
   };
   // an edge's mode; on the Prove step, the two edges the CAUSED_BY chain runs along are relabelled
   const line = (id, mode, label) => {
     const e = svg.querySelector(`#e-${id}`), t = svg.querySelector(`#t-${id}`);
-    const C = { hidden: ["#2c2c34", 0, 1.4], idle: ["#2c2c34", 1, 1.4], on: ["#5b5b64", 1, 1.6], hot: ["#ff6b4a", 1, 2.4], ok: ["#6ee7b7", 1, 1.8] }[mode];
+    const C = { hidden: ["#d4d4d8", 0, 1.4], idle: ["#d4d4d8", 1, 1.4], on: ["#71717a", 1, 1.6], hot: ["#c2410c", 1, 2.4], ok: ["#2b7448", 1, 1.8] }[mode];
     e.setAttribute("stroke", C[0]); e.style.opacity = C[1]; e.setAttribute("stroke-width", C[2]);
     if (t) {
       t.style.opacity = C[1];
-      t.setAttribute("fill", mode === "hot" ? "#ff6b4a" : mode === "ok" ? "#6ee7b7" : "#5b5b66");
+      t.setAttribute("fill", mode === "hot" ? "#c2410c" : mode === "ok" ? "#2b7448" : "#71717a");
       t.textContent = label || t.dataset.base || (t.dataset.base = t.textContent);
     }
   };
@@ -455,9 +455,6 @@ CREATE (i)-[:TAUGHT]->(:Lesson {text: $lesson, at: $at})` },
     ["Incident room", "./index.html?tenant=kestrel&incident=INC-302", "One incident, decided in the open.", "The failure path lit hop by hop, every suspect argued with evidence that cites the graph, eight checks that call the leader proven (or say why not), and the fix with its proof, waiting for a person."],
     ["On-call", "/oncall?tenant=kestrel", "Page the team that owns what broke.", "Who is on call now and next for every team, the rota behind it, and for each open incident who to page: the owners of the blamed service, not of the symptom."],
     ["Explore", "/explore?tenant=kestrel", "The whole graph, every label.", "Every node and edge of a tenant on one canvas. Filter by label, search, open any node to see its properties, neighbours and the Cypher behind the view."],
-    ["Break it", "/break", "Change one thing, watch the verdict move.", "Seven experiments, each on its own GRAPH.COPY: cut a call, move a deploy, lose an alert, say \"not the cause\". The real graph is never touched."],
-    ["Ship it?", "/preflight?tenant=kestrel&service=auth&kind=deploy", "Ask the graph before the change goes out.", "Ship, review or hold, with every reason: the open incident it would land in, what a change like it did there before, who would feel it if it breaks, and who should review it."],
-    ["Replay", "/replay?tenant=kestrel&incident=INC-302", "Watch the run, step by step.", "The investigation streamed as it runs: every tool call, the FalkorDB time it took, and the graph lighting up as the agents reach each service."],
   ];
   const tabs = $("#tour-tabs"), body = $("#tour-body");
   tabs.innerHTML = TOUR.map(([n], i) => `<button role="tab" aria-selected="${i === 0}" data-i="${i}">${esc(n)}</button>`).join("");
@@ -486,7 +483,7 @@ CREATE (i)-[:TAUGHT]->(:Lesson {text: $lesson, at: $at})` },
   for (const box of $$(".bars")) {
     const rows = JSON.parse(box.dataset.bars);
     const pair = box.classList.contains("pair");
-    if (pair) box.insertAdjacentHTML("beforebegin", '<div class="legend"><span><i style="background:#26262d"></i>AC@1</span><span><i style="background:#1b1b21"></i>Avg@5</span></div>');
+    if (pair) box.insertAdjacentHTML("beforebegin", '<div class="legend"><span><i style="background:#d4d4d8"></i>AC@1</span><span><i style="background:#e4e4e7"></i>Avg@5</span></div>');
     box.innerHTML = rows.map(([name, v, me, avg]) => `
       <div class="bar${me ? " me" : ""}"><span class="name">${esc(name)}</span><span class="rail">
         <span class="fill" data-w="${v}">${v.toFixed(2)}</span>${pair ? `<span class="fill alt" data-w="${avg}">${avg.toFixed(2)}</span>` : ""}</span></div>`).join("");
@@ -504,7 +501,7 @@ CREATE (i)-[:TAUGHT]->(:Lesson {text: $lesson, at: $at})` },
     $("#scenarios").innerHTML = sets.flat().map((i) => `
       <div class="sc"><span class="id">${esc(i.id)}</span>
         <div><div class="t">“${esc(i.title)}”</div><div class="m">${esc(i.tname)} · ${esc(i.severity)} · symptom <b>${esc(i.symptom)}</b></div></div>
-        <a class="btn sm" href="/replay?tenant=${encodeURIComponent(i.tenant)}&amp;incident=${encodeURIComponent(i.id)}&amp;play=1">Run</a></div>`).join("");
+        <a class="btn sm" href="./index.html?tenant=${encodeURIComponent(i.tenant)}&amp;incident=${encodeURIComponent(i.id)}">Run</a></div>`).join("");
   } catch { $("#scenarios").innerHTML = '<p class="empty">FalkorDB is offline, so there is nothing to run.</p>'; }
   try {
     const mem = await api("/api/kestrel/memory");

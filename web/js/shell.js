@@ -23,8 +23,7 @@ export function setTenant(t) {
 }
 
 const LINKS = [
-  ["/app", "Incidents"], ["/oncall", "On-call"], ["/explore", "Explore"], ["/break", "Break it"], ["/preflight", "Ship it?"], ["/replay", "Replay"],
-  ["/app?tab=memory", "Memory"], ["/app?tab=company", "Company brain"], ["/results", "Results"],
+  ["/app", "Incidents"], ["/oncall", "On-call"], ["/explore", "Explore"], ["/results", "Results"],
 ];
 const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 26 L13 6 L17 17 L21 11 L28 26"/></svg>';
 

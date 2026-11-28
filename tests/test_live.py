@@ -266,15 +266,17 @@ def test_boutique_owners_come_from_the_project():
 
 # --- theme -----------------------------------------------------------------------------------------------------------
 
-def test_graph_colours_come_from_the_theme_tokens():
+def test_one_light_theme_and_graph_colours_come_from_its_tokens():
     js = (ROOT / "web" / "js" / "graph.js").read_text()
     assert not re.findall(r"#[0-9a-fA-F]{3,6}\b|rgba?\(", js)
-    css = (ROOT / "web" / "styles.css").read_text()
-    dark = set(re.findall(r"(--[a-z0-9-]+):", css.split("/* Light")[0]))
-    light_block = css.split(':root[data-theme="light"] {')[1].split("}")[0]
-    light = set(re.findall(r"(--[a-z0-9-]+):", light_block))
-    colours = {t for t in dark if t not in ("--mono", "--sans", "--serif")}
-    assert colours <= light, sorted(colours - light)
+    # one theme, light: a single :root holds every token, and nothing switches to dark
+    for name in ("styles.css", "site.css"):
+        css = (ROOT / "web" / name).read_text()
+        assert css.count(":root {") == 1 and "color-scheme: light;" in css, name
+        assert "prefers-color-scheme" not in css and "data-theme" not in css, name
+    used = set(re.findall(r'"(--[a-z0-9-]+)"', js))
+    root = (ROOT / "web" / "styles.css").read_text().split(":root {")[1].split("}")[0]
+    assert used <= set(re.findall(r"(--[a-z0-9-]+):", root)), sorted(used - set(re.findall(r"(--[a-z0-9-]+):", root)))
 
 
 def test_a_failure_that_climbs_joins_the_open_incident(fresh):

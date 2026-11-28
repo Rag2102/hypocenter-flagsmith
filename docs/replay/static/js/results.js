@@ -39,7 +39,7 @@ function kpis() {
 function heat() {
   const R = D.rcaeval;
   const rows = [...R.methods].sort((a, b) => (isMe(b.name) - isMe(a.name)) || (b.cells.at(-1)[metric] ?? 0) - (a.cells.at(-1)[metric] ?? 0));
-  const shade = (v) => (v == null ? "" : `background: rgba(255,107,74,${(0.06 + 0.62 * v * v).toFixed(3)})`);
+  const shade = (v) => (v == null ? "" : `background: rgba(194, 65, 12, ${(0.06 + 0.62 * v * v).toFixed(3)})`);
   $("#heat").innerHTML = `<thead><tr><th>method</th>${R.datasets.map((d, i) => `<th>${esc(d)}<small>${R.sizes[i]} cases</small></th>`).join("")}</tr></thead><tbody>
     ${rows.map((m) => `<tr class="${m.name === "Hypocenter (metrics)" ? "me" : ""}"><td>${esc(nice(m.name))}</td>${m.cells.map((c, i) => {
       const v = c[metric];
@@ -91,7 +91,7 @@ function planted() {
   $("#conf").innerHTML = D.confidence.map((c) => `
     <div class="cf"><span class="lab ${c.label}">${c.label}</span><span class="track"><i data-w="${c.right}%" style="background:${col[c.label]};opacity:.75"></i><span>${c.cases} cases</span></span><span class="v">${c.right}%</span></div>`).join("");
   grow($("#conf"));
-  const shade = (v) => (v == null ? "" : `background: rgba(110,231,183,${(0.04 + 0.55 * Math.pow(v / 100, 3)).toFixed(3)})`);
+  const shade = (v) => (v == null ? "" : `background: rgba(43, 116, 72, ${(0.04 + 0.55 * Math.pow(v / 100, 3)).toFixed(3)})`);
   $("#kinds").innerHTML = `<thead><tr><th>top-1 by kind · seed 7</th>${S.kinds.map((k) => `<th>${esc(k)}</th>`).join("")}</tr></thead><tbody>
     ${S.rows.map((r) => `<tr class="${/^Hypocenter/.test(r.name) ? "me" : ""}"><td>${esc(r.name)}</td>${r.values.map((v) => `<td class="c" style="${shade(v)}">${v == null ? "–" : `${v}%`}</td>`).join("")}</tr>`).join("")}</tbody>`;
 }
@@ -188,7 +188,7 @@ function toc() {
   try { D = await api("/api/results"); }
   catch (e) { $("#kpis").innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
   kpis(); heat(); says(); held(); planted(); learning(); scale(); toc();
-  $("#breakline").textContent = `${D.experiments} one-line changes, each judged on its own GRAPH.COPY.`;
+  if ($("#breakline")) $("#breakline").textContent = `${D.experiments} one-line changes, each judged on its own GRAPH.COPY.`;
   $$("#metric button").forEach((b) => b.onclick = () => {
     metric = +b.dataset.m;
     $$("#metric button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
