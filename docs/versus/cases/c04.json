@@ -1,0 +1,105 @@
+{
+ "incident": "web errors above 5%, paging now",
+ "now": "2026-11-28T11:36:55Z",
+ "call_graph": [
+  "web -> search-api",
+  "search-api -> ranking",
+  "search-api -> index-db"
+ ],
+ "flag_changes": [
+  {
+   "flag": "search_ranker",
+   "service_that_reads_it": "search-api",
+   "at": "2026-11-28T11:21:55Z",
+   "change": "Flagsmith experiment started: v2 for 20%, lower-is-better metric search_error"
+  },
+  {
+   "flag": "results_grid",
+   "service_that_reads_it": "web",
+   "at": "2026-11-28T11:22:55Z",
+   "change": "Flagsmith experiment started: v2 for 50%, lower-is-better metric search_error"
+  }
+ ],
+ "alerts": [
+  {
+   "service": "search-api",
+   "starts_at": "2026-11-28T11:23:25Z",
+   "summary": "search-api 5xx above 5%"
+  },
+  {
+   "service": "web",
+   "starts_at": "2026-11-28T11:23:45Z",
+   "summary": "web 5xx above 5%"
+  }
+ ],
+ "experiment_results": {
+  "search_ranker": {
+   "split": {
+    "v2": 0.2,
+    "control": 0.8
+   },
+   "flagsmith_results_payload": {
+    "metrics": [
+     {
+      "metric_id": 1,
+      "variants": {
+       "control": {
+        "n": 1902,
+        "sum": 10,
+        "sum_squares": 10
+       },
+       "v2": {
+        "n": 481,
+        "sum": 93,
+        "sum_squares": 93
+       }
+      },
+      "inference": {
+       "v2": {
+        "lift": 35.77463617463618,
+        "ci_low": 12.063799879003039,
+        "ci_high": 59.485472470269315,
+        "chance_to_win": 0.0015523792011925552
+       }
+      }
+     }
+    ],
+    "srm_p_value": null
+   }
+  },
+  "results_grid": {
+   "split": {
+    "v2": 0.5,
+    "control": 0.5
+   },
+   "flagsmith_results_payload": {
+    "metrics": [
+     {
+      "metric_id": 1,
+      "variants": {
+       "control": {
+        "n": 1172,
+        "sum": 19,
+        "sum_squares": 19
+       },
+       "v2": {
+        "n": 1159,
+        "sum": 13,
+        "sum_squares": 13
+       }
+      },
+      "inference": {
+       "v2": {
+        "lift": -0.30811498115435254,
+        "ci_low": -0.793179622726109,
+        "ci_high": 0.1769496604174039,
+        "chance_to_win": 0.8934298763467987
+       }
+      }
+     }
+    ],
+    "srm_p_value": null
+   }
+  }
+ }
+}

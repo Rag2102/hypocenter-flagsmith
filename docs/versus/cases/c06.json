@@ -1,0 +1,95 @@
+{
+ "incident": "web errors above 5%, paging now",
+ "now": "2026-11-28T11:36:55Z",
+ "call_graph": [
+  "web -> search-api",
+  "search-api -> ranking",
+  "search-api -> index-db"
+ ],
+ "flag_changes": [
+  {
+   "flag": "results_grid",
+   "service_that_reads_it": "web",
+   "at": "2026-11-28T11:21:55Z",
+   "change": "Flagsmith experiment started: v2 for 10%, lower-is-better metric search_error"
+  },
+  {
+   "flag": "search_ranker",
+   "service_that_reads_it": "search-api",
+   "at": "2026-11-28T11:22:55Z",
+   "change": "Flagsmith experiment started: v2 for 20%, lower-is-better metric search_error"
+  }
+ ],
+ "alerts": [
+  {
+   "service": "web",
+   "starts_at": "2026-11-28T11:23:25Z",
+   "summary": "web 5xx above 5%"
+  }
+ ],
+ "experiment_results": {
+  "search_ranker": {
+   "split": {
+    "v2": 0.2,
+    "control": 0.8
+   },
+   "flagsmith_results_payload": {
+    "metrics": [
+     {
+      "metric_id": 1,
+      "variants": {
+       "control": {
+        "n": 1422,
+        "sum": 13,
+        "sum_squares": 13
+       },
+       "v2": {
+        "n": 374,
+        "sum": 4,
+        "sum_squares": 4
+       }
+      },
+      "inference": {
+       "v2": null
+      }
+     }
+    ],
+    "srm_p_value": null
+   }
+  },
+  "results_grid": {
+   "split": {
+    "v2": 0.1,
+    "control": 0.9
+   },
+   "flagsmith_results_payload": {
+    "metrics": [
+     {
+      "metric_id": 1,
+      "variants": {
+       "control": {
+        "n": 1656,
+        "sum": 17,
+        "sum_squares": 17
+       },
+       "v2": {
+        "n": 203,
+        "sum": 60,
+        "sum_squares": 60
+       }
+      },
+      "inference": {
+       "v2": {
+        "lift": 27.791654592871634,
+        "ci_low": 12.855812833893715,
+        "ci_high": 42.72749635184955,
+        "chance_to_win": 0.00013267284493334586
+       }
+      }
+     }
+    ],
+    "srm_p_value": null
+   }
+  }
+ }
+}

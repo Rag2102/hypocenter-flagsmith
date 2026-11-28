@@ -1,0 +1,110 @@
+{
+ "incident": "web errors above 5%, paging now",
+ "now": "2026-11-28T11:36:55Z",
+ "call_graph": [
+  "web -> search-api",
+  "search-api -> ranking",
+  "search-api -> index-db"
+ ],
+ "flag_changes": [
+  {
+   "flag": "search_ranker",
+   "service_that_reads_it": "search-api",
+   "at": "2026-11-28T11:21:55Z",
+   "change": "Flagsmith experiment started: v2 for 20%, lower-is-better metric search_error"
+  },
+  {
+   "flag": "results_grid",
+   "service_that_reads_it": "web",
+   "at": "2026-11-28T11:22:55Z",
+   "change": "Flagsmith experiment started: v2 for 50%, lower-is-better metric search_error"
+  }
+ ],
+ "alerts": [
+  {
+   "service": "index-db",
+   "starts_at": "2026-11-28T11:24:25Z",
+   "summary": "index-db 5xx above 5%"
+  },
+  {
+   "service": "search-api",
+   "starts_at": "2026-11-28T11:24:35Z",
+   "summary": "search-api 5xx above 5%"
+  },
+  {
+   "service": "web",
+   "starts_at": "2026-11-28T11:24:50Z",
+   "summary": "web 5xx above 5%"
+  }
+ ],
+ "experiment_results": {
+  "search_ranker": {
+   "split": {
+    "v2": 0.2,
+    "control": 0.8
+   },
+   "flagsmith_results_payload": {
+    "metrics": [
+     {
+      "metric_id": 1,
+      "variants": {
+       "control": {
+        "n": 1446,
+        "sum": 101,
+        "sum_squares": 101
+       },
+       "v2": {
+        "n": 340,
+        "sum": 21,
+        "sum_squares": 21
+       }
+      },
+      "inference": {
+       "v2": {
+        "lift": -0.11572510192195688,
+        "ci_low": -0.5185670093665168,
+        "ci_high": 0.28711680552260305,
+        "chance_to_win": 0.7132969579301631
+       }
+      }
+     }
+    ],
+    "srm_p_value": null
+   }
+  },
+  "results_grid": {
+   "split": {
+    "v2": 0.5,
+    "control": 0.5
+   },
+   "flagsmith_results_payload": {
+    "metrics": [
+     {
+      "metric_id": 1,
+      "variants": {
+       "control": {
+        "n": 864,
+        "sum": 42,
+        "sum_squares": 42
+       },
+       "v2": {
+        "n": 895,
+        "sum": 51,
+        "sum_squares": 51
+       }
+      },
+      "inference": {
+       "v2": {
+        "lift": 0.17222665602553874,
+        "ci_low": -0.29406036178266604,
+        "ci_high": 0.6385136738337436,
+        "chance_to_win": 0.23455509143455844
+       }
+      }
+     }
+    ],
+    "srm_p_value": null
+   }
+  }
+ }
+}

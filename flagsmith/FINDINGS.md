@@ -678,3 +678,32 @@ project and environment from connect.env.
 `FLAGSMITH_API_KEY_localhost_8000`; the generated setup line does that. And `flagsmith api` takes a JSON body on stdin
 (`--input -`), so an experiment's whole rollout goes through it. Test: `test_the_fix_and_its_undo_as_flagsmith_cli_commands`.
 
+## Against a fresh Claude agent, blind (28 Nov 2026)
+
+`make versus` (faultline/versus.py): 12 planted incidents on a four-service project. Two flags change a minute apart,
+each a Flagsmith experiment whose results come from simulated identities scored by Flagsmith's own `stats.py`; one is
+guilty, or neither is. The kinds: the harmless change is the newer one (4); the buggy flag is on the service users see
+(2); the data is still thin (2); something else broke while two flags rolled out (2); a variant with no key, so
+Flagsmith has control only (1); a variant whose failing users mostly never record their exposure (1).
+
+- **Claude:** a fresh agent per case, no tools, given the prompt in `docs/versus/prompt.md` and only the case's
+  evidence (`docs/versus/cases/`): the call graph, the flag change log, the alerts, and each experiment's results as
+  Flagsmith's API returns them. Answers: `docs/versus/claude.json`.
+- **Hypocenter:** its real pipeline on the same incident, in a fresh tenant: the changes, the verdicts as its sync
+  records them, the alerts through Alertmanager's format, its investigation and its nine checks.
+- **Scored** against the planted truth, kept apart in `data/versus/truth.json` (`make versus-score`):
+
+| | right | innocent flag named | held back |
+|---|---|---|---|
+| Hypocenter | **11** | 0 | 1 |
+| Claude | **10** | 0 | 2 |
+
+Read it plainly: given Flagsmith's own numbers, a capable model doesn't fall for the timing trap either (c01 to c06
+both right), and neither side named an innocent flag. The two differ on thin data (c07: Hypocenter named the flag on
+timing and the call path, and said so; Claude held back, reasoning that 1 failure in 22 couldn't explain the errors)
+and both held back where the experiment hid the failures (c12). Time: Hypocenter 0.2 s per incident from the alerts
+to a checked verdict, a fix proven on a graph copy and an approval waiting; Claude 6 to 14 s (median 7.8 s) with the
+evidence gathered for it, and an opinion, not a checked fix. Not measured: an agent gathering that evidence itself
+through Flagsmith's MCP server, which is slower still. Case c12 was meant to break the split; at this bug's strength only
+~31 failing users went missing, too few for the split check, and the case was left as generated rather than tuned.
+

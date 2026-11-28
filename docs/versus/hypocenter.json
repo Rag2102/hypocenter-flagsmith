@@ -1,0 +1,110 @@
+{
+ "c01": {
+  "id": "c01",
+  "flag": "search_ranker",
+  "proven": true,
+  "verdict": "confirmed",
+  "leading": "search_ranker",
+  "g9": "Flagsmith experiment on search_ranker: its users fail more: v2 users 8.8% vs 0.7% without it on search_error (n 330 and 1459; lift +1182%, 95% CI +273% to +2091%; chance it beats control 0.5%). The other flag changed then, results_grid, is cleared by its own experiment",
+  "seconds": 0.2
+ },
+ "c02": {
+  "id": "c02",
+  "flag": "search_ranker",
+  "proven": true,
+  "verdict": "confirmed",
+  "leading": "search_ranker",
+  "g9": "Flagsmith experiment on search_ranker: its users fail more: v2 users 38% vs 1.0% without it on search_error (n 100 and 1711; lift +3725%, 95% CI +1675% to +5774%; chance it beats control under 0.1%). The other flag changed then, results_grid, is cleared by its own experiment",
+  "seconds": 0.2
+ },
+ "c03": {
+  "id": "c03",
+  "flag": "search_ranker",
+  "proven": true,
+  "verdict": "confirmed",
+  "leading": "search_ranker",
+  "g9": "Flagsmith experiment (Flagsmith's counts; its engine gave no inference, so Hypocenter computed the chance) on search_ranker: its users fail more: v2 users 12% vs 0.8% without it on search_error (n 349 and 375; lift +1114%, 95% CI +386% to +4120%; chance it beats control under 0.1%). The other flag changed then, results_grid, is cleared by its own experiment",
+  "seconds": 0.19
+ },
+ "c04": {
+  "id": "c04",
+  "flag": "search_ranker",
+  "proven": true,
+  "verdict": "confirmed",
+  "leading": "search_ranker",
+  "g9": "Flagsmith experiment on search_ranker: its users fail more: v2 users 19% vs 0.5% without it on search_error (n 481 and 1902; lift +3577%, 95% CI +1206% to +5949%; chance it beats control 0.2%). The other flag changed then, results_grid, is cleared by its own experiment",
+  "seconds": 0.2
+ },
+ "c05": {
+  "id": "c05",
+  "flag": "results_grid",
+  "proven": true,
+  "verdict": "confirmed",
+  "leading": "results_grid",
+  "g9": "Flagsmith experiment on results_grid: its users fail more: v2 users 13% vs 0.7% without it on search_error (n 379 and 1392; lift +1700%, 95% CI +492% to +2907%; chance it beats control 0.3%). The other flag changed then, search_ranker, is cleared by its own experiment",
+  "seconds": 0.2
+ },
+ "c06": {
+  "id": "c06",
+  "flag": "results_grid",
+  "proven": true,
+  "verdict": "confirmed",
+  "leading": "results_grid",
+  "g9": "Flagsmith experiment on results_grid: its users fail more: v2 users 30% vs 1.0% without it on search_error (n 203 and 1656; lift +2779%, 95% CI +1286% to +4273%; chance it beats control under 0.1%). The other flag changed then, search_ranker, is cleared by its own experiment",
+  "seconds": 0.2
+ },
+ "c07": {
+  "id": "c07",
+  "flag": "search_ranker",
+  "proven": true,
+  "verdict": "confirmed",
+  "leading": "search_ranker",
+  "g9": "Flagsmith experiment on search_ranker has too few users to judge (22 and 306); timing and path evidence only. The other flag changed then, results_grid, is cleared by its own experiment",
+  "seconds": 0.19
+ },
+ "c08": {
+  "id": "c08",
+  "flag": "search_ranker",
+  "proven": true,
+  "verdict": "confirmed",
+  "leading": "search_ranker",
+  "g9": "Flagsmith experiment on search_ranker has too few users to judge (10 and 234); timing and path evidence only. The other flag changed then, results_grid, is cleared by its own experiment",
+  "seconds": 0.2
+ },
+ "c09": {
+  "id": "c09",
+  "flag": null,
+  "proven": true,
+  "verdict": "confirmed",
+  "leading": null,
+  "g9": "not a flag; the experiments clear F-9000, F-9001",
+  "seconds": 0.2
+ },
+ "c10": {
+  "id": "c10",
+  "flag": null,
+  "proven": true,
+  "verdict": "confirmed",
+  "leading": null,
+  "g9": "not a flag; the experiments clear F-9001, F-9000",
+  "seconds": 0.2
+ },
+ "c11": {
+  "id": "c11",
+  "flag": "search_ranker",
+  "proven": true,
+  "verdict": "confirmed",
+  "leading": "search_ranker",
+  "g9": "no experiment on search_ranker: timing and path evidence only",
+  "seconds": 0.2
+ },
+ "c12": {
+  "id": "c12",
+  "flag": null,
+  "proven": false,
+  "verdict": "not_confident",
+  "leading": "search_ranker",
+  "g9": "Flagsmith experiment (Flagsmith's counts; its engine gave no inference, so Hypocenter computed the chance) on search_ranker shows no difference: v2 users 0.6% vs 0.9% without it on search_error (n 327 and 1404; lift -17%, 95% CI -82% to +162%; chance it beats control 61%). The flag's users fail no more than the others, so it is cleared",
+  "seconds": 0.19
+ }
+}

@@ -1,0 +1,74 @@
+{
+ "c01": {
+  "flag": "search_ranker",
+  "confidence": 0.9,
+  "seconds": 5.9,
+  "reason": "search_ranker v2 started at 11:21:55 in search-api, and search-api began alerting 90s later. web, which sits upstream of it, alerted 20s after that. In Flagsmith, v2 fails far more often than control: 8.8% against 0.7%, with a lift of +11.8x, a 95% interval of +2.7x to +20.9x, and a 0.5% chance to win. results_grid v2 does slightly better than control, so it is not the cause."
+ },
+ "c02": {
+  "flag": "search_ranker",
+  "confidence": 0.75,
+  "seconds": 9.4,
+  "reason": "search_ranker v2 started 90s before the search-api alert, and the web alert came 20s after that, which fits the web -> search-api call graph. Flagsmith shows 38/100 v2 identities with failed searches against 17/1711 for control (lift about +37x, chance_to_win 0.0002), while results_grid v2 is no worse than its control (8/869 vs 11/891). One caveat: with only 5% exposure, an identity-level failure rate of 38% would on its own add only about 2-3% to the error rate, so something beyond this metric may also be contributing, but search_ranker is still the only flag with evidence against it."
+ },
+ "c03": {
+  "flag": "search_ranker",
+  "confidence": 0.9,
+  "seconds": 6.6,
+  "reason": "In search_ranker's experiment, v2 has 41 of 349 identities with failed searches (11.7%), against 3 of 375 in control (0.8%). That gap is too large to be chance even though Flagsmith gave no inference, while results_grid has 3 failures in each arm (no difference). The search-api alert started 90s after the search_ranker change and before the web alert, which fits web inheriting errors from search-api downstream."
+ },
+ "c04": {
+  "flag": "search_ranker",
+  "confidence": 0.93,
+  "seconds": 6.4,
+  "reason": "In the search_ranker experiment, about 19.3% of v2 identities had a failed search (93/481), against 0.5% for control (10/1902). Flagsmith's chance that v2 fails less is 0.0016, the search-api alert started 90s after the flag change, and web reads from search-api, so the web errors follow from it; results_grid v2 actually shows fewer failures than its control (13/1159 vs 19/1172)."
+ },
+ "c05": {
+  "flag": "results_grid",
+  "confidence": 0.9,
+  "seconds": 6.1,
+  "reason": "The results_grid v2 cohort fails far more often than control: 49 of 379 identities (12.9%) against 10 of 1392 (0.7%), with chance_to_win 0.003 and a credible interval entirely above zero. The flag is read by web, the alerting service, and its experiment started about 90 seconds before the 5xx alert; search_ranker v2 shows no rise (1 of 353 against 9 of 1437)."
+ },
+ "c06": {
+  "flag": "results_grid",
+  "confidence": 0.93,
+  "seconds": 6.4,
+  "reason": "results_grid v2 fails for 60 of 203 identities (29.6%), against 17 of 1656 (1.0%) on control. Flagsmith gives v2 a ~0.01% chance to win, with a lift CI of +12.9x to +42.7x. The flag is read by web, the alerting service, and its experiment started 90s before the web 5xx alert. search_ranker v2 runs at 1.07% vs 0.91% on control, which is no meaningful difference."
+ },
+ "c07": {
+  "flag": null,
+  "confidence": 0.7,
+  "seconds": 10.6,
+  "reason": "search_ranker v2 reaches only 5% of identities and fails 1 of 22 (about 4.5%), so it cannot push search-api errors above 5%; that would need nearly every v2 identity to fail. results_grid lives in web, which is upstream of search-api, so it cannot cause the search-api alert that fired first, and its v2 (2/161) is no worse than control (1/151). Neither flag explains the incident, so the cause is probably elsewhere, such as index-db or ranking."
+ },
+ "c08": {
+  "flag": "search_ranker",
+  "confidence": 0.55,
+  "seconds": 14.3,
+  "reason": "The search-api alert fired 90s after search_ranker v2 started and 20s before the web alert, which fits a fault in the downstream search-api that then spread up to web; results_grid only touches web, and its 50% split shows equal failures (1/124 vs 1/125). The search_ranker experiment can't confirm this: only 10 identities are in v2, Flagsmith returned no inference, and the metric shows 0 failures in both arms even though 5xx is above 5%, so the call rests on timing and the call graph."
+ },
+ "c09": {
+  "flag": null,
+  "confidence": 0.7,
+  "seconds": 8.5,
+  "reason": "The first alert came from index-db, which reads neither flag, and failures are just as high in both control groups (search_ranker control 7.0% against v2 6.2%; results_grid control 4.9% against v2 5.7%, with a credible interval spanning zero). Neither experiment's variant is clearly causing more failures, which points to an index-db problem that has nothing to do with either flag change."
+ },
+ "c10": {
+  "flag": null,
+  "confidence": 0.8,
+  "seconds": 7.8,
+  "reason": "The alerts start at index-db, the leaf service, and spread up to search-api and then web. Neither flag is read by index-db, and in both experiments v2 fails at about the same rate as control (search_ranker 6.6% vs 6.7%, results_grid 6.7% vs 6.3%, with credible intervals spanning zero), so the errors hit identities whatever their variant, which points to an index-db problem rather than a flag change."
+ },
+ "c11": {
+  "flag": "search_ranker",
+  "confidence": 0.7,
+  "seconds": 7.4,
+  "reason": "The search-api 5xx alert started 90s after search_ranker v2 went live on search-api and 20s before the web alert, which fits web failing because search-api did. Flagsmith reports no v2 arm at all for search_ranker (only control, 15/1416), which suggests v2 traffic is failing before it can be recorded, while results_grid v2 fails less than its control (2/883 vs 6/874) and runs on web, which sits upstream of search-api."
+ },
+ "c12": {
+  "flag": null,
+  "confidence": 0.6,
+  "seconds": 10.9,
+  "reason": "The timing and the call graph point at search_ranker (search-api broke first and web depends on it), but its experiment data rules it out: v2 failed 2 of 327 identities (0.6%), lower than control's 13 of 1404 (0.9%). For a 20% rollout to push errors past 5%, v2 would need roughly 25% failures. results_grid can't cause search-api errors, and its v2 also does no worse than control (0.95% vs 1.19%), so the cause is probably outside these flags, for example index-db."
+ }
+}
