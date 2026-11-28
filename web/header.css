@@ -1,0 +1,112 @@
+/* The one header every page shares: the incident room, On-call, Explore and Results. It is written into each page's
+   HTML (not built by script), so it is on screen at first paint and stays still while the page under it changes.
+   Self-contained: its own tokens, so it looks the same next to styles.css or site.css. */
+:root {
+  --h-bg: #fafafa;
+  --h-card: #ffffff;
+  --h-panel: #f4f4f5;
+  --h-line: #e4e4e7;
+  --h-line-2: #d4d4d8;
+  --h-ink: #18181b;
+  --h-ink-2: #52525b;
+  --h-ink-3: #63636b;
+  --h-hot: #c2410c;
+  --h-ok: #2b7448;
+  --h-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --h-display: "Inter Tight", "Inter", system-ui, sans-serif;
+  --h-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* moving between pages cross-fades the content; the header keeps its place */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .22s; }
+::view-transition-group(site-header) { animation-duration: 0s; }
+
+.sh { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: 22px; height: 56px; padding: 0 20px;
+  background: color-mix(in srgb, var(--h-bg) 86%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--h-line); view-transition-name: site-header; font-family: var(--h-sans); color: var(--h-ink); }
+:where(.sh) a { color: inherit; text-decoration: none; }
+:where(.sh) button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; }
+
+.sh-brand { display: flex; align-items: center; gap: 9px; white-space: nowrap; font: 700 16px/1 var(--h-display); letter-spacing: -.01em; }
+.sh-brand svg { width: 20px; height: 20px; fill: none; stroke: var(--h-hot); stroke-width: 3; stroke-linejoin: round; }
+.sh-tag { padding: 2px 7px; border: 1px solid rgba(194, 65, 12, .35); border-radius: 999px; color: var(--h-hot);
+  font: 500 11px/1.3 var(--h-mono); letter-spacing: 0; }
+
+.sh-menu { display: contents; }
+.sh-nav { display: flex; align-self: stretch; gap: 2px; font-size: 13.5px; }
+.sh-nav a { position: relative; display: flex; align-items: center; padding: 0 11px; color: var(--h-ink-2); white-space: nowrap; transition: color .15s; }
+.sh-nav a:hover { color: var(--h-ink); }
+.sh-nav a[aria-current="page"] { color: var(--h-ink); font-weight: 600; }
+.sh-nav a[aria-current="page"]::after { content: ""; position: absolute; left: 11px; right: 11px; bottom: -1px; height: 2px; background: var(--h-hot); border-radius: 2px; }
+
+/* which incident room /app opens: the Flagsmith story, or every company and demo */
+.sh-mode { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--h-line-2); border-radius: 999px; background: var(--h-card); }
+.sh-mode a { padding: 3px 11px; border-radius: 999px; font: 500 12px/1.5 var(--h-sans); color: var(--h-ink-3); white-space: nowrap; transition: background .15s, color .15s; }
+.sh-mode a:hover { color: var(--h-ink); }
+.sh-mode a[aria-current="true"] { background: var(--h-ink); color: var(--h-bg); }
+
+.sh-right { margin-left: auto; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sh-tenant { display: flex; align-items: center; gap: 6px; font: 500 12px var(--h-mono); color: var(--h-ink-3); }
+.sh-tenant select { background: var(--h-card); color: var(--h-ink); border: 1px solid var(--h-line-2); border-radius: 8px; padding: 4px 8px;
+  font: 500 12px var(--h-mono); max-width: 190px; }
+.sh-db { position: relative; }
+/* the status pill: Flagsmith's mark, whether this app is linked to it, and (in the dropdown) FalkorDB underneath */
+.sh-pill { display: inline-flex; align-items: center; gap: 7px; padding: 3px 10px 3px 4px; border-radius: 999px; border: 1px solid var(--h-line-2);
+  background: var(--h-card); color: var(--h-ink) !important; font: 500 12.5px var(--h-sans) !important; white-space: nowrap; transition: border-color .15s; }
+.sh-pill:hover { border-color: var(--h-ink-3); }
+.sh-pill .sh-fs { width: 22px; height: 22px; border-radius: 6px; display: block; }
+.sh-pill b { font-weight: 600; }
+.sh-pill .sub { color: var(--h-ink-3); font-weight: 400; }
+.sh-pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--h-ink-3); }
+.sh-pill.linked i { background: var(--h-ok); box-shadow: 0 0 0 3px rgba(43, 116, 72, .14); }
+.sh-pill svg { width: 10px; height: 10px; stroke: var(--h-ink-3); fill: none; stroke-width: 2; }
+.sh-pill .narrow { display: none; }
+.sh-pill.down { border-color: rgba(194, 65, 12, .4); background: rgba(194, 65, 12, .06); color: var(--h-hot) !important; }
+.sh-pill.down i { background: var(--h-hot); box-shadow: none; }
+.sh-drop { position: absolute; right: 0; top: calc(100% + 10px); z-index: 60; width: 320px; padding: 16px; border-radius: 14px;
+  background: var(--h-card); border: 1px solid var(--h-line-2); box-shadow: 0 18px 48px rgba(24, 24, 27, .14); font-size: 13px; color: var(--h-ink); }
+.sh-drop h4 { margin: 0 0 10px; font: 600 11.5px var(--h-sans); color: var(--h-ink-3); }
+.sh-drop dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0 0 14px; }
+.sh-drop dt { color: var(--h-ink-3); }
+.sh-drop dd { margin: 0; text-align: right; font-family: var(--h-mono); }
+.sh-drop table { width: 100%; border-collapse: collapse; font: 12px var(--h-mono); margin-bottom: 14px; }
+.sh-drop td { padding: 5px 0; border-top: 1px solid var(--h-line); color: var(--h-ink-2); }
+.sh-drop td:not(:first-child) { text-align: right; }
+.sh-drop tr.cur td { color: var(--h-ink); font-weight: 600; }
+.sh-drop p { margin: 0; color: var(--h-ink-2); }
+.sh-drop a { color: var(--h-hot); text-decoration: underline; }
+
+.sh-btn { display: inline-flex; align-items: center; padding: 6px 14px; border-radius: 999px; border: 1px solid transparent;
+  font: 500 12.5px var(--h-sans) !important; color: var(--h-ink-2); white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
+.sh-btn:hover { color: var(--h-ink); background: var(--h-panel); }
+.sh-btn.solid { background: var(--h-ink); border-color: var(--h-ink); color: var(--h-bg) !important; font-weight: 600 !important; }
+.sh-btn.solid:hover { background: #000; }
+.sh-btn.solid.on { background: var(--h-hot); border-color: var(--h-hot); }
+
+.sh-burger { display: none; width: 34px; height: 34px; border: 1px solid var(--h-line-2) !important; border-radius: 50%; place-items: center; }
+.sh-burger svg { width: 16px; height: 16px; stroke: var(--h-ink); stroke-width: 2; fill: none; }
+
+@media (max-width: 1500px) { .sh-pill .sub { display: none; } }
+@media (max-width: 1280px) { .sh-tenant > span { display: none; } .sh { gap: 16px; } }
+/* narrower: the pages and the room switch drop into a menu under the header */
+@media (max-width: 1100px) {
+  .sh { gap: 12px; padding: 0 14px; }
+  .sh-burger { display: inline-grid; }
+  .sh-menu { display: none; }
+  .sh.open .sh-menu { display: flex; position: absolute; top: 56px; left: 0; right: 0; flex-direction: column; align-items: flex-start; gap: 10px;
+    padding: 8px 8px 14px; background: var(--h-bg); border-bottom: 1px solid var(--h-line); box-shadow: 0 12px 24px rgba(24, 24, 27, .06); }
+  .sh.open .sh-nav { flex-direction: column; align-self: stretch; }
+  .sh.open .sh-nav a { padding: 10px 12px; }
+  .sh.open .sh-nav a[aria-current="page"]::after { left: 0; right: auto; top: 8px; bottom: 8px; width: 2px; height: auto; }
+  .sh.open .sh-mode { margin-left: 8px; }
+}
+@media (max-width: 640px) {
+  .sh { gap: 8px; padding: 0 10px; }
+  .sh-right { gap: 6px; }
+  .sh-tenant, #reset { display: none; }
+  .sh-pill { padding: 3px 8px 3px 4px; }
+  .sh-pill #db-stats { display: none; }
+  .sh-btn { padding: 6px 11px; }
+  .sh-drop { position: fixed; left: 12px; right: 12px; top: 64px; width: auto; }
+}

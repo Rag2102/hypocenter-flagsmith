@@ -8,25 +8,26 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/header.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 26 L13 6 L17 17 L21 11 L28 26' fill='none' stroke='%23ff6b4a' stroke-width='3'/></svg>">
+  <script type="speculationrules">{"prerender":[{"source":"document","where":{"selector_matches":".sh-nav a"},"eagerness":"moderate"}]}</script>
 </head>
 <body>
-  <header class="top">
-    <a class="brand" id="home" href="/app" title="Back to the start">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 26 L13 6 L17 17 L21 11 L28 26"/></svg>
-      <span class="name serif">Hypocenter</span>
-    </a>
-    <nav class="sitenav" aria-label="Pages">
-      <a href="/app" aria-current="page">Incidents</a><a href="/oncall">On-call</a><a href="/explore">Explore</a><a href="/results">Results</a>
-    </nav>
-    <div class="status">
-      <label class="tsel"><span class="label">tenant</span><select id="tenant-sel" aria-label="Company"></select></label>
-      <div class="dbwrap">
-        <button id="db" class="db-pill" aria-expanded="false" aria-controls="db-drop"><i></i><span id="db-stats">connecting…</span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4 L5 7 L8 4"/></svg></button>
-        <div id="db-drop" class="db-drop" hidden></div>
+  <header class="sh" id="sh">
+    <a class="sh-brand" id="home" href="/app" title="Back to the start"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 26 L13 6 L17 17 L21 11 L28 26"/></svg><span>Hypocenter</span><span class="sh-tag" id="sh-tag" hidden>&times; Flagsmith</span></a>
+    <div class="sh-menu">
+      <nav class="sh-nav" aria-label="Pages"><a href="/app" aria-current="page">Incidents</a><a href="/replay">Replay</a><a href="/explore">Explore</a><a href="/results">Results</a></nav>
+      <div class="sh-mode" id="sh-mode" role="group" aria-label="Which incident room opens">
+        <a href="/app?focus=on" data-mode="on" title="The Toggle Wars story: live incidents judged with Flagsmith's own experiments">Flagsmith view</a><a href="/app?focus=off" data-mode="off" title="Every company, the guided demo, real RCAEval failures and your uploads">Everything else</a>
       </div>
-      <button id="reset" class="btn quiet" title="Rebuild the demo graphs">Reset</button>
-      <button id="tour-btn" class="btn solid">Guided demo</button>
+      <script>try{var m=new URLSearchParams(location.search).get("focus")||localStorage.getItem("faultline.focus");document.querySelector('#sh-mode a[data-mode="'+(m==="off"?"off":"on")+'"]').setAttribute("aria-current","true")}catch(e){}</script>
+    </div>
+    <div class="sh-right">
+      <label class="sh-tenant"><span>tenant</span><select id="tenant-sel" aria-label="Company"></select></label>
+      <div class="sh-db"><button id="db" class="sh-pill" aria-expanded="false" aria-controls="db-drop" title="Flagsmith and FalkorDB status"><img class="sh-fs" src="/static/img/flagsmith.png" alt="" width="18" height="18"><span id="db-stats"><b>Flagsmith</b></span><i></i><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4 L5 7 L8 4"/></svg></button><div id="db-drop" class="sh-drop" hidden></div></div>
+      <button id="reset" class="sh-btn" title="Rebuild the demo graphs">Reset</button>
+      <button id="tour-btn" class="sh-btn solid">Guided demo</button>
+      <button class="sh-burger" id="sh-burger" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 16 16"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button>
     </div>
   </header>
   <div id="offline" class="offline" role="alert" hidden><b>FalkorDB is offline.</b> Every answer here is a graph traversal, so there is nothing to show until the database is back. The page reconnects by itself.</div>
@@ -63,10 +64,6 @@
           <span><i class="k alr"></i>alerting</span>
           <span><i class="k path"></i>failure path</span>
           <span><i class="k reach"></i>blast radius</span>
-        </div>
-        <div id="tour" class="tour" role="status" aria-live="polite" hidden>
-          <div class="tour-track"><div id="tour-progress"></div></div>
-          <div class="tour-body"><span id="tour-n" class="mono num"></span><p id="tour-text" class="serif"></p><button id="tour-stop" class="btn quiet inv">Stop</button></div>
         </div>
       </div>
     </section>

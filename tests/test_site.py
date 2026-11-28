@@ -35,7 +35,7 @@ def _tt(method: str) -> tuple[float, float]:
     return float(ac1_ours if ac1_ours != "–" else ac1_pub), float(avg_ours if avg_ours != "–" else avg_pub)
 
 
-PAGES = {"/": "landing.js", "/hypocenter": "landing.js", "/app": "main.js", "/oncall": "oncall.js", "/explore": "explore.js",
+PAGES = {"/": "landing.js", "/hypocenter": "landing.js", "/app": "main.js", "/replay": "replay.js", "/explore": "explore.js",
          "/results": "results.js"}
 
 

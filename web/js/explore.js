@@ -63,7 +63,13 @@ function draw() {
   });
   cy.on("tap", "node", (e) => select(e.target.id()));
   cy.on("tap", (e) => { if (e.target === cy) clear(); });
+  cy.on("layoutstop", () => cy.fit(undefined, 30));
+  cy.fit(undefined, 30);
 }
+
+// the canvas settles its size after the fonts and the side cards load: keep the graph framed in it
+let fitT;
+new ResizeObserver(() => { clearTimeout(fitT); fitT = setTimeout(() => cy?.fit(undefined, 30), 120); }).observe($("#cy"));
 
 function layoutOpts() {
   if (layoutName === "concentric") return { name: "concentric", concentric: (n) => n.data("deg"), levelWidth: () => 3, minNodeSpacing: 6, animate: false };

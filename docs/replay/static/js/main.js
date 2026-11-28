@@ -6,6 +6,7 @@ import { openIncident, runAgents } from "./casefile.js";
 import { dismiss, run, samples } from "./ask.js";
 import { play } from "./tour.js";
 import { applyFocus, focusStart, live } from "./focus.js";
+import { flagsmithHtml, paintPill, wireHeader } from "./header.js";
 
 const TABS = ["board"];
 
@@ -23,8 +24,18 @@ Object.assign(act, {
   switchTenant,
   markBoard,
   refreshBoard: () => loadBoard(),
+  goHome,
+  playTour: () => play(),
+  dismissAnswer: () => dismiss(),
   restoreGraph: () => { if (state.last?.ranking) graph.showCase(state.last.ranking, state.last.timeline); else graph.showSystem(); },
 });
+
+// back to where the room starts: the risk board, no case open, a clean address
+function goHome() {
+  history.replaceState(null, "", "./index.html");
+  state.selected = null; state.last = null; state.view++;
+  setTab("board"); markBoard(null); dismiss(); start();
+}
 
 function setTab(tab) {
   state.tab = tab;
@@ -38,12 +49,11 @@ async function health() {
     state.health = await api("/api/health");
     const wasDown = $("#db").classList.contains("down");
     $("#offline").hidden = true;
-    $("#db").classList.remove("down");
+    paintPill(state.health, true);
     if (wasDown) loadTenants().catch(() => {});
   } catch {
     $("#offline").hidden = false;
-    $("#db").classList.add("down");
-    $("#db-stats").textContent = "FalkorDB offline";
+    paintPill(state.health, false);
   }
 }
 
@@ -53,7 +63,7 @@ async function dbDetails() {
   let e = null;
   try { e = await api("/api/engine"); } catch {}
   const h = state.health || {}, p = h.proof || {};
-  box.innerHTML = e ? `
+  box.innerHTML = flagsmithHtml(h) + (e ? `
     <h4>Engine</h4>
     <dl><dt>Database</dt><dd>${esc(e.engine)} ${esc(e.version || "")}</dd><dt>Ping</dt><dd>${e.ping_ms} ms</dd>
         <dt>Nodes</dt><dd>${e.nodes.toLocaleString()}</dd><dt>Edges</dt><dd>${e.edges.toLocaleString()}</dd>
@@ -62,7 +72,7 @@ async function dbDetails() {
     <table>${e.graphs.map((g) => `<tr class="${g.tenant === state.tenant ? "cur" : ""}"><td>${esc(g.tenant)}</td><td>${g.nodes.toLocaleString()} n</td><td>${g.edges.toLocaleString()} e</td></tr>`).join("")}</table>
     <h4>Measured</h4>
     <p>${p.tests} tests · ${esc(p.planted || "")} planted faults · ${esc(p.real || "")} RCAEval · <a href="/results">results</a></p>`
-    : `<h4>Engine</h4><p>FalkorDB isn't answering. Every answer here is a graph query, so nothing is shown until it is back.</p>`;
+    : `<h4>Engine</h4><p>FalkorDB isn't answering. Every answer here is a graph query, so nothing is shown until it is back.</p>`);
 }
 
 async function loadTenants() {
@@ -77,7 +87,7 @@ async function loadTenants() {
   const cur = state.tenants.find((t) => t.id === state.tenant);
   const n = Object.values(cur?.nodes || {}).reduce((a, b) => a + b, 0);
   const e = Object.values(cur?.edges || {}).reduce((a, b) => a + b, 0);
-  $("#db-stats").innerHTML = `<b>FalkorDB</b> <span class="wide">· ${n.toLocaleString()} nodes · ${e.toLocaleString()} edges</span><span class="narrow">ready</span>`;
+  $("#db").title = `Flagsmith and FalkorDB status · this graph: ${n.toLocaleString()} nodes, ${e.toLocaleString()} edges`;
 }
 
 async function switchTenant(t) {
@@ -161,24 +171,10 @@ function wire() {
   $("#scrub-t").addEventListener("input", (e) => { state.view++; graph.replayAt(e.target.value / 1000); });
   $("#scrub-play").addEventListener("click", () => graph.playReplay(++state.view));
   $("#tenant-sel").addEventListener("change", (e) => { if (e.target.value !== state.tenant) switchTenant(e.target.value); });
-  $("#db").addEventListener("click", (e) => {
-    e.stopPropagation();
-    const d = $("#db-drop");
-    d.hidden = !d.hidden;
-    $("#db").setAttribute("aria-expanded", String(!d.hidden));
-    if (!d.hidden) dbDetails();
-  });
-  document.addEventListener("click", (e) => { if (!$("#db-drop").contains(e.target)) { $("#db-drop").hidden = true; $("#db").setAttribute("aria-expanded", "false"); } });
+  wireHeader({ onOpenDb: dbDetails });
   $("#cmd").addEventListener("submit", (e) => { e.preventDefault(); run($("#q").value); });
   $("#tour-btn").addEventListener("click", play);
-  $("#tour-stop").addEventListener("click", play);
-  $("#home").addEventListener("click", (e) => {
-    // back to where the room starts: the risk board, no case open, a clean address
-    e.preventDefault();
-    history.replaceState(null, "", "./index.html");
-    state.selected = null; state.last = null; state.view++;
-    setTab("board"); markBoard(null); dismiss(); start();
-  });
+  $("#home").addEventListener("click", (e) => { e.preventDefault(); goHome(); });
   $$("#scope button").forEach((b) => b.addEventListener("click", () => graph.setScope(b.dataset.scope)));
   $("#reset").addEventListener("click", async () => {
     if (!confirm("Rebuild the demo graphs? Actions, investigations and resolutions you made are discarded.")) return;
@@ -208,9 +204,8 @@ function wire() {
     // live incidents arrive from Flagsmith and monitoring while the room is open: keep the board current
     setInterval(async () => {
       if (document.hidden) return;
-      try { await loadBoard({ quiet: true }); if (!state.selected) live(); } catch {}
+      try { await loadBoard({ quiet: true }); if (!state.selected && !document.body.classList.contains("touring")) live(); } catch {}
     }, 8000);
-    return;
   }
-  if (q.get("demo") === "1") setTimeout(play, 1200);
+  if (q.get("demo") === "1") setTimeout(play, 800);
 })();

@@ -1,5 +1,6 @@
 // The header and footer every page around the incident room shares: nav, tenant picker, and FalkorDB's status
 // (engine, version, ping, and the size of each graph), refreshed every few seconds.
+import { flagsmithHtml, headerHtml, markMode, modePref, paintPill, wireHeader } from "./header.js";
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -23,28 +24,15 @@ export function setTenant(t) {
 }
 
 const LINKS = [
-  ["/app", "Incidents"], ["/oncall", "On-call"], ["/explore", "Explore"], ["/results", "Results"],
+  ["/app", "Incidents"], ["/replay", "Replay"], ["/explore", "Explore"], ["/results", "Results"],
 ];
 const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 26 L13 6 L17 17 L21 11 L28 26"/></svg>';
 
+// The header is in each page's HTML (header.css), so it is there at first paint and doesn't jump between pages; a
+// page without one (the landing page) gets the same markup built here.
 export function mountShell({ tenants = true } = {}) {
-  const here = location.pathname;
-  const head = document.createElement("header");
-  head.className = "sh";
-  head.innerHTML = `
-    <a class="sh-brand" href="/">${LOGO}<span>Hypocenter</span></a>
-    <nav class="sh-nav" aria-label="Pages">${LINKS.map(([href, name]) =>
-      `<a href="${href}"${href === here ? ' aria-current="page"' : ""}>${name}</a>`).join("")}</nav>
-    <div class="sh-right">
-      ${tenants ? `<label class="sh-tenant"><span>tenant</span><select id="sh-tenant" aria-label="Tenant"></select></label>` : ""}
-      <div class="sh-db">
-        <button class="sh-pill" id="sh-pill" aria-expanded="false" aria-controls="sh-drop"><i></i><b>FalkorDB</b> <span id="sh-state">connecting</span>
-          <svg viewBox="0 0 10 10"><path d="M2 4 L5 7 L8 4"/></svg></button>
-        <div class="sh-drop" id="sh-drop" hidden></div>
-      </div>
-      <button class="sh-burger" id="sh-burger" aria-label="Menu"><svg viewBox="0 0 16 16"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button>
-    </div>`;
-  document.body.prepend(head);
+  if (!$("#sh")) document.body.insertAdjacentHTML("afterbegin", headerHtml({ current: location.pathname, tenants }));
+  wireHeader();
 
   const foot = document.createElement("footer");
   foot.className = "sf";
@@ -57,19 +45,14 @@ export function mountShell({ tenants = true } = {}) {
     <div class="sf-mark" aria-hidden="true">Hypocenter</div>`;
   document.body.append(foot);
 
-  $("#sh-burger").onclick = () => head.classList.toggle("open");
-  const pill = $("#sh-pill"), drop = $("#sh-drop");
-  pill.onclick = (e) => { e.stopPropagation(); drop.hidden = !drop.hidden; pill.setAttribute("aria-expanded", String(!drop.hidden)); };
-  document.addEventListener("click", (e) => { if (!drop.contains(e.target)) { drop.hidden = true; pill.setAttribute("aria-expanded", "false"); } });
-
   smooth();
-  if (tenants) loadTenants();
+  if (tenants && $("#tenant-sel")) loadTenants();
   status();
   setInterval(status, 8000);
 }
 
 async function loadTenants() {
-  const sel = $("#sh-tenant");
+  const sel = $("#tenant-sel");
   try {
     const list = await api("/api/tenants");
     const cur = tenant();
@@ -78,14 +61,18 @@ async function loadTenants() {
   } catch { sel.innerHTML = `<option>${esc(tenant())}</option>`; }
 }
 
+let health = null;
 async function status() {
-  const pill = $("#sh-pill"), state = $("#sh-state"), drop = $("#sh-drop");
+  const drop = $("#db-drop");
+  try {
+    health = await api("/api/health");
+    markMode(!!health.focus, modePref() !== "off");
+  } catch { markMode(false, false); }
   try {
     const e = await api("/api/engine");
-    pill.className = "sh-pill ok";
-    state.textContent = "ready";
+    paintPill(health, true);
     const cur = tenant();
-    drop.innerHTML = `
+    drop.innerHTML = flagsmithHtml(health) + `
       <h4>Engine</h4>
       <dl><dt>Database</dt><dd>${esc(e.engine)} ${esc(e.version || "")}</dd>
           <dt>Ping</dt><dd>${e.ping_ms} ms</dd>
@@ -94,11 +81,10 @@ async function status() {
           <dt>Reads</dt><dd>${e.acl?.enabled ? `one read-only user per tenant (${e.acl.readers})` : e.acl?.error ? "shared user (ACL refused)" : "shared user"}</dd></dl>
       <h4>Graphs · one per tenant</h4>
       <table>${e.graphs.map((g) => `<tr class="${g.tenant === cur ? "cur" : ""}"><td>${esc(g.tenant)}</td><td>${g.nodes.toLocaleString()} n</td><td>${g.edges.toLocaleString()} e</td></tr>`).join("")}</table>
-      <p class="faint" style="margin:12px 0 0;font-size:12px">Browse it yourself: <a href="http://localhost:3003" target="_blank" rel="noopener">FalkorDB browser on :3003</a></p>`;
+      <p style="font-size:12px">Browse it yourself: <a href="http://localhost:3003" target="_blank" rel="noopener">FalkorDB browser on :3003</a></p>`;
   } catch {
-    pill.className = "sh-pill bad";
-    state.textContent = "offline";
-    drop.innerHTML = `<h4>Engine</h4><p class="muted" style="margin:0">FalkorDB isn't answering. Every page here is a graph query, so nothing can load until it is back; this reconnects by itself.</p>`;
+    paintPill(health, false);
+    drop.innerHTML = `<h4>Engine</h4><p>FalkorDB isn't answering. Every page here is a graph query, so nothing can load until it is back; this reconnects by itself.</p>`;
   }
 }
 

@@ -35,7 +35,7 @@
 .heat td.c { min-width: 74px; padding: 10px 6px; border-radius: 8px; text-align: center; color: var(--ink); transition: background .3s; }
 .heat td.c.na { color: var(--ink-3); background: transparent !important; }
 .heat td.c.all { font-weight: 600; }
-.heat th small { display: block; font-size: 10px; color: var(--ink-3); opacity: .7; }
+.heat th small { display: block; font-size: 10.5px; color: var(--ink-3); }
 
 /* bars */
 .hbars { display: grid; gap: 11px; }

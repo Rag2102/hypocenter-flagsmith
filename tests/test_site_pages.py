@@ -1,9 +1,13 @@
 """What the site's pages read: the engine, the on-call view, the whole graph, and break-it experiments on a copy."""
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
 from faultline import site
 from faultline.db import list_tenants
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _client():
@@ -84,9 +88,24 @@ def test_engine_reports_falkordb_and_every_graph(fresh):
 
 
 def test_the_removed_pages_are_gone(fresh):
-    """Break it, Ship it? and Replay were taken out of the UI (28 Nov 2026); the pre-deploy check stays an API."""
+    """Break it and Ship it? were taken out of the UI (28 Nov 2026); the pre-deploy check stays an API. On-call's
+    page made way for Replay (the recorded run), and its API stays."""
     with _client() as c:
-        for path in ("/break", "/preflight", "/replay"):
+        for path in ("/break", "/preflight", "/oncall"):
             assert c.get(path).status_code == 404, path
         assert c.get("/api/experiments").status_code == 404
         assert c.get("/api/kestrel/preflight", params={"service": "auth"}).status_code == 200
+        assert c.get("/api/kestrel/oncall").status_code == 200
+
+
+def test_the_replay_page_plays_the_recorded_run():
+    """Replay reads the recording the judge server and the Pages replay use; it must hold the run's live incident."""
+    import json
+    rec = json.loads((ROOT / "web" / "recorded" / "kestrel.json").read_text())
+    live = [b["id"] for b in rec["responses"]["/api/kestrel/board"]["body"] if b.get("source") == "alertmanager"]
+    assert live, "the recording has no live incident to replay"
+    for part in ("", "/timeline", "/flagsmith", "/case"):
+        assert f"/api/kestrel/incidents/{live[0]}{part}" in rec["responses"], part
+    with _client() as c:
+        assert "/static/js/replay.js" in c.get("/replay").text
+        assert c.get("/static/recorded/kestrel.json").status_code == 200

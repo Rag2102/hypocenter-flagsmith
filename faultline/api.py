@@ -162,7 +162,7 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 376, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 377, "planted": "94.5–96.8%", "real": "292/360"}
 
 
 def focus() -> str | None:
@@ -859,7 +859,7 @@ def home(focus_: str | None = Query(None, alias="focus")):
 
 
 # path -> page; every page but the incident room is a static file around the same API
-PAGES = {"/hypocenter": "landing.html", "/app": "index.html", "/oncall": "oncall.html", "/explore": "explore.html",
+PAGES = {"/hypocenter": "landing.html", "/app": "index.html", "/replay": "replay.html", "/explore": "explore.html",
          "/results": "results.html"}
 
 

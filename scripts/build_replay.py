@@ -99,6 +99,8 @@ def build(out: Path = OUT) -> Path:
         (out / "static" / "js" / js.name).write_text(rewrite_js(js.read_text()))
     for css in WEB.glob("*.css"):
         shutil.copy(css, out / "static" / css.name)
+    if (WEB / "img").exists():
+        shutil.copytree(WEB / "img", out / "static" / "img")
     if (WEB / "examples").exists():
         shutil.copytree(WEB / "examples", out / "static" / "examples")
     shutil.copy(WEB / "recorded" / "kestrel.json", out / "recorded" / "kestrel.json")
@@ -111,7 +113,7 @@ def build(out: Path = OUT) -> Path:
               "The agents play back their recorded run; approving is off here: <code>make flagsmith-demo</code> runs it live.</div>")
     html = rewrite_js((WEB / "index.html").read_text())
     html = html.replace('href="/', 'data-gone="1" href="/')       # the other pages aren't part of the replay
-    html = html.replace("</head>", '<style>a[data-gone]{display:none!important}</style>\n'
+    html = html.replace("</head>", '<style>a[data-gone],.sh-menu,.sh-burger{display:none!important}</style>\n'
                                    '<script src="static/js/replay-shim.js"></script>\n</head>', 1)
     html = html.replace("<body>", "<body>" + banner, 1)
     (out / "index.html").write_text(html)

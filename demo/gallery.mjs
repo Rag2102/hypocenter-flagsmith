@@ -31,7 +31,7 @@ await caseTo(p, "Timeline"); await p.waitForTimeout(700); await shot(p, "03-real
 
 
 await p.evaluate(() => localStorage.setItem("faultline.tenant", "kestrel"));    // the pages remember the last company
-await p.goto(`${APP}/oncall`); await p.waitForTimeout(2500); await shot(p, "06-on-call");
+await p.goto(`${APP}/replay`); await p.waitForTimeout(2500); await shot(p, "06-replay");
 
 await p.goto(`${APP}/explore`); await p.waitForTimeout(4500); await shot(p, "07-explore");
 
@@ -48,6 +48,6 @@ await caseTo(p, "Evidence gate"); await p.waitForTimeout(700); await shot(p, "13
 
 const m = await phone.newPage();
 await m.goto(`${APP}/`); await m.waitForTimeout(3200); await shot(m, "11-phone-landing");
-await m.goto(`${APP}/oncall`); await m.waitForTimeout(2500); await shot(m, "12-phone-on-call");
+await m.goto(`${APP}/replay`); await m.waitForTimeout(2500); await shot(m, "12-phone-replay");
 await browser.close();
 console.log("wrote 11 screens to", out);

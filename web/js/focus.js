@@ -3,26 +3,16 @@
 // caught from Flagsmith's own numbers. The server turns it on when Flagsmith is linked (HYPOCENTER_FOCUS); a viewer
 // can leave it with /app?focus=off and come back with /app?focus=on.
 import { $, act, esc, state, tapi } from "./util.js";
+import { markMode, modePref } from "./header.js";
 
-const KEY = "faultline.focus";
-
-// Decide focus from the server's setting and the viewer's choice, then dress the header for it.
+// Decide focus from the server's setting and the viewer's choice, then mark the header's room switch.
 export function applyFocus() {
-  const q = new URLSearchParams(location.search).get("focus");
-  if (q === "on" || q === "off") { try { localStorage.setItem(KEY, q); } catch {} }
-  let pref = q;
-  if (!pref) { try { pref = localStorage.getItem(KEY); } catch {} }
+  const pref = modePref();
   const server = state.health?.focus || null;
   state.focus = pref === "off" ? null : server || (pref === "on" ? "flagsmith" : null);
   document.body.classList.toggle("focus", !!state.focus);
-  const nav = $(".sitenav");
-  if (state.focus) {
-    $(".brand").insertAdjacentHTML("beforeend", `<span class="focus-tag mono">× Flagsmith</span>`);
-    nav.insertAdjacentHTML("beforeend", `<a href="/app?focus=off" class="focus-out" title="The benchmark on real outages, the whole graph, on-call">Everything else</a>`);
-    if (state.health?.flagsmith?.tenant) state.tenant = state.health.flagsmith.tenant;
-  } else if (server) {
-    nav.insertAdjacentHTML("afterbegin", `<a href="/app?focus=on" class="focus-in">Flagsmith view</a>`);
-  }
+  markMode(!!server, !!state.focus);
+  if (state.focus && state.health?.flagsmith?.tenant) state.tenant = state.health.flagsmith.tenant;
   return state.focus;
 }
 
@@ -56,8 +46,10 @@ export function focusStart() {
     <h1 class="serif">Checkout just broke. Two flags changed in the last minute. Which one did it, and is it safe to turn off?</h1>
     <p>Hypocenter is an on-call agent. It reads Flagsmith's own experiment results as evidence, names the flag that hurts
       users, and asks a person before turning it off. Then it checks what Flagsmith really serves.</p>
+    <button class="btn solid" id="fs-tour">Take the guided tour</button>
     <div id="fs-live" class="fs-live"></div>
   </div>`;
+  $("#fs-tour").addEventListener("click", () => act.playTour?.());
   return live();
 }
 

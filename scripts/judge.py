@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
-PAGES = {"/app": "index.html", "/hypocenter": "landing.html", "/oncall": "oncall.html", "/explore": "explore.html",
+PAGES = {"/app": "index.html", "/hypocenter": "landing.html", "/replay": "replay.html", "/explore": "explore.html",
          "/results": "results.html"}
 PACE_S = 0.22          # the live offline run spaces its steps the same way (pace_ms=220)
 LIVE = "This is a recorded run, so nothing can change here. `make flagsmith-demo` runs it live, approvals included."
