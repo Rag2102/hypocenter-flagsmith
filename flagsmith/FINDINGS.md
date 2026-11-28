@@ -721,3 +721,24 @@ Two things Darwin (Track 02) does, added after reading it:
   key isn't echoed back. `--all` checks every tracked file: the repo passes. Tests: `tests/test_hooks.py` (git is in
   the image for them).
 
+
+## A plain flag, proved guilty during the incident (29 Nov 2026)
+
+`make flagsmith-diagnostic`, self-hosted Flagsmith. `fast_provider_timeout` is a plain on/off flag read by payments
+(no experiment), with a real bug: the same units typo as v2, a 0.3 s provider timeout.
+
+- Turned on for everyone in Flagsmith at T+0. Errors reached about 30%; PaymentsErrors fired, then CheckoutErrors.
+- T+80 s: Hypocenter opened INC-501. Verdict confirmed on timing and the call graph, with G9 saying "no experiment on
+  fast_provider_timeout: timing and path evidence only". Offered beside the fix: turn it off for a random 50% of users
+  for 2 minutes.
+- Approved: a segment with Flagsmith's percentage split and an override at priority 0 serving it off. 99 of 200
+  sampled identities got it off, 101 still had it.
+- Measured from Prometheus (checkout, 100 s before against 100 s during, after a 20 s settle): 29.9% of 2,600
+  requests failed before, 14.9% of 2,363 during. +101% with the flag on for everyone (95% CI +79% to +124%; chance it's
+  harmless under 0.1%): convicted. The prediction for a flag behind every failure was about +100%.
+- G9 then read the diagnostic, 9 of 9. The fix turned the flag off for everyone (200 of 200 sampled users off) and took
+  the diagnostic segment down. All alerts cleared; verified 340 s after the rollout.
+
+Two things the first try against Flagsmith found (`split_off`, probed on a throwaway flag first): a segment override
+needs a `feature_state_value` even when it only turns the flag off (HTTP 400 without one), and the percentage-split
+condition takes no property. Both are handled.

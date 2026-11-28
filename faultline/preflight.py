@@ -14,6 +14,8 @@ From CI, before merge (exit 1 on hold):
 """
 from __future__ import annotations
 
+import time
+
 from . import tools
 from .db import Graph
 
@@ -23,6 +25,7 @@ CENTRAL_TOP = 5          # a PageRank rank this high, with internet-facing calle
 CHOKEPOINT_TOP = 5       # so does a top betweenness score: the most call paths run through it
 STACK_MIN = tools.WINDOW_MIN   # changes on the same service this recently make a failure hard to attribute
 LEVELS = {"hold": 2, "review": 1, "info": 0}
+COLLIDE_MIN = 30         # another flag rolling out this recently on a connected service: a failure would be ambiguous
 
 
 def _ago(ts: int) -> str:
@@ -30,7 +33,33 @@ def _ago(ts: int) -> str:
     return f"{round(d / 60)} min ago" if d < 2 * 3600 else f"{round(d / 3600)} h ago" if d < 2 * 86400 else f"{round(d / 86400)} d ago"
 
 
-def preflight(g: Graph, service: str, kind: str = "deploy", summary: str = "", live_only: bool = False) -> dict:
+def collisions(g: Graph, service: str, flag: str | None = None, at: int | None = None) -> list[dict]:
+    """Other flags that started rolling out in the last COLLIDE_MIN minutes on this service or one connected to it by
+    CALLS, either way. Start a rollout now and, if something breaks, the two land together: timing alone can't tell
+    them apart (the two-flag incident). Read against the wall clock too, so a live rollout counts on a demo tenant."""
+    below = {d["service"]: d["hops"] for d in tools.dependencies(g, service)}
+    above = {c["service"]: c["hops"] for c in tools.callers(g, service)}
+    near = {service, *below, *above}
+    now_ = max(at or tools.now(), int(time.time()))
+    rows = g.read("""
+        MATCH (c:Change {kind: 'flag'})-[:CHANGED]->(s:Service)
+        WHERE s.name IN $svcs AND c.at >= $from AND c.at <= $to AND ($flag IS NULL OR coalesce(c.key, '') <> $flag)
+        RETURN c.id AS id, c.key AS key, c.at AS at, c.summary AS summary, s.name AS service ORDER BY c.at DESC""",
+                  {"svcs": sorted(near), "from": now_ - COLLIDE_MIN * 60, "to": now_ + 60, "flag": flag})
+    out, seen = [], set()
+    for r in rows:
+        if (r["key"] or r["id"]) in seen:          # the newest change of each flag
+            continue
+        seen.add(r["key"] or r["id"])
+        svc = r["service"]
+        rel = ("the same service" if svc == service else f"{service} calls it" if svc in below
+               else f"it calls {service}")
+        out.append({**r, "relation": rel, "minutes_ago": max(0, round((now_ - r["at"]) / 60))})
+    return out
+
+
+def preflight(g: Graph, service: str, kind: str = "deploy", summary: str = "", live_only: bool = False,
+              flag: str | None = None) -> dict:
     """What happens if this change to `service` goes wrong, and whether it should ship now (see the module doc).
 
     live_only: only incidents opened from real alerts (Alertmanager, the Flagsmith guardrail) count as "open now".
@@ -115,6 +144,14 @@ def preflight(g: Graph, service: str, kind: str = "deploy", summary: str = "", l
                       f"{STACK_MIN // 60} hours ({', '.join(c['id'] for c in recent)}). If something breaks, the judge "
                       f"will have to tell them apart.", [c["id"] for c in recent])
 
+    # Colliding: another flag rolling out right now on a service connected to this one. If anything breaks, the two land
+    # together and timing alone can't separate them; an experiment can (Flagsmith's split is random, check G9).
+    clash = [c for c in collisions(g, service, flag, at) if c["id"] not in {r["id"] for r in recent}]
+    for c in clash[:3]:
+        say("review", f"{c['key'] or c['id']} started rolling out on {c['service']} {c['minutes_ago']} min ago "
+                      f"({c['relation']}). If something breaks now, timing can't tell the two apart: wait until it settles, "
+                      f"or roll this out as an experiment (guarded_rollout) so Flagsmith's numbers can separate them.", [c["id"]])
+
     # Where it sits: how far a failure would spread and how central the service is.
     if pr and pr["rank"] <= CENTRAL_TOP and exposed:
         say("review", f"{service} is #{pr['rank']} of {len(rank)} by PageRank and reaches {len(exposed)} internet-facing "
@@ -152,7 +189,7 @@ def preflight(g: Graph, service: str, kind: str = "deploy", summary: str = "", l
                   "journeys": [{k: j[k] for k in ("journey", "rps", "slo", "uses")} for j in journeys],
                   "teams_paged": sim["teams_paged"]},
         "centrality": {"pagerank_rank": pr["rank"] if pr else None, "services": len(rank), "betweenness_rank": choke_rank},
-        "open_incidents": open_incs, "history": history[:5], "recent_changes": recent,
+        "open_incidents": open_incs, "history": history[:5], "recent_changes": recent, "collisions": clash,
         "rollback_record": rec, "runbooks": sim["runbooks"],
         "owner": {"team": owner["team"], "on_call": owner["on_call"]},
         "reviewers": [{"name": e["name"], "handle": e["handle"], "fixed": e["fixed"], "changed": e["changed"]} for e in reviewers],

@@ -1316,6 +1316,71 @@ def disable_for_segment(feature: str, arm: str | None, seg: dict, incident_id: s
             "state": f"off for {k} = {v}"}
 
 
+# --- the diagnostic split (diagnostic.py): a flag off for a random share of users, to test it -------------------
+
+def _diag_name(feature: str) -> str:
+    return f"hypocenter diagnostic: {feature}"[:200]
+
+
+def split_off(feature: str, share: int, incident_id: str) -> dict:
+    """Turn `feature` off for a random `share`% of users: a segment matching that share (Flagsmith's percentage split,
+    by identity) and an override at priority 0 serving it off. Then a sample of what users are served: about `share`%
+    must get it off, and the rest must still get it (the test needs both halves)."""
+    c = cfg()
+    if c["read_only"]:
+        return {"applied": False, "reason": "read-only: Hypocenter doesn't change flags (FLAGSMITH_READ_ONLY=1)"}
+    env = c["environment"]
+    st, feats = _call("GET", f"/api/v1/projects/{c['project']}/features/?search={urllib.parse.quote(feature)}")
+    f = next((x for x in _rows(feats) if x.get("name") == feature), None) if st == 200 else None
+    if not f:
+        return {"applied": False, "reason": f"no flag {feature} in Flagsmith"}
+    name = _diag_name(feature)
+    st, segs = _call("GET", f"/api/v1/projects/{c['project']}/segments/?{urllib.parse.urlencode({'q': name})}")
+    sg = next((x for x in _rows(segs) if x.get("name") == name), None) if st == 200 else None
+    if not sg:
+        st, sg = _call("POST", f"/api/v1/projects/{c['project']}/segments/", {
+            "name": name, "project": int(c["project"]) if str(c["project"]).isdigit() else c["project"],
+            "description": f"Created by Hypocenter for {incident_id}: a random {share}% of users get {feature} off, to test "
+                           f"whether it causes the failures. Removed when the test clears it or the fix lands.",
+            "rules": [{"type": "ALL", "conditions": [], "rules": [
+                {"type": "ANY", "rules": [], "conditions": [{"property": None, "operator": "PERCENTAGE_SPLIT", "value": str(share)}]}]}]})
+        if st not in (200, 201) or not isinstance(sg, dict):
+            return {"applied": False, "status": st, "reason": f"couldn't create segment '{name}': HTTP {st} {str(sg)[:200]}"}
+    body = {"enabled": False, "feature_segment": {"segment": sg["id"], "priority": 0}, "feature_state_value": _value(None)}
+    if _versioned():
+        st, ov = _publish_version(f["id"], create=[body])
+    else:
+        st, ov = _call("POST", f"/api/v1/environments/{env}/features/{f['id']}/create-segment-override/", body)
+    if st not in (200, 201) and "already" not in json.dumps(ov).lower():
+        return {"applied": False, "status": st, "reason": f"segment override refused: HTTP {st} {str(ov)[:200]}"}
+    got = served(feature, 200, prefix=f"hypocenter-diagnostic-{feature}")
+    n = got.get("served") or {}
+    off = n.get("off", 0)
+    total = sum(n.values()) or 1
+    ok = bool(got.get("ok")) and 0.25 <= off / total <= 0.75          # both halves there: the test can tell
+    return {"applied": ok, "served": n, "sample": got.get("sample"), "segment": {"id": sg["id"], "name": name},
+            "how": f"turned {feature} off for a random {share}% of users (segment '{name}', percentage split, override at "
+                   f"priority 0): {off} of {total} sampled users now get it off",
+            "reason": None if ok else f"{off} of {total} sampled users get it off: the split didn't land as {share}%"}
+
+
+def split_remove(feature: str, segment: dict | None = None) -> dict:
+    """Take the diagnostic split down: delete its segment, and its override with it."""
+    c = cfg()
+    if c["read_only"]:
+        return {"removed": False, "reason": "read-only"}
+    sid = (segment or {}).get("id")
+    if not sid:
+        name = _diag_name(feature)
+        st, segs = _call("GET", f"/api/v1/projects/{c['project']}/segments/?{urllib.parse.urlencode({'q': name})}")
+        sg = next((x for x in _rows(segs) if x.get("name") == name), None) if st == 200 else None
+        sid = sg and sg["id"]
+    if not sid:
+        return {"removed": False, "reason": "no diagnostic segment"}
+    st, _ = _call("DELETE", f"/api/v1/projects/{c['project']}/segments/{sid}/")
+    return {"removed": st in (200, 204), "status": st}
+
+
 # --- the incident loop: verdict, fix, recovery ---------------------------------------------------------------
 
 def guilty_flag(g: Graph, gate: dict) -> dict | None:
@@ -1400,6 +1465,10 @@ def apply_disable(g: Graph, action_id: str) -> dict | None:
         return None
     if res.get("applied"):
         report_rollout(g, svc, key, res.get("state") if seg else "off", a[0]["at"] or int(time.time()))
+        try:                    # a diagnostic split kept in place until the fix: the fix covers everyone now
+            res["diagnostic_removed"] = split_remove(key).get("removed")
+        except Exception:       # noqa: BLE001
+            pass
     g.write("MATCH (a:Action {id: $id}) SET a.flagsmith = $r", {"id": action_id, "r": json.dumps(res, default=str)})
     return res
 
@@ -1676,7 +1745,7 @@ def after_recovery(g: Graph, verification: dict) -> dict | None:
     if inc:
         from . import cleanup, tools
         svc = g.read("MATCH (:Action {id: $id})-[:TARGETS]->(s:Service) RETURN s.name AS s", {"id": verification["action"]})[0]["s"]
-        worse = [v for v in experiment_verdicts(g, svc, a[0]["key"]) if v["verdict"] == "worse"]
+        worse = [v for v in experiment_verdicts(g, svc, a[0]["key"]) if v["verdict"] == "worse" and v.get("source") != "diagnostic"]
         if seg:
             # fixed for one segment: the variant still serves everyone else, so its code stays
             out["cleanup"] = {"created": False, "reason": f"the variant still serves everyone outside {seg['trait']} = "
@@ -1815,7 +1884,7 @@ def guarded_rollout(tenant: str, flag: str, percent: float, metric: str = "check
         return {"started": False, "reason": f"no metric {metric} in this environment"}
     if m.get("direction") != "down":
         return {"started": False, "reason": f"{metric} isn't lower-is-better, so it can't be a guardrail"}
-    check = pf.preflight(Graph(tenant), svc, "flag", f"{flag}: {opt.get('key')} for {percent:g}%", live_only=True)
+    check = pf.preflight(Graph(tenant), svc, "flag", f"{flag}: {opt.get('key')} for {percent:g}%", live_only=True, flag=flag)
     if check["decision"] == "hold" and not override_hold:
         return {"started": False, "reason": f"preflight says hold: {check['headline']}", "preflight": _brief(check)}
     st, s = _call("GET", f"/api/v1/environments/{env}/featurestates/?feature={f['id']}")
@@ -1902,7 +1971,7 @@ def ramp_status(tenant: str, flag: str, variant: str | None = None) -> dict:
         out["why"].append(f"too few users on {arm} yet ({v['arm_n']}; Flagsmith needs {MIN_PER_ARM} per arm)")
     elif (v["as_of"] or 0) <= since:
         out["why"].append("no results newer than the last step yet (Flagsmith refreshes an experiment at most every 5 minutes)")
-    check = pf.preflight(g, svc, "flag", f"{flag}: {arm} to {nxt}%", live_only=True) if svc else None
+    check = pf.preflight(g, svc, "flag", f"{flag}: {arm} to {nxt}%", live_only=True, flag=flag) if svc else None
     if check and check["decision"] == "hold":
         out["why"].append(f"preflight says hold: {check['headline']}")
     out["guardrail"] = {k: v[k] for k in ("verdict", "arm_rate", "control_rate", "arm_n", "control_n", "chance_to_win",

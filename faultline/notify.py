@@ -129,6 +129,10 @@ def proposal_message(g: Graph, incident_id: str, gate: dict, action: dict) -> di
     fix = [f"*Proposed fix* · {action.get('summary')}"] + [f"• {p}" for p in plan]
     if preview.get("summary"):
         fix.append(f"_{preview['summary']}_")
+    test = g.read("""MATCH (a:Action {kind: 'diagnostic_split', status: 'proposed'})-[:FOR]->(:Incident {id: $i})
+                      RETURN a.id AS id, a.summary AS summary LIMIT 1""", {"i": incident_id})
+    if test:
+        fix.append(f"_Not sure? {test[0]['summary']}: it halves the harm at once and proves or clears the flag._")
     blocks = [
         {"type": "header", "text": {"type": "plain_text", "text": f"{incident_id} · {inc.get('title', '')}"[:150]}},
         {"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(x for x in lines if x)[:2900]}},
@@ -137,6 +141,7 @@ def proposal_message(g: Graph, incident_id: str, gate: dict, action: dict) -> di
             f"Nothing changes until a person approves this exact plan: if the flag changes in Flagsmith first, approving is "
             f"refused and the plan is redone. {('On call: ' + on_call + '. ') if on_call else ''}Sent by Hypocenter."}]},
         {"type": "actions", "elements": [_button("Review and approve", link, primary=True)]
+            + ([_button("Test it first", f"{app_url()}/app?incident={incident_id}&approve={test[0]['id']}")] if test else [])
             + ([_button("Open in Flagsmith", fs_link)] if fs_link else [])},
     ]
     return {"text": f"{incident_id}: {word}. Proposed fix: {action.get('summary')}. Review and approve: {link}", "blocks": blocks}
@@ -150,13 +155,16 @@ def outcome_message(g: Graph, action_id: str, how: str) -> dict:
     fs = json.loads(a["fs"]) if a.get("fs") else {}
     served = fs.get("served") or {}
     lines = []
-    if how == "verified":
+    if how == "diagnostic":
+        head = f"{a['incident']}: the diagnostic split is in"
+        lines.append(a["verification"] or "")
+    elif how == "verified":
         head = f"{a['incident']} fixed and verified"
         if served:
             arm, n = max(served.items(), key=lambda kv: kv[1])
             lines.append(f"Did it land? {n} of {fs.get('sample') or sum(served.values())} users are served {arm}.")
         lines.append(f"Did it work? {a['verification'] or 'monitoring reports the alerts cleared'}.")
-    else:
+    elif how == "standing":
         head = f"{a['incident']}: stopped by a standing approval"
         lines.append(f"{a['summary']}. Inside the terms someone agreed to, so nobody was paged; Hypocenter checks it landed and worked.")
     link = f"{app_url()}/app?incident={a['incident']}"

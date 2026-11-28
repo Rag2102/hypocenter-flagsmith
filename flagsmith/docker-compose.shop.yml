@@ -33,6 +33,10 @@ services:
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
       - ./monitoring/${SEGMENT_RULES:-segment-off.yml}:/etc/prometheus/segment-alerts.yml:ro
     ports: ["127.0.0.1:9090:9090"]
+    networks:
+      default:
+      hypocenter-flagsmith:
+        aliases: [shop-prometheus]   # Hypocenter reads error rates from it for a diagnostic split (diagnostic.py)
   alertmanager:
     image: prom/alertmanager:v0.28.1
     volumes:

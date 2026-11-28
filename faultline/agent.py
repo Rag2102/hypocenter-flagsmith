@@ -890,8 +890,16 @@ def investigate(tenant: str, incident_id: str) -> dict:
         except Exception as e:      # noqa: BLE001 - the verdict stands even if Feature Health can't be told
             health = {"reported": False, "reason": f"{type(e).__name__}: {e}"[:300]}
         out["flagsmith"] = {"sync": synced, "health": health}
+    # No experiment on the flag the verdict leads with: offer a diagnostic split beside the fix (diagnostic.py)
+    from . import diagnostic
+    try:
+        diag = diagnostic.propose(g, incident_id, checked)
+        if diag:
+            out["diagnostic"] = {"action": diag["id"], "summary": diag["summary"]}
+    except Exception as e:      # noqa: BLE001 - a test is an offer: never lose the verdict over it
+        out["diagnostic"] = {"error": type(e).__name__}
     # A standing approval that covers the proposed fix approves it here, inside its terms, or records why not.
-    proposed = [a for a in tools.list_actions(g, incident_id) if a["status"] == "proposed"]
+    proposed = [a for a in tools.list_actions(g, incident_id) if a["status"] == "proposed" and a["kind"] != "diagnostic_split"]
     if proposed:
         out["standing"] = paging.try_standing(g, proposed[-1]["id"], checked) | {"action": proposed[-1]["id"]}
         if out["standing"]["fired"]:

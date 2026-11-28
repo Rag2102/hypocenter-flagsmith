@@ -581,3 +581,7 @@ body.nocase .canvas-empty { display: grid; place-items: center; position: absolu
 
 /* a fix opened from Slack's "Review and approve" */
 .action.from-slack { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px rgba(194, 65, 12, .15); border-radius: 6px; }
+
+/* the diagnostic split: a test beside the fix */
+.action.diag { border-style: dashed; }
+.action.diag .verify b { margin-right: 4px; }

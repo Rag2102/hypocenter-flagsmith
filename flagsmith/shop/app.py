@@ -60,7 +60,11 @@ def post(url: str, body: dict, timeout: float) -> dict:
 
 
 class OldProviderClient:
-    def charge(self, order: dict) -> dict:
+    def charge(self, order: dict, fast: bool = False) -> dict:
+        if fast:
+            # `fast_provider_timeout`, a plain on/off flag (no experiment): fail fast on a slow provider instead of
+            # waiting. And the same units typo as v2: 0.3 s, so every provider call slower than that times out.
+            return post(f"{PROVIDER}/charge", order, timeout=PROVIDER_TIMEOUT_MS / 10000)
         return post(f"{PROVIDER}/charge", order, timeout=PROVIDER_TIMEOUT_MS / 1000)
 
 
@@ -130,11 +134,20 @@ def checkout(body: dict) -> tuple[int, dict]:
     return 502, {"error": f"payment failed: {why}"[:200]}
 
 
+def plain_flag(name: str, user: str, traits: dict | None) -> bool:
+    """A plain on/off flag for this shopper (segments and percentage splits apply by identity); off if it isn't there."""
+    try:
+        return flagsmith().get_identity_flags(user, traits=traits or {}).is_feature_enabled(name)
+    except Exception:       # noqa: BLE001 - a flag Flagsmith doesn't have is off
+        return False
+
+
 def payments(body: dict) -> tuple[int, dict]:
     flag = flagsmith().get_experiment_flag("new_payment_flow", identifier=body["user"], traits=body.get("traits"))
     flow = flag.value if flag.enabled and flag.value in CLIENTS else "v1"
+    fast = flow == "v1" and plain_flag("fast_provider_timeout", body["user"], body.get("traits"))
     try:
-        return 200, {"flow": flow, **CLIENTS[flow].charge(body)}
+        return 200, {"flow": flow, **(CLIENTS[flow].charge(body, fast=True) if fast else CLIENTS[flow].charge(body))}
     except Exception as e:                           # noqa: BLE001
         return 502, {"flow": flow, "error": f"provider: {type(e).__name__}: {e}"[:200]}
 

@@ -34,7 +34,7 @@ async function load() {
   strip(board, drift, dog);
   // flags with Flagsmith's own numbers first (a simulated seed experiment last), then the most urgent next rollout
   const rank = { hold: 0, review: 1, unknown: 2, ship: 3 };
-  const real = (f) => (f.verdict?.source === "flagsmith" || (!f.verdict && board.linked) ? 0 : 1);
+  const real = (f) => (["flagsmith", "diagnostic"].includes(f.verdict?.source) || (!f.verdict && board.linked) ? 0 : 1);
   const flags = [...board.flags].sort((a, b) => real(a) - real(b) || (rank[check[a.key]?.decision] ?? 2) - (rank[check[b.key]?.decision] ?? 2) || a.key.localeCompare(b.key));
   $("#fl").innerHTML = flags.length
     ? flags.map((f) => card(f, check[f.key], found[f.key], watched.has(f.key))).join("")
@@ -87,8 +87,9 @@ function card(f, c, drift, watched) {
     ${drift ? `<div class="fl-drift"><b>Kill switch check: users don't get what Flagsmith says</b><p>${esc(drift.causes?.[0] || drift.headline)}.</p><p class="fix">Fix: ${esc(drift.fixes?.[0] || "")}.</p></div>` : ""}
 
     <section class="fl-sec">
-      <h4>Experiment ${x?.status ? `<span class="chip">${esc(x.status)}</span>` : ""}${watched ? `<span class="chip ok">watchdog on it</span>` : ""}${v?.source && v.source !== "flagsmith" ? `<span class="chip" title="From the built-in Kestrel Pay demo, not from Flagsmith">simulated · built-in demo</span>` : ""}</h4>
-      ${v ? `<p class="fl-v ${vcls}">${esc(v.arm)} ${esc(vword)} on <span class="mono">${esc(v.metric)}</span>${v.arm_rate && v.control_rate && v.arm_rate / v.control_rate >= 2 ? ` <span class="faint">· ${Math.round(v.arm_rate / v.control_rate)}× as often</span>` : ""}${v.ci_low != null ? ` <span class="faint">· 95% CI ${signed(v.ci_low)} to ${signed(v.ci_high)}</span>` : ""}</p>${bars(v)}
+      <h4>Experiment ${x?.status ? `<span class="chip">${esc(x.status)}</span>` : ""}${watched ? `<span class="chip ok">watchdog on it</span>` : ""}${v?.source === "diagnostic" ? `<span class="chip warn" title="Hypocenter turned the flag off for a random half of users during an incident and measured the error rate">diagnostic split</span>`
+        : v?.source && v.source !== "flagsmith" ? `<span class="chip" title="From the built-in Kestrel Pay demo, not from Flagsmith">simulated · built-in demo</span>` : ""}</h4>
+      ${v?.source === "diagnostic" ? `<p class="fl-v ${vcls}">${v.verdict === "worse" ? "convicted" : v.verdict === "no_difference" ? "cleared" : "not proven"} by a diagnostic split: ${esc(v.metric)} ${pct(v.arm_rate)} with it on for everyone, ${pct(v.control_rate)} with it off for a random half</p>${bars(v)}` : v ? `<p class="fl-v ${vcls}">${esc(v.arm)} ${esc(vword)} on <span class="mono">${esc(v.metric)}</span>${v.arm_rate && v.control_rate && v.arm_rate / v.control_rate >= 2 ? ` <span class="faint">· ${Math.round(v.arm_rate / v.control_rate)}× as often</span>` : ""}${v.ci_low != null ? ` <span class="faint">· 95% CI ${signed(v.ci_low)} to ${signed(v.ci_high)}</span>` : ""}</p>${bars(v)}
         ${x?.name ? `<p class="faint small">${esc(x.name)}${x.split ? ` · ${esc(x.split)}` : ""}${v.as_of ? ` · read ${ago(v.as_of)}` : ""}</p>` : ""}`
         : `<p class="faint small">No experiment yet. Without one, a verdict on this flag rests on timing and the call graph alone; <span class="mono">guarded_rollout</span> starts one.</p>`}
     </section>

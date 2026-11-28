@@ -6,6 +6,8 @@
 services:
   app:
     env_file: [flagsmith/link.env]
+    environment:
+      HYPOCENTER_PROMETHEUS_URL: http://shop-prometheus:9090   # the shop's Prometheus: a diagnostic split's error rates
     volumes:
       - ./flagsmith/shop:/code/shop:ro   # the shop's code: after a verified fix, its cleanup is proposed from it
     networks:

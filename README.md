@@ -12,7 +12,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20%26%20cloud%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-385%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-391%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 **Try it:** [in your browser, nothing to install](https://rag2102.github.io/hypocenter-flagsmith/replay/) (a recorded
@@ -23,7 +23,7 @@ real run, played back) · `make flagsmith-demo` (live, Docker only, no keys) ·
 ([results](docs/versus/results.md)). On <!-- claim:blame.experiments -->46,800<!-- /claim --> simulated experiments
 scored by Flagsmith's own statistics, "blame the newest change" blamed the innocent flag
 <!-- claim:blame.newest_innocent -->50.7%<!-- /claim --> of the time; Hypocenter
-<!-- claim:blame.g9_innocent -->0.9%<!-- /claim -->. <!-- claim:tests -->385<!-- /claim --> tests.
+<!-- claim:blame.g9_innocent -->0.9%<!-- /claim -->. <!-- claim:tests -->391<!-- /claim --> tests.
 
 <img src="docs/img/replay.gif" width="100%" alt="The recorded run played back on the Replay page: new_payment_flow rolls out, checkout_copy_v2 starts five seconds later, payments and checkout alert, the judge is 77% sure on timing alone, Flagsmith's numbers settle it at over 99% (v2 users fail 29.8% against 0.42%; checkout_copy_v2 6.0% against 6.0%, cleared), all 9 checks pass, a person approves turning off only v2, 200 of 200 users are served v1, every alert clears.">
 
@@ -60,6 +60,16 @@ otherwise.
 - **The obvious fix, tried first.** Before anyone approves, each fix is applied to a copy of the graph. In this run
   the obvious move, turning off the newest change, cleared nothing; while it stood, about 80 more shoppers a minute
   would have kept failing.
+- **A plain flag, proved guilty during the incident.** Most flags go out without an experiment, and then there are
+  no numbers to read. So Hypocenter offers a test beside the fix: a person approves turning the flag off for a random
+  half of users for two minutes (a Flagsmith percentage split), and Hypocenter measures the error rate before and
+  during, from Prometheus. Half the users are out of harm's way at once, and the result convicts or clears the flag.
+  In `make flagsmith-diagnostic` (29 Nov) checkout errors went from **29.9% to 14.9%** with the flag off for half:
+  **+101%** with it on for everyone (95% CI +79% to +124%), convicted, fixed and verified **340 s** after the rollout.
+- **Rollouts that don't collide.** The two-flag mystery is easier to prevent than to solve. Before a rollout,
+  Hypocenter checks for another flag rolling out on a connected service in the last 30 minutes. If there is one, the
+  rollout, its pull request and the Flags page say so ("timing can't tell the two apart"): wait until it settles, or
+  run this one as an experiment so Flagsmith's numbers can separate them.
 - **Checking often, without crying wolf.** Reading Flagsmith's 5% afresh at every look paged a person about
   **<!-- claim:blame.paged_flat -->13.8%<!-- /claim -->** of harmless canaries in an hour. The watchdog asks for more
   evidence at each look: **<!-- claim:blame.paged_spent -->2.6%<!-- /claim -->**.
@@ -118,6 +128,7 @@ otherwise, and is logged step by step in
 | **A canary monitoring never noticed**<br>`make flagsmith-canary` | Monitoring peaked at 3.4% errors: **no page**. Caught about 55 s in: v2 shoppers failed **32% vs 0.5%**. **63** shoppers got v2 and **20** failed; with everyone on it, about **367**. |
 | **Stopped with no person**<br>`make flagsmith-canary AUTOSTOP=1` | **88 s** from rollout to verified recovery. **57** got v2 and **14** failed; with everyone on it, about **287**. |
 | **A clean canary, ramped**<br>`make flagsmith-ramp` | 5% → 20% in one approved step. **20 of 100** sampled users got the new label, and Flagsmith showed 20%. |
+| **A plain flag, proved during the incident**<br>`make flagsmith-diagnostic`, 29 Nov | `fast_provider_timeout`, a plain on/off flag with a real bug, went on for everyone with no experiment: errors reached **30%** and G9 had nothing to read. A person approved a **diagnostic split**: **99 of 200** sampled users got it off, and checkout errors fell from **29.9% to 14.9%** (2,600 and 2,363 requests; **+101%** with it on, 95% CI +79% to +124%). Convicted, 9 of 9; the fix turned it off for everyone (**200 of 200**), the split came down by itself, verified **340 s** after the rollout. |
 | **A kill switch that didn't kill**<br>`make flagsmith-drift` | The flag read *off*, but **100 of 100** sampled users still got it. The audit named the running 50/50 experiment and the fix. |
 | **A flag that remembers**<br>after the canary fix | Flagsmith now shows the tag **INC-501 · 22 Nov** on the flag. The next rollout at 20% was **refused**: 5% or less, unless a person overrides. |
 | **A project it had never seen**<br>`make connect`, Northwind | Polling saw the flag change **15 s** later. Confirmed **9 of 9** with no experiment. In read-only mode it **wrote nothing** to Flagsmith. |
@@ -516,7 +527,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->385<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->391<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 make smoke         # every page in a real browser (Playwright's image): no script errors, the tour, Replay, Flags
 ```
@@ -541,8 +552,10 @@ Flagsmith the other tests use must answer in the same shape.
 
 - **Two parts are stand-ins.** The shoppers are a load generator, and the payment provider is a stub with a realistic
   latency spread. Everything they touch is real.
-- **Without an experiment there's no G9 evidence.** A flag is then judged on timing and the call graph, and the
-  stamp says so.
+- **Without an experiment there's no G9 evidence**, until a person approves a diagnostic split. Until then a flag is
+  judged on timing and the call graph, and the stamp says so. The split compares the error rate before and during,
+  not two groups side by side (the shop's metrics don't say who had the flag), so a change landing during those two
+  minutes could blur it; the split is random and short to keep that unlikely, and it needs Prometheus.
 - **Cleanup proposals cover Python only, and simple patterns:** variant-keyed dicts and `== "<variant>"` branches.
   Anything else is listed, not changed.
 - **Polling doesn't know who made a change.** Flagsmith's flag states don't say; the webhook does.

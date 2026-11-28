@@ -18,6 +18,9 @@ def after_executed(g: Graph, tenant: str, action_id: str) -> dict:
     kind = g.read("MATCH (a:Action {id: $id}) RETURN a.kind AS k", {"id": action_id})[0]["k"]
     if kind == "restore_flag":          # an undo: put the flag back as it was, check what users get
         return {"flagsmith": flagsmith.apply_restore(g, action_id)}
+    if kind == "diagnostic_split":      # a test: the flag off for a random half of users, measured when the window ends
+        from . import diagnostic
+        return {"diagnostic": diagnostic.start(g, action_id)}
     fs = flagsmith.apply_disable(g, action_id)
     if fs is not None:
         out["flagsmith"] = fs

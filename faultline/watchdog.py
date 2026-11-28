@@ -199,6 +199,14 @@ def tick(tenant: str | None = None) -> dict:
                     row.update(opened=out.get("opened"), attached=out.get("attached"))
                     raised.append(row)
         status.update(ticks=status["ticks"] + 1, last_tick=round(now), watching=watching)
+        # a diagnostic split whose window ended: measure it, record the evidence, judge the incident again
+        from . import diagnostic
+        for aid in diagnostic.due(Graph(tenant)):
+            try:
+                row = diagnostic.finish(Graph(tenant), aid, tenant)
+                status["diagnostics"] = (status.get("diagnostics", []) + [row])[-10:]
+            except Exception as e:      # noqa: BLE001 - one failed measurement must not stop the watchdog
+                status["errors"] = (status["errors"] + [f"diagnostic {aid}: {type(e).__name__}: {e}"[:300]])[-10:]
         # the drift audit last: it samples 100 users per flag, so a restarted watchdog reports what it watches first
         _maybe_drift(tenant, c, now)
         return {"watching": watching, "raised": raised, "cleared": cleared}

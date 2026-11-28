@@ -80,7 +80,7 @@ def check_flag(g: Graph, key: str, summary: str = "", service: str | None = None
                             f"(flags: in services.yml, or 'service: <name>' in its Flagsmith description)",
                 "reasons": [], "past": [], "first_step": None}
     try:
-        pre = preflight.preflight(g, svc, "flag", summary, live_only=True)
+        pre = preflight.preflight(g, svc, "flag", summary, live_only=True, flag=key)
     except KeyError as e:
         return {"flag": key, "service": svc, "decision": "unknown", "headline": str(e).strip("'"), "reasons": [],
                 "past": [], "first_step": None}

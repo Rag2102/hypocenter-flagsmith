@@ -952,7 +952,7 @@ def propose_action(g: Graph, incident_id: str, kind: str, target: str, summary: 
                    change_id: str | None = None, reason: str = "", also_for: list[str] | None = None) -> dict:
     """Propose a fix. also_for links the same fix to other open incidents the change explains, so one
     approval mitigates all of them."""
-    if kind not in ("rollback", "revert_config", "disable_flag", "page_owner", "restore_flag"):
+    if kind not in ("rollback", "revert_config", "disable_flag", "page_owner", "restore_flag", "diagnostic_split"):
         raise ValueError(f"unknown action kind {kind}")
     get_incident(g, incident_id)
     if not g.read("MATCH (s) WHERE (s:Service OR s:Node) AND s.name = $t RETURN s.name AS n", {"t": target}):
@@ -998,6 +998,8 @@ def propose_action(g: Graph, incident_id: str, kind: str, target: str, summary: 
             flagsmith.prepare_fix(g, aid)          # the exact change, the exact undo, and the state they're for
         except Exception:       # noqa: BLE001 - the plan is shown to the person; never lose the proposal over it
             pass
+    if kind == "diagnostic_split":       # a test, not a fix: it clears nothing on a copy of the graph, it measures
+        return {"id": aid, "kind": kind, "target": target, "summary": summary, "status": "proposed", "covers": [incident_id]}
     from . import proof          # proof uses the judge, which lives here: imported when first needed
     preview = proof.attach(g, aid)
     return {"id": aid, "kind": kind, "target": target, "summary": summary, "status": "proposed",
@@ -1017,7 +1019,7 @@ def list_actions(g: Graph, incident_id: str) -> list[dict]:
                a.verified AS verified, a.verification AS verification, a.preview AS preview,
                a.applied AS applied, a.applied_detail AS applied_detail, sa.id AS standing, a.segment AS segment,
                a.widened AS widened, a.plan AS plan, a.restores AS restores, a.undone_by AS undone_by,
-               a.before IS NOT NULL AS undoable,
+               a.before IS NOT NULL AS undoable, a.diag AS diag,
                CASE WHEN cr IS NULL THEN null ELSE {id: cr.id, branch: cr.branch, path: cr.path, title: cr.title,
                     diff: cr.diff, body: cr.body, status: cr.status} END AS change_request
         ORDER BY a.at""", {"inc": incident_id})
@@ -1025,6 +1027,7 @@ def list_actions(g: Graph, incident_id: str) -> list[dict]:
         r["preview"] = json.loads(r["preview"]) if r["preview"] else None
         r["segment"] = json.loads(r["segment"]) if r["segment"] else None
         r["plan"] = json.loads(r["plan"]) if r["plan"] else None
+        r["diag"] = json.loads(r["diag"]) if r["diag"] else None
         r["covers"] = sorted(r["covers"])
     return rows
 
@@ -1067,6 +1070,8 @@ def decide_action(g: Graph, action_id: str, approve: bool, who: str) -> dict:
         OPTIONAL MATCH (p:Person {handle: $who})
         FOREACH (_ IN CASE WHEN p IS NULL THEN [] ELSE [1] END | MERGE (p)-[:APPROVED]->(a))""",
             {"id": action_id, "who": who})
+    if a["kind"] == "diagnostic_split":     # a test starts: the incident isn't fixed, nothing else changes yet
+        return {"id": action_id, "status": "executed", "incident": a["incident"], "incidents": covered}
     if a["kind"] == "restore_flag":     # an undo: the fix is taken back, so the incident is open again
         g.write("""MATCH (a:Action {id: $id})-[:FOR]->(i:Incident) WHERE i.status = 'mitigated' SET i.status = 'open'""",
                 {"id": action_id})
@@ -1506,12 +1511,20 @@ def _flag_check(c: dict, verdicts: list[dict]) -> dict | None:
     leans = [v for v in verdicts if v["verdict"] == "leaning_worse"]
     clear = [] if leans else [v for v in verdicts if v["verdict"] == "no_difference"]   # leaning against it: not cleared
     pick = (worse or leans or clear or verdicts)[0]
-    who = "Flagsmith experiment" if pick.get("source") == "flagsmith" else "Experiment (simulated)"
+    diag = pick.get("source") == "diagnostic"
+    who = ("Flagsmith experiment" if pick.get("source") == "flagsmith" else "Hypocenter's diagnostic split" if diag
+           else "Experiment (simulated)")
     if pick.get("computed_by") == "hypocenter":
         who += " (Flagsmith's counts; its engine gave no inference, so Hypocenter computed the chance)"
-    said = (f"{pick['arm']} users {_pct(pick['arm_rate'])} vs {_pct(pick['control_rate'])} without it on {pick['metric']} "
-            f"(n {pick['arm_n']} and {pick['control_n']}; lift {pick['lift']:+.0%}, 95% CI {pick['ci_low']:+.0%} to {pick['ci_high']:+.0%}; "
-            f"chance it beats control {_pct(pick['chance_to_win'])})" if pick.get("lift") is not None else f"{pick['arm']} on {pick['metric']}")
+    if diag and pick.get("lift") is not None:
+        # a random half had the flag off: the failure rate with it on for everyone, against with it off for half
+        said = (f"with it off for a random half of users, {pick['metric']} went from {_pct(pick['arm_rate'])} to "
+                f"{_pct(pick['control_rate'])} (n {pick['arm_n']} and {pick['control_n']} requests; {pick['lift']:+.0%} with it on "
+                f"for everyone, 95% CI {pick['ci_low']:+.0%} to {pick['ci_high']:+.0%}; chance it's harmless {_pct(pick['chance_to_win'])})")
+    else:
+        said = (f"{pick['arm']} users {_pct(pick['arm_rate'])} vs {_pct(pick['control_rate'])} without it on {pick['metric']} "
+                f"(n {pick['arm_n']} and {pick['control_n']}; lift {pick['lift']:+.0%}, 95% CI {pick['ci_low']:+.0%} to {pick['ci_high']:+.0%}; "
+                f"chance it beats control {_pct(pick['chance_to_win'])})" if pick.get("lift") is not None else f"{pick['arm']} on {pick['metric']}")
     exp = {k: pick.get(k) for k in ("arm", "verdict", "metric", "arm_rate", "control_rate", "arm_n", "control_n", "lift",
                                     "ci_low", "ci_high", "chance_to_win", "source", "computed_by")} | {"key": c["key"], "change": c["id"]}
     if worse:

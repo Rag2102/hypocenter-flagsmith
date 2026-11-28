@@ -21,7 +21,7 @@ APP     = docker compose run --rm app
 SUITES  = --suites re2,re3 --systems ob,ss,tt
 BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/baselines:/b:ro" faultline-baselines
 
-.PHONY: smoke ui-screens replay-film eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud blame-eval record judge northwind-cloud-experiment record-flagsmith replay-site versus versus-score hooks
+.PHONY: smoke ui-screens replay-film flagsmith-diagnostic eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud blame-eval record judge northwind-cloud-experiment record-flagsmith replay-site versus versus-score hooks
 
 eval: up data signals faultline baselines compare
 
@@ -144,6 +144,12 @@ flagsmith-canary: flagsmith-up   ## a 5% canary: monitoring stays quiet, the gua
 	$(SHOP) up -d --build
 	$(SHOP) up -d --force-recreate prometheus alertmanager
 	cd flagsmith && .venv/bin/python demo_incident.py canary $(if $(AUTOSTOP),autostop,)
+
+flagsmith-diagnostic: flagsmith-up   ## a plain flag (no experiment) breaks checkout: a diagnostic split proves it, then the fix
+	$(LINKED) exec -T app python -c "from faultline import seed; seed.build('kestrel', force=True)"
+	$(SHOP) up -d --build
+	$(SHOP) up -d --force-recreate prometheus alertmanager
+	cd flagsmith && .venv/bin/python demo_diagnostic.py
 
 flagsmith-segment: flagsmith-up   ## one country breaks (v2's yen bug): Japan pages, the fix is a segment override for Japan only
 	$(LINKED) exec -T app python -c "from faultline import seed; seed.build('kestrel', force=True)"

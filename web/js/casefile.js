@@ -324,8 +324,10 @@ function stampHtml(out, top) {
   const g9 = (gt.checks || []).find((c) => c.id === "G9");
   const x = g9?.experiment;
   const kind = top?.change?.kind;
-  const from = x?.source === "flagsmith" ? "Flagsmith" : "experiment (simulated)";
-  const evidence = x ? `${esc(x.arm)} users fail ${pct(x.arm_rate)} vs ${pct(x.control_rate)} · ${from}: ${pct(x.chance_to_win)} chance it's better` : "";
+  const from = x?.source === "flagsmith" ? "Flagsmith" : x?.source === "diagnostic" ? "diagnostic split" : "experiment (simulated)";
+  const evidence = !x ? "" : x.source === "diagnostic"
+    ? `errors ${pct(x.arm_rate)} with it on for everyone vs ${pct(x.control_rate)} with it off for a random half · ${from}: ${pct(x.chance_to_win)} chance it's harmless`
+    : `${esc(x.arm)} users fail ${pct(x.arm_rate)} vs ${pct(x.control_rate)} · ${from}: ${pct(x.chance_to_win)} chance it's better`;
   let cls, word, sub;
   if (gt.verdict === "cannot_prove") {
     [cls, word, sub] = ["none", "Can't prove a cause", esc(gt.headline)];
@@ -621,7 +623,7 @@ export function renderActions(inc) {
   const f = state.last?.mode !== "preview" ? state.last?.findings : null;
   const pending = acts.some((a) => a.status === "proposed");
   box.innerHTML = `
-    ${acts.length ? section("Proposed fixes", acts.map((a) => `<div class="action ${esc(a.status)}">
+    ${acts.length ? section("Proposed fixes", acts.map((a) => a.kind === "diagnostic_split" ? diagHtml(a) : `<div class="action ${esc(a.status)}">
         <div class="ak label">${esc(a.id)} · ${esc(a.kind)} · ${esc(a.target)}${(a.covers || []).length > 1 ? ` · covers ${a.covers.map(esc).join(", ")}` : ""}</div>
         <div class="s">${esc(a.summary)}</div>${scopeHtml(a)}${a.status === "proposed" ? recordFor(a) : ""}${a.status === "proposed" ? planHtml(a) : ""}${proofHtml(a)}
         ${a.status === "proposed" ? `<div class="btns"><button class="btn solid hot" data-a="${esc(a.id)}" data-ok="1">${a.kind === "restore_flag" ? "Approve undo" : "Approve fix"}</button><button class="btn quiet" data-a="${esc(a.id)}" data-ok="0">Reject</button></div>
@@ -650,6 +652,18 @@ export function renderActions(inc) {
     catch (e) { b.insertAdjacentHTML("afterend", `<p class="small bad">${esc(e.message)}</p>`); return; }
     renderActions(await tapi(`/incidents/${inc.id}`));
   }));
+  // a diagnostic running: look again when its window ends, so the result appears by itself
+  clearTimeout(window.__diagT);
+  const running = acts.find((a) => a.kind === "diagnostic_split" && a.status === "executed" && a.diag?.applied && !a.diag?.result);
+  if (running) {
+    const wait = Math.max(5, Math.min(30, (running.diag.until - Date.now() / 1000) + 8));
+    window.__diagT = setTimeout(async () => {
+      if (state.selected !== inc.id) return;
+      const fresh = await tapi(`/incidents/${inc.id}`);
+      if (fresh.actions?.some((x) => x.diag?.result) || fresh.actions?.length !== acts.length) openIncident(inc.id);
+      else renderActions(fresh);
+    }, wait * 1000);
+  }
   $$("button[data-a]", box).forEach((b) => b.addEventListener("click", async () => {
     b.disabled = true;
     try {
@@ -679,6 +693,33 @@ export function renderActions(inc) {
     loadFlagsmithCard(inc.id);
     act.refreshBoard?.();
   });
+}
+
+/** The diagnostic split (faultline/diagnostic.py): a test beside the fix, for a flag no experiment has measured. */
+function diagHtml(a) {
+  const d = a.diag || {}, r = d.result;
+  const clock = (t) => new Date(t * 1000).toISOString().slice(11, 19) + " UTC";
+  let body;
+  if (a.status === "proposed") {
+    body = `<p class="small">${esc(a.reason)}</p>
+      <div class="btns"><button class="btn solid" data-a="${esc(a.id)}" data-ok="1">Run the test</button><button class="btn quiet" data-a="${esc(a.id)}" data-ok="0">Skip</button></div>
+      <p class="small bad" data-err="${esc(a.id)}" hidden></p>
+      <p class="faint small">Approving turns the flag off for a random half of users only, in Flagsmith (a percentage split), and measures the error rate before and during it. It never turns the flag off for everyone: that stays the fix's job, and yours to approve.</p>`;
+  } else if (a.status === "rejected") {
+    body = `<div class="done">skipped by ${esc(a.decided_by || "?")}</div>`;
+  } else if (!r) {
+    const left = d.until ? Math.max(0, Math.round(d.until - Date.now() / 1000)) : null;
+    const off = d.served ? Object.entries(d.served).map(([k, n]) => `${n} ${esc(k)}`).join(", ") : "";
+    body = d.applied ? `<div class="verify wait">… Running: ${off ? `of the sampled users, ${off}` : "split applied"}. Measuring until ${clock(d.until)}${left != null ? ` (${Math.ceil(left / 60)} min)` : ""}.</div>`
+      : `<div class="verify no">✗ The split didn't land: ${esc(d.reason || a.applied_detail || "")}</div>`;
+  } else {
+    const cls = r.verdict === "worse" ? "no" : r.verdict === "no_difference" ? "ok" : "wait";
+    const word = r.verdict === "worse" ? "Convicted" : r.verdict === "no_difference" ? "Cleared" : "Not enough to say";
+    body = `<div class="verify ${cls}"><b>${word}.</b> ${esc(a.verification || "")}</div>`;
+  }
+  return `<div class="action diag ${esc(a.status)}">
+    <div class="ak label">${esc(a.id)} · diagnostic split · ${esc(a.target)}</div>
+    <div class="s">${esc(a.summary)}</div>${body}</div>`;
 }
 
 /** What approving changes in Flagsmith, exactly, on the state it was proposed on, and the exact way back. */
