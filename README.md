@@ -19,7 +19,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20%26%20cloud%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-364%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-376%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 **Contents:** [What happened in our runs](#what-happened-in-our-runs) · [Try it](#try-it) ·
@@ -401,6 +401,11 @@ The case file shows all of it in its **Flagsmith card** (on the right, above).
   webhook secret, then searches every graph property, API response, MCP tool result (`run_cypher` included) and log
   line for them. It found `make connect`'s report carrying both in plain text (printed nowhere, but one log line
   away); they're masked now.
+- **Claude's spend has a hard cap.** With `ANTHROPIC_API_KEY` set, every Claude request is checked before it is sent
+  against `HYPOCENTER_CLAUDE_TOKENS` (2 million tokens by default), on one ledger every process shares. Past the cap
+  nothing is sent: the offline playbook answers, and the case file says why.
+- **No key gets into git.** `make hooks` installs a pre-commit check that refuses credential files (`connect.env`,
+  `.env`, the local Flagsmith credentials) and anything that looks like a key.
 - **An experiment with a broken split is not evidence.** If users weren't split as the experiment says (Flagsmith's
   sample ratio check, or the same test run by Hypocenter while the split holds), it can't blame or clear a flag.
 - **Nothing is called fixed on one signal.** What Flagsmith serves (did it land?) and what monitoring reports (did
@@ -434,7 +439,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->364<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->376<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 ```
 
@@ -442,6 +447,17 @@ The Flagsmith tests use payloads recorded from a real self-hosted Flagsmith, and
 real runs (`tests/test_flagsmith.py`). `tests/test_flagsmith_replay.py` replays 46 real answers from self-hosted
 Flagsmith and Flagsmith cloud (`make record-flagsmith`, keys removed): Hypocenter's own code reads them, and the fake
 Flagsmith the other tests use must answer in the same shape.
+
+## What's real and what's simulated
+
+| Real | Simulated |
+|---|---|
+| Flagsmith itself: self-hosted (the open-source image, set up from nothing) and Flagsmith cloud's free plan | The shoppers and searchers: a load generator and scripted visitors, no real customers |
+| The flags, variants, segments, experiments, exposures and events (the official Python SDK), and the results and statistics (Flagsmith's own engine) | The payment provider: a stub with a realistic latency spread |
+| The shop's bug: a real units typo in the new payment client's timeout, behind `new_payment_flow` v2 | The alerts in the Northwind and cloud runs: posted by hand in Alertmanager's format (no Northwind workload) |
+| In `make flagsmith-demo`: Prometheus and Alertmanager paging on the shop's real errors | The built-in Kestrel Pay world and its incidents (labelled as such) |
+| Every fix: written to Flagsmith, then checked by asking Flagsmith what 200 users are served, and by its MCP server | `make blame-eval` and `make versus`: identities simulated, scored by Flagsmith's own `stats.py` |
+| Feature Health events, incident tags, webhooks, the CLI commands (each kind run as generated) | |
 
 ## Limits
 

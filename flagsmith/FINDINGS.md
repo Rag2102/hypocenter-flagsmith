@@ -707,3 +707,17 @@ evidence gathered for it, and an opinion, not a checked fix. Not measured: an ag
 through Flagsmith's MCP server, which is slower still. Case c12 was meant to break the split; at this bug's strength only
 ~31 failing users went missing, too few for the split check, and the case was left as generated rather than tuned.
 
+## A spend cap, and no key in git (28 Nov 2026)
+
+Two things Darwin (Track 02) does, added after reading it:
+- **A hard cap on Claude** (`faultline/budget.py`): with `ANTHROPIC_API_KEY` set, every request is checked before it is
+  sent against `HYPOCENTER_CLAUDE_TOKENS` (default 2,000,000 tokens, input, output and cached together), reserving its
+  `max_tokens`; the response's usage is added after. One ledger behind a file lock, so the API, the watchdog and
+  `make live-run` share the total. Past the cap no request is sent (not even a client made), the offline playbook
+  answers, and the case file says why. Tokens rather than dollars, so no prices go stale. Tests: `tests/test_budget.py`.
+- **A secrets guard in git** (`scripts/git-hooks/pre-commit`, `make hooks`): a commit is refused if it adds a credential
+  file (`connect.env`, any `.env`, local Flagsmith credentials, `*.json.cache`) or a line that looks like a key
+  (Flagsmith server keys, Anthropic, GitHub and AWS keys, private keys, a value after `FLAGSMITH_API_KEY=`), and the
+  key isn't echoed back. `--all` checks every tracked file: the repo passes. Tests: `tests/test_hooks.py` (git is in
+  the image for them).
+

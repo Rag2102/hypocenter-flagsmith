@@ -21,7 +21,7 @@ APP     = docker compose run --rm app
 SUITES  = --suites re2,re3 --systems ob,ss,tt
 BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/baselines:/b:ro" faultline-baselines
 
-.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud blame-eval record judge northwind-cloud-experiment record-flagsmith replay-site versus versus-score
+.PHONY: eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud blame-eval record judge northwind-cloud-experiment record-flagsmith replay-site versus versus-score hooks
 
 eval: up data signals faultline baselines compare
 
@@ -105,6 +105,11 @@ versus:
 	docker compose run --rm -v "$(PWD)/data:/app/data" -v "$(PWD)/docs:/app/docs" app python -m faultline.versus build
 versus-score:
 	docker compose run --rm -v "$(PWD)/data:/app/data" -v "$(PWD)/docs:/app/docs" app python -m faultline.versus score
+
+# The secrets guard: refuses a commit that would put a key or a credentials file in git (scripts/git-hooks/pre-commit)
+hooks:
+	ln -sf ../../scripts/git-hooks/pre-commit .git/hooks/pre-commit
+	@echo "installed: every commit is checked for keys and credential files (scripts/git-hooks/pre-commit --all checks the repo)"
 
 claims:
 	docker compose run --rm --no-deps -v "$(PWD)/README.md:/app/README.md:ro" -v "$(PWD)/docs:/app/docs:ro" app python -m faultline.claims

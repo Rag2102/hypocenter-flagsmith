@@ -1,5 +1,7 @@
 FROM python:3.12-slim
 WORKDIR /app
+# git: the secrets guard's tests (tests/test_hooks.py) run it in throwaway repositories
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY faultline ./faultline

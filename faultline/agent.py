@@ -709,6 +709,8 @@ def _client():
 
 def run_claude(tenant: str, prompt: str, incident_id: str | None, role: str | None = None,
                run_id: str | None = None) -> dict:
+    from . import budget
+    budget.check(16000)          # over HYPOCENTER_CLAUDE_TOKENS: nothing is sent, the offline playbook answers
     client = _client()
     usage = {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0, "requests": 0}
     names = ROLE_TOOLS[role] if role else ASK_TOOLS
@@ -721,6 +723,7 @@ def run_claude(tenant: str, prompt: str, incident_id: str | None, role: str | No
     done_tool = {"triage": "write_handoff", "investigator": "write_handoff", "skeptic": "write_handoff",
                  "responder": "submit_findings"}.get(role)
     for _ in range(MAX_TURNS):
+        budget.check(16000)      # every request, before it is sent: it may use up to max_tokens more
         resp = client.beta.messages.create(
             model=MODEL,
             max_tokens=16000,
@@ -734,6 +737,7 @@ def run_claude(tenant: str, prompt: str, incident_id: str | None, role: str | No
             cache_control={"type": "ephemeral"},
         )
         usage["requests"] += 1
+        budget.record(resp.usage)
         for k in ("input_tokens", "output_tokens", "cache_read_input_tokens"):
             usage[k] += getattr(resp.usage, k, 0) or 0
         if resp.stop_reason == "refusal":
