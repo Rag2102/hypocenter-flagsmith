@@ -19,7 +19,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20%26%20cloud%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-362%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-363%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 **Contents:** [What happened in our runs](#what-happened-in-our-runs) · [Try it](#try-it) ·
@@ -71,6 +71,9 @@ otherwise, and is logged step by step in
 | **Planted faults with decoys**<br>`python -m faultline.eval` | The planted change ranked first in **<!-- claim:planted.range -->94.5–96.8%<!-- /claim -->** of held-out seeds. "Blame the most recent change" gets 50%. |
 
 ## Try it
+
+**In your browser, nothing to install:** [the recorded run](https://rag2102.github.io/hypocenter-flagsmith/replay/),
+the incident room on GitHub Pages.
 
 **In 10 seconds, with no Docker:** `make judge` (or `python3 scripts/judge.py`) opens the incident room on a recorded
 real run of `make flagsmith-demo`: the case file, Flagsmith's numbers, the gate, the approved fix and its
@@ -430,7 +433,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->362<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->363<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 ```
 
