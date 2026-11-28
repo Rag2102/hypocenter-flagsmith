@@ -2,14 +2,15 @@
 import { $, $$, act, api, esc, state, tapi } from "./util.js";
 import * as graph from "./graph.js";
 import { loadBoard, markBoard, wireBoard } from "./board.js";
-import { loadMemory, wireMemory } from "./memory.js";
-import { loadCompany, showService, wireCompany } from "./company.js";
 import { openIncident, runAgents } from "./casefile.js";
 import { dismiss, run, samples } from "./ask.js";
 import { play } from "./tour.js";
 import { applyFocus, focusStart, live } from "./focus.js";
 
-const TABS = ["board", "memory", "company"];
+const TABS = ["board"];
+
+// a service clicked in the graph or the case file: it and its neighbours light up
+const showService = (name) => graph.highlight([name], { select: name });
 
 Object.assign(act, {
   openIncident: async (id, o) => { setTab("board"); return openIncident(id, o); },
@@ -22,7 +23,6 @@ Object.assign(act, {
   switchTenant,
   markBoard,
   refreshBoard: () => loadBoard(),
-  refreshMemory: () => loadMemory(),
   restoreGraph: () => { if (state.last?.ranking) graph.showCase(state.last.ranking, state.last.timeline); else graph.showSystem(); },
 });
 
@@ -91,7 +91,7 @@ async function switchTenant(t) {
   dismiss();
   start();
   await Promise.all([loadTenants(), graph.loadGraph()]);
-  await Promise.all([loadBoard(), loadMemory(), loadCompany()]);
+  await loadBoard();
   start();
 }
 
@@ -169,7 +169,6 @@ function wire() {
     if (!d.hidden) dbDetails();
   });
   document.addEventListener("click", (e) => { if (!$("#db-drop").contains(e.target)) { $("#db-drop").hidden = true; $("#db").setAttribute("aria-expanded", "false"); } });
-  $$(".tab").forEach((t) => t.addEventListener("click", () => setTab(t.dataset.tab)));
   $("#cmd").addEventListener("submit", (e) => { e.preventDefault(); run($("#q").value); });
   $("#tour-btn").addEventListener("click", play);
   $("#tour-stop").addEventListener("click", play);
@@ -193,8 +192,6 @@ function wire() {
   let t;
   new ResizeObserver(() => { clearTimeout(t); t = setTimeout(() => graph.fit(), 120); }).observe($("#cy"));
   wireBoard();
-  wireMemory();
-  wireCompany();
 }
 
 (async function boot() {

@@ -83,9 +83,10 @@ def test_engine_reports_falkordb_and_every_graph(fresh):
     assert kestrel["nodes"] == fresh.read("MATCH (n) RETURN count(n) AS n")[0]["n"]
 
 
-def test_the_experiment_routes(fresh):
+def test_the_removed_pages_are_gone(fresh):
+    """Break it, Ship it? and Replay were taken out of the UI (28 Nov 2026); the pre-deploy check stays an API."""
     with _client() as c:
-        assert len(c.get("/api/experiments").json()) == 7
-        assert c.post("/api/kestrel/experiments/low-risk/run").json()["after"]["leader"] == "D-5201"
-        assert c.post("/api/harbor/experiments/low-risk/run").status_code == 400
-        assert c.post("/api/kestrel/experiments/nope/run").status_code == 404
+        for path in ("/break", "/preflight", "/replay"):
+            assert c.get(path).status_code == 404, path
+        assert c.get("/api/experiments").status_code == 404
+        assert c.get("/api/kestrel/preflight", params={"service": "auth"}).status_code == 200

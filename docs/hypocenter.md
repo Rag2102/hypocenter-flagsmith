@@ -59,7 +59,7 @@ make judge-check                    # everything a judge needs to check, ~2 minu
 
 - **Live, nothing to install:** [16-4-94-72.sslip.io](https://16-4-94-72.sslip.io), the incident room at [/app](https://16-4-94-72.sslip.io/app). It runs in public mode: the same app, read-only MCP, webhooks behind a token, rate limits per visitor.
 - **In the incident room** (`/app`): pick an incident on the risk board and the verdict is on screen at once, with the evidence gate's eight checks; **Run the four agents** re-derives it step by step. Ask questions in the bar: `what breaks if ledger-db goes down?`, then `who owns it?`, or `why was C-5101 made?`.
-- **Before a change ships** (`/preflight`, or `scripts/preflight.sh` in CI): ship, review or hold, with every reason from the graph ([Before it ships](#before-it-ships-the-pre-deploy-check)).
+- **Before a change ships** (`scripts/preflight.sh` in CI, or the `preflight_change` MCP tool): ship, review or hold, with every reason from the graph ([Before it ships](#before-it-ships-the-pre-deploy-check)).
 - **From any MCP client:** `claude mcp add hypocenter -- docker compose -f /path/to/repo/docker-compose.yml exec -T app python -m faultline.mcp_server` ([MCP](#context-for-any-agent-mcp)).
 - **With Claude driving the agents:** set `ANTHROPIC_API_KEY`; `make live-run` records a transcript. Without a key everything still works.
 - **Your own data:** upload an incident JSON or an RCAEval-layout zip as a new company; load a Slack export with `python -m faultline.chat`.
@@ -136,10 +136,6 @@ Every number links to how it was measured. Where Hypocenter loses, the row says 
 </tr>
 <tr>
 <td><img src="media/screens/03-real-failure.png" alt="A real Online Boutique failure with RCAEval telemetry as sparklines"><br><sub><b>A real failure.</b> Online Boutique from RCAEval, a CPU fault on currencyservice: the alerts as real metric traces.</sub></td>
-<td><img src="media/screens/04-replay.png" alt="Replay: the run played back step by step, services lighting up"><br><sub><b>Replay.</b> The investigation streamed live, then played back step by step; each service lights as it is reached.</sub></td>
-</tr>
-<tr>
-<td><img src="media/screens/05-break-it.png" alt="Break it: cut auth out of the call path and the verdict moves"><br><sub><b>Break it.</b> One change on a <code>GRAPH.COPY</code>, the judge asked again: cut auth out and D-5201 gives way to C-5101.</sub></td>
 <td><img src="media/screens/06-on-call.png" alt="On-call: who to page for each open incident, from the rota in the graph"><br><sub><b>On-call.</b> Who to page for each open incident, from the rota in the graph; who was on call when it started.</sub></td>
 </tr>
 <tr>
@@ -148,11 +144,10 @@ Every number links to how it was measured. Where Hypocenter loses, the row says 
 </tr>
 <tr>
 <td><img src="media/screens/09-depth.png" alt="Depth 1 against full depth, and a question about something that is not in the graph"><br><sub><b>Depth and unknowns.</b> The same incident at one hop and at five, and a name the graph doesn't have.</sub></td>
-<td><img src="media/screens/10-decision-trail.png" alt="Asking why C-5101 was made: the answer comes from the team's chat"><br><sub><b>Company brain.</b> "Why was C-5101 made?": the proposal, the approval and a warning, from the team's chat.</sub></td>
+<td><img src="media/screens/10-decision-trail.png" alt="Asking why C-5101 was made: the answer comes from the team's chat"><br><sub><b>The decision trail.</b> "Why was C-5101 made?": the proposal, the approval and a warning, from the team's chat.</sub></td>
 </tr>
 <tr>
 <td><img src="media/screens/13-evidence-gate.png" alt="The evidence gate: eight named checks, each with the query that decided it"><br><sub><b>The evidence gate.</b> INC-302's leader through eight named checks, each with its Cypher; every rival through the same ones.</sub></td>
-<td><img src="media/screens/14-ship-it.png" alt="Ship it?: a deploy on auth is held while INC-302 is open"><br><sub><b>Ship it?</b> Before a change goes out: a deploy on auth is held, D-5201 on auth is INC-302's suspect.</sub></td>
 </tr>
 </table>
 
@@ -623,7 +618,7 @@ Taken out, at the level of outcomes:
 | **Depth beyond one hop** | Kestrel's open incidents: 5 of 5 right become 3 of 5, and INC-301 blames a victim with high confidence | [Results, depth](https://16-4-94-72.sslip.io/results#depth) |
 | **Where things run** (pods on nodes) | A failing node becomes two "independent" service faults: every host scenario is wrong | [Evaluation](#evaluation) |
 | **Memory of solved incidents** | The same 150 faults a second time: 97.3% with precedent, 95.3% without | [Evaluation](#evaluation) |
-| **One edge or node, seven ways** | Each Break-it experiment moves the verdict: 7 of 7 | `/break` |
+| **One edge or node, seven ways** | Each Break-it experiment moves the verdict: 7 of 7 | `site.break_it` (`make judge-check`) |
 | **Any safeguard** | Each of 28 named breakages is caught by a test | `make mutants` |
 
 ```mermaid
@@ -812,7 +807,7 @@ The same treatment for the other two systems, every RE2 and RE3 case each (`pyth
     | Sock Shop (27) | 21 | 22 | 0.105 → 0.082 |
     | Train Ticket (26) | 21 | 21 | 0.096 → 0.075 |
 
-    Small gains in top-1 and clearly better calibration: when the learned model says 0.9 it is right about 0.9 of the time (the Memory tab shows the calibration bins). Services that alert in every incident and are rarely the cause (Online Boutique's `redis`) get a low track record and stop crowding the top. One cost found and not hidden: on Train Ticket the skeptic, whose takeover margin was set for hand scores, overturns four learned leaders and brings 21 down to 19. The RCAEval numbers above are the judge without any history (each case is its own graph); this is what history adds.
+    Small gains in top-1 and clearly better calibration: when the learned model says 0.9 it is right about 0.9 of the time. Services that alert in every incident and are rarely the cause (Online Boutique's `redis`) get a low track record and stop crowding the top. One cost found and not hidden: on Train Ticket the skeptic, whose takeover margin was set for hand scores, overturns four learned leaders and brings 21 down to 19. The RCAEval numbers above are the judge without any history (each case is its own graph); this is what history adds.
 13. **Impact in customers' terms, and who was on call then.** `Journey` nodes say what a customer does and which services it needs. Train Ticket's 14 and Online Boutique's 11 come from the traces (each request entering the system and everything its calls reach; a client span that names an uninstrumented service, like `hipstershop.CartService/GetCart`, adds it and its datastore), with no SLO invented. Kestrel's six carry SLOs, so a case file says "checkout: 38 of 43.2 minutes of its 30-day error budget gone", and the Company tab keeps a 30-day budget per journey that charges an incident only to journeys needing the service the failure was *in*, not where it was noticed. A weekly on-call rota (`OnCallShift`) answers who was on call when it started, not just now.
 14. **Watch it work, and replay what happened.** Running the agents streams each tool call to the case file as it happens (server-sent events, `GET …/investigate/stream`): which agent, what it did, how many queries and milliseconds in FalkorDB. The offline playbook finishes in well under a second, so the page asks the server to space steps out (`pace_ms`, at most 500); it waits between real steps, nothing is replayed. Under the graph a scrubber replays the incident: drag or press play and changes land (dashed), services start alerting and each causal hop appears with its lag, minute by minute.
 15. **Other companies' outages as precedent, without taking their words.** `python -m faultline.public_postmortems --fetch` reads [Dan Luu's list of public post-mortems](https://github.com/danluu/post-mortems) (about 240 write-ups, each a link to the company's own report) into a local `knowledge` graph, `(:PublicPostmortem)-[:IN_CLASS]->(:FailureClass)`. A case file then lists the public outages that look like its leading explanation: same failure class (a config change → config errors, a failing node → hardware), at least two shared words, with the link and the words that matched. The list has no licence, so nothing from it is in this repository; the importer only fetches it on your machine, and a test checks the fixtures stay clean. Precedent only, never scored.
@@ -898,9 +893,8 @@ stateDiagram-v2
 - **Four agents.** *Triage* reads the incident, its dependencies, recent changes and alerts. *Investigator* reads triage's handoff from the graph, runs the judge and the fault simulator, and checks precedent. *Skeptic* reads the investigator's handoff and challenges the leader (deterministic checks, up to two rounds, may overturn). *Responder* reads the skeptic's verdict, finds the owner and the runbook, and proposes the fix. Each writes an `Episode` that the next reads back (`(:Episode)-[:READ]->(:Episode)`); nothing is passed in memory.
 - **The argument is written to the graph.** The Skeptic calls `record_argument` (every hypothesis, its evidence for and against, and the causal chain), and the Responder starts by following the symptom's alert down its `CAUSED_BY` links with `why`. Both are also MCP tools, and the case file shows the argument and the chain before anything is written (the preview is read-only).
 - **Claude** (`claude-opus-5-5`, adaptive thinking) plays each role with only that role's tools. The **offline playbook** runs the same roles and tools in a fixed order, so the demo works without a key. Both return the same steps, labelled by agent, with the Cypher behind each.
-- **Fix track record** (procedural memory): for each kind of fix on each service, how often it worked and how often it didn't, counted at read time from executed `Action`s and whether `verify_fix` saw the alerts clear, never kept as counters. The Memory tab lists it; the responder cites it ("revert_config on payments-db worked 1 of 1 time before (INC-212)") and warns when a fix has failed there before. Kestrel's history includes two first attempts that didn't work (rolling back `payments` during INC-212, `cart` during INC-197); a failed fix is never recorded as what resolved an incident.
-- **Load test in the app**: Memory tab → 10 / 25 / 50 investigations, 8 at a time, on a `GRAPH.COPY` of the tenant (deleted afterwards). It shows investigations per second, p50/p95, and the two checks that matter: **isolation** (no run read another run's handoffs) and **consistency** (every run reached the same verdict as a run on its own). One at a time server-wide.
-- **Memory**: every investigation is stored as an `Investigation` node. The next run on the same incident starts by reading it. Resolving an incident writes `ROOT_CAUSE`, `RESOLVED_BY` and a `Lesson`, which feed the precedent factor of the next investigation. The Memory tab shows what the agent has learned.
+- **Fix track record** (procedural memory): for each kind of fix on each service, how often it worked and how often it didn't, counted at read time from executed `Action`s and whether `verify_fix` saw the alerts clear, never kept as counters. The responder cites it ("revert_config on payments-db worked 1 of 1 time before (INC-212)") and warns when a fix has failed there before. Kestrel's history includes two first attempts that didn't work (rolling back `payments` during INC-212, `cart` during INC-197); a failed fix is never recorded as what resolved an incident.
+- **Memory**: every investigation is stored as an `Investigation` node. The next run on the same incident starts by reading it. Resolving an incident writes `ROOT_CAUSE`, `RESOLVED_BY` and a `Lesson`, which feed the precedent factor of the next investigation.
 - **Actions**: the agent can only propose (`rollback`, `revert_config`, `disable_flag`, `page_owner`). A person approves in the UI. Approval writes a remediation change to the graph and marks the incident mitigated. It is a simulation: no real system is touched. Re-running an investigation never stacks duplicate proposals.
 - **Memory you can search and match**: every resolved incident gets an 18-number *signature* of its story (kind of cause, kind of thing that broke, depth below the symptom, tiers, risk) stored in a FalkorDB **vector index**, so `shape_matches` finds past incidents that looked the same on other services (INC-212's pool change matches INC-230's Kafka retention change at 0.91). Shape matches are shown as evidence but not scored: crediting them helped look-alike decoys as much as real causes in the eval. **Full-text indexes** over lessons, changes, alerts and incident titles back `search_memory` ("pgbouncer pool connections" finds INC-212's lesson, its pool change, today's C-5101 and the payments-db alert). `experts(service)` ranks people by what they did: fixes they approved for incidents caused there, changes they made, owning team.
 - **Concurrency** (`python -m faultline.bench`): copies the demo graph with `GRAPH.COPY` and runs many investigations at once. 40 runs, 8 at a time: about 80 runs a second, no handoff ever read from another run, every run complete, every verdict identical to a single run. Queries retry with backoff when FalkorDB reports it is busy; errors in a query are never retried.
@@ -910,7 +904,7 @@ stateDiagram-v2
 
 ## Before it ships: the pre-deploy check
 
-The same graph, read before an outage instead of after one. Pick a service and a kind of change (on the **Ship it?** page, `/preflight`, through the `preflight_change` MCP tool, or from CI) and Hypocenter answers **ship**, **review** or **hold**, each reason with what it rests on:
+The same graph, read before an outage instead of after one. Pick a service and a kind of change (through the `preflight_change` MCP tool, `POST /api/{tenant}/preflight`, or from CI) and Hypocenter answers **ship**, **review** or **hold**, each reason with what it rests on:
 
 - **Hold** when an open incident runs through the service: its leading suspect is a change on it, or it is one of the services alerting in it. A deploy on `auth` during INC-302 is held: D-5201 on auth is the suspect, roll that back first.
 - **Review** when a change like this one caused an incident on the service before (with the lesson: INC-188, "token validation changes need a canary on mobile-bff traffic"), when changes already landed on it in the last two hours, when undoing that kind of change there has failed before, or when it is central: a top-five PageRank service with internet-facing callers, or a top-five betweenness chokepoint (`notifications`).
@@ -956,8 +950,7 @@ docker compose up -d --build
 
 - Overview: http://localhost:8090 · incident room: http://localhost:8090/app
 - On-call `/oncall` (who to page for each open incident, from the rota in the graph) · Explore `/explore` (the whole
-  graph, every label) · Break it `/break` (seven one-line changes, each judged on a `GRAPH.COPY`) · Replay
-  `/replay` (an investigation streamed live, then played back step by step)
+  graph, every label) · Results `/results` (every number, read from the file that publishes it)
 - FalkorDB browser: http://localhost:3003 (graph `hypocenter_kestrel`)
 - Tests: `docker compose run --rm app pytest -q`
 - **For a judge: `make judge-check`** (about 2 minutes, Docker only, no key). It builds and starts everything, runs every test, then checks the product itself on scratch graphs it drops afterwards: the agents' verdict on each Kestrel incident, depth 1 against full depth, a question about something not in the graph, the fix proofs, the Break-it experiments, the planted-fault eval against this README's number, and isolation under concurrent runs. The output of a run on a fresh clone is in [docs/judge-check-clean-clone.txt](judge-check-clean-clone.txt).

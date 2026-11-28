@@ -840,22 +840,9 @@ def tenant_depth(tenant: str):
     return site.depth_report(_g(tenant))
 
 
-@app.get("/api/experiments")
-def experiments():
-    return [{**{k: e[k] for k in ("id", "incident", "title", "what", "expect", "algo")}, "cypher": site.mutation(e)}
-            for e in site.EXPERIMENTS]
-
-
-@app.post("/api/{tenant}/experiments/{exp_id}/run")
-def run_experiment(tenant: str, exp_id: str):
-    if tenant != "kestrel":
-        raise HTTPException(400, "the experiments are written for Kestrel Pay's incidents")
-    return _guard(site.break_it, _g(tenant), exp_id)
-
-
 @app.get("/api/results")
 def all_results():
-    return {**results.load(), "proof": PROOF, "experiments": len(site.EXPERIMENTS)}
+    return {**results.load(), "proof": PROOF}
 
 
 @app.post("/api/results/proofs/run")
@@ -873,7 +860,7 @@ def home(focus_: str | None = Query(None, alias="focus")):
 
 # path -> page; every page but the incident room is a static file around the same API
 PAGES = {"/hypocenter": "landing.html", "/app": "index.html", "/oncall": "oncall.html", "/explore": "explore.html",
-         "/break": "break.html", "/replay": "replay.html", "/results": "results.html", "/preflight": "preflight.html"}
+         "/results": "results.html"}
 
 
 def _page(path: str, file: str):

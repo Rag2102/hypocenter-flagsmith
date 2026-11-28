@@ -535,7 +535,7 @@ details.hyp > summary::-webkit-details-marker { display: none; }
 .fs-trail li { margin: 3px 0; }
 
 /* focus mode (Toggle Wars): one room. Only the incidents in the nav, no tenant picker, no other tabs, no tour. */
-.left .tabs, body.focus .sitenav a:not([href="/app"]):not(.focus-out), body.focus .tsel, body.focus #tour-btn,
+body.focus .sitenav a:not([href="/app"]):not(.focus-out), body.focus .tsel, body.focus #tour-btn,
 body.focus .dbwrap, body.focus #reset, body.focus .cmd, body.focus .builtin { display: none; }
 .focus-tag { align-self: center; padding: 2px 7px; border: 1px solid var(--accent-line); border-radius: 999px; color: var(--accent); font-size: 11px; letter-spacing: 0; }
 .sitenav a.focus-out { color: var(--dim); }

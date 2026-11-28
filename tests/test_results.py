@@ -53,7 +53,7 @@ def test_every_planted_fix_holds_on_a_copy_and_the_decoy_clears_nothing(fresh):
 def test_the_results_routes(fresh):
     with TestClient(__import__("faultline.api", fromlist=["app"]).app) as c:
         d = c.get("/api/results").json()
-        assert d["proof"]["tests"] > 0 and d["experiments"] == len(site.EXPERIMENTS)
+        assert d["proof"]["tests"] > 0
         assert len(c.post("/api/results/proofs/run").json()) == 5
         assert "/static/js/results.js" in c.get("/results").text
 

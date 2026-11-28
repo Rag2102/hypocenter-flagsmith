@@ -28,12 +28,7 @@ await caseTo(p, "The argument"); await p.waitForTimeout(700); await shot(p, "02-
 await p.goto(`${APP}/app?tenant=boutique&incident=INC-404`); await p.waitForSelector("#case .sec"); await p.waitForTimeout(2200);
 await caseTo(p, "Timeline"); await p.waitForTimeout(700); await shot(p, "03-real-failure");
 
-await p.goto(`${APP}/replay?tenant=kestrel&incident=INC-302`); await p.waitForTimeout(1500);
-await p.click("#play"); await p.waitForTimeout(9000); await shot(p, "04-replay");
 
-await p.goto(`${APP}/break`); await p.waitForTimeout(1500);
-await p.click('button.exp[data-id="cut-path"]'); await p.waitForTimeout(400); await p.click("#go"); await p.waitForTimeout(3500);
-await shot(p, "05-break-it");
 
 await p.evaluate(() => localStorage.setItem("faultline.tenant", "kestrel"));    // the pages remember the last company
 await p.goto(`${APP}/oncall`); await p.waitForTimeout(2500); await shot(p, "06-on-call");
@@ -50,11 +45,9 @@ await p.fill("#q", "why was C-5101 made?"); await p.press("#q", "Enter"); await 
 await p.goto(`${APP}/app?tenant=kestrel&incident=INC-302`); await p.waitForSelector("#case .sec"); await p.waitForTimeout(2200);
 await caseTo(p, "Evidence gate"); await p.waitForTimeout(700); await shot(p, "13-evidence-gate");
 
-await p.goto(`${APP}/preflight?tenant=kestrel&service=auth&kind=deploy`); await p.waitForSelector(".pf-decision", { timeout: 30000 });
-await p.waitForTimeout(800); await into(p, "#form", 90); await p.waitForTimeout(900); await shot(p, "14-ship-it");
 
 const m = await phone.newPage();
 await m.goto(`${APP}/`); await m.waitForTimeout(3200); await shot(m, "11-phone-landing");
 await m.goto(`${APP}/oncall`); await m.waitForTimeout(2500); await shot(m, "12-phone-on-call");
 await browser.close();
-console.log("wrote 14 screens to", out);
+console.log("wrote 11 screens to", out);

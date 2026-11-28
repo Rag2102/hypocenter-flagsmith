@@ -5,7 +5,7 @@ import { $, $$, act, api, sleep, state, tapi } from "./util.js";
 let stop = false;
 let running = false;
 
-const STEPS = 9;
+const STEPS = 8;
 
 async function say(i, text, ms) {
   if (stop) throw new Error("stopped");
@@ -69,15 +69,11 @@ export async function play() {
     await act.openIncident("INC-303");
     await say(7, "Search degraded and nothing changed. catalog-es went red first, so Hypocenter pages its owner instead of blaming the last deploy.", 6000);
 
-    await act.showService("payments-db");
-    await say(8, "The company as a graph: who owns payments-db, who actually knows it from the fixes they approved, chokepoints by betweenness, domains by label propagation.", 7000);
-
     await act.switchTenant("boutique");
     act.setTab("board");
     const first = state.board.find((i) => i.status === "open");
     if (first) await act.openIncident(first.id);
-    await say(9, "Real data: 54 failures from the public RCAEval benchmark. 36 solved cases are memory, 18 are open. Each alert shows the real metric that fired. The judge names the right service first in 15 of the 18.", 9000);
-    act.setTab("memory");
+    await say(8, "Real data: 54 failures from the public RCAEval benchmark. 36 solved cases are memory, 18 are open. Each alert shows the real metric that fired. The judge names the right service first in 15 of the 18.", 9000);
     await wait(4000);
   } catch {
     /* stopped */

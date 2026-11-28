@@ -18,7 +18,7 @@ export function applyFocus() {
   const nav = $(".sitenav");
   if (state.focus) {
     $(".brand").insertAdjacentHTML("beforeend", `<span class="focus-tag mono">× Flagsmith</span>`);
-    nav.insertAdjacentHTML("beforeend", `<a href="./index.html?focus=off" class="focus-out" title="Replays, the benchmark on real outages, the company graph, on-call">Everything else</a>`);
+    nav.insertAdjacentHTML("beforeend", `<a href="./index.html?focus=off" class="focus-out" title="The benchmark on real outages, the whole graph, on-call">Everything else</a>`);
     if (state.health?.flagsmith?.tenant) state.tenant = state.health.flagsmith.tenant;
   } else if (server) {
     nav.insertAdjacentHTML("afterbegin", `<a href="./index.html?focus=on" class="focus-in">Flagsmith view</a>`);

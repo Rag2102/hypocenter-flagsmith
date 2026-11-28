@@ -664,7 +664,6 @@ export function renderActions(inc) {
     loadFlagsmithCard(inc.id);
     loadAffected(inc.id);
     act.refreshBoard?.();
-    act.refreshMemory?.();
   }));
   const rb = $("#resolve");
   if (rb) rb.addEventListener("click", async () => {
@@ -679,7 +678,6 @@ export function renderActions(inc) {
     renderActions(await tapi(`/incidents/${inc.id}`));
     loadFlagsmithCard(inc.id);
     act.refreshBoard?.();
-    act.refreshMemory?.();
   });
 }
 

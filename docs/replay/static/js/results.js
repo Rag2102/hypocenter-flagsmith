@@ -188,7 +188,6 @@ function toc() {
   try { D = await api("/api/results"); }
   catch (e) { $("#kpis").innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
   kpis(); heat(); says(); held(); planted(); learning(); scale(); toc();
-  if ($("#breakline")) $("#breakline").textContent = `${D.experiments} one-line changes, each judged on its own GRAPH.COPY.`;
   $$("#metric button").forEach((b) => b.onclick = () => {
     metric = +b.dataset.m;
     $$("#metric button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
