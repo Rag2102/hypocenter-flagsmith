@@ -13,7 +13,7 @@
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20%26%20cloud%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-396%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-401%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 </div>
@@ -34,6 +34,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 | ✋ **A person approves the exact plan** | In the app or from a one-tap Slack link. Refused if the flag changed in Flagsmith since; every fix can be undone. |
 | ✅ **Fixes what users get, not what the toggle says** | Turning off an experiment's flag left **64 of 300** users on v2. Hypocenter zeroes the guilty variant, then checks what **200 users** are served and reads it back through **Flagsmith's MCP server**. |
 | 🐤 **Catches a bad canary before anyone is paged** | At 5% a broken variant barely moves overall errors. The watchdog reads the experiment's guardrail: **20** failed checkouts instead of about **367**. |
+| 🧩 **Finds two flags that break only together** | Users fall into four groups: neither flag, only one, only the other, both. If only "both" fails, turning off one flag is enough, and the other stays on. Judged from live traffic when both flags are partly rolled out (nothing written), or by a four-way split a person approves. |
 | 🧪 **Runs the experiment when there isn't one** | The flag off for a random half of users: checkout errors **29.9% → 14.9%**, convicted. |
 | 🧠 **Prevents the next one** | Tags the guilty flag in Flagsmith, comments ship, review or hold on pull requests that touch a flag, and warns when two rollouts would overlap. |
 
@@ -47,7 +48,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 | Flagsmith cloud, a project it had never seen | Linked with `make connect`, 9 of 9 checks, **200 of 200** users served the fix, read-only mode wrote nothing. |
 | `make blame-eval`, 26 Nov | On <!-- claim:blame.experiments -->46,800<!-- /claim --> simulated experiments scored by Flagsmith's own `stats.py`, "blame the newest change" blamed the innocent flag <!-- claim:blame.newest_innocent -->50.7%<!-- /claim --> of the time; Hypocenter <!-- claim:blame.g9_innocent -->0.9%<!-- /claim -->. |
 | `make versus`, 28 Nov | 12 planted two-flag incidents, judged blind: Hypocenter **11** right, a fresh Claude agent **10** ([results](docs/versus/results.md)). |
-| `make test` | <!-- claim:tests -->396<!-- /claim --> tests in CI, with replay tests from real Flagsmith answers (self-hosted and cloud). |
+| `make test` | <!-- claim:tests -->401<!-- /claim --> tests in CI, with replay tests from real Flagsmith answers (self-hosted and cloud). |
 
 Every run is logged step by step in [flagsmith/FINDINGS.md](flagsmith/FINDINGS.md).
 

@@ -970,7 +970,8 @@ def propose_action(g: Graph, incident_id: str, kind: str, target: str, summary: 
                    change_id: str | None = None, reason: str = "", also_for: list[str] | None = None) -> dict:
     """Propose a fix. also_for links the same fix to other open incidents the change explains, so one
     approval mitigates all of them."""
-    if kind not in ("rollback", "revert_config", "disable_flag", "page_owner", "restore_flag", "diagnostic_split"):
+    if kind not in ("rollback", "revert_config", "disable_flag", "page_owner", "restore_flag", "diagnostic_split",
+                    "interaction_split"):
         raise ValueError(f"unknown action kind {kind}")
     get_incident(g, incident_id)
     if not g.read("MATCH (s) WHERE (s:Service OR s:Node) AND s.name = $t RETURN s.name AS n", {"t": target}):
@@ -983,7 +984,7 @@ def propose_action(g: Graph, incident_id: str, kind: str, target: str, summary: 
         MATCH (a:Action {status: 'executed', kind: $kind})-[:FOR]->(:Incident {id: $inc}), (a)-[:TARGETS]->({name: $target})
         WHERE $change IS NULL OR (a)-[:REVERTS]->(:Change {id: $change})
         RETURN a.id AS id, a.summary AS summary LIMIT 1""",
-                  {"inc": incident_id, "kind": kind, "target": target, "change": change_id}) if kind != "diagnostic_split" else []
+                  {"inc": incident_id, "kind": kind, "target": target, "change": change_id}) if kind not in ("diagnostic_split", "interaction_split") else []
     if done:  # the fix already ran: judging the case again after recovery must not ask for it a second time
         return {"id": done[0]["id"], "kind": kind, "target": target, "summary": done[0]["summary"],
                 "status": "executed", "already_executed": True}
@@ -1024,7 +1025,7 @@ def propose_action(g: Graph, incident_id: str, kind: str, target: str, summary: 
             flagsmith.prepare_fix(g, aid)          # the exact change, the exact undo, and the state they're for
         except Exception:       # noqa: BLE001 - the plan is shown to the person; never lose the proposal over it
             pass
-    if kind == "diagnostic_split":       # a test, not a fix: it clears nothing on a copy of the graph, it measures
+    if kind in ("diagnostic_split", "interaction_split"):   # a test, not a fix: it clears nothing on a copy, it measures
         return {"id": aid, "kind": kind, "target": target, "summary": summary, "status": "proposed", "covers": [incident_id]}
     from . import proof          # proof uses the judge, which lives here: imported when first needed
     preview = proof.attach(g, aid)
@@ -1096,7 +1097,7 @@ def decide_action(g: Graph, action_id: str, approve: bool, who: str) -> dict:
         OPTIONAL MATCH (p:Person {handle: $who})
         FOREACH (_ IN CASE WHEN p IS NULL THEN [] ELSE [1] END | MERGE (p)-[:APPROVED]->(a))""",
             {"id": action_id, "who": who})
-    if a["kind"] == "diagnostic_split":     # a test starts: the incident isn't fixed, nothing else changes yet
+    if a["kind"] in ("diagnostic_split", "interaction_split"):   # a test starts: the incident isn't fixed yet
         return {"id": action_id, "status": "executed", "incident": a["incident"], "incidents": covered}
     if a["kind"] == "restore_flag":     # an undo: the fix is taken back, so the incident is open again
         g.write("""MATCH (a:Action {id: $id})-[:FOR]->(i:Incident) WHERE i.status = 'mitigated' SET i.status = 'open'""",

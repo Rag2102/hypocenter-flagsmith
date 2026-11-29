@@ -165,7 +165,7 @@ class Resolution(BaseModel):
 
 # Shown in the header. From the test suite and the two evals in this repo (README, "Evaluation" and
 # "Public data"); update them when those numbers change.
-PROOF = {"tests": 396, "planted": "94.5–96.8%", "real": "292/360"}
+PROOF = {"tests": 401, "planted": "94.5–96.8%", "real": "292/360"}
 
 
 def focus() -> str | None:
@@ -615,6 +615,16 @@ def undo(tenant: str, action_id: str, body: UndoBody | None = None):
 def widen(tenant: str, action_id: str):
     """A fix proposed for one segment, widened to everyone before approval."""
     return _guard(flagsmith.widen_action, _g(tenant), action_id)
+
+
+@app.get("/api/{tenant}/incidents/{incident_id}/interaction")
+def flag_interaction(tenant: str, incident_id: str, window: int = Query(600, ge=60, le=3600)):
+    """Do the incident's two flag changes break only together? The four groups of users (neither, only A, only B,
+    both) from the app's per-flag request counts. Read-only: nothing is written anywhere."""
+    from . import interaction
+    g = _g(tenant)
+    _guard(tools.get_incident, g, incident_id)
+    return interaction.check(g, incident_id, window=window)
 
 
 @app.get("/api/{tenant}/incidents/{incident_id}/obvious")

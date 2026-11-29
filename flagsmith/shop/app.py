@@ -35,6 +35,8 @@ ZERO_DECIMAL = {"JPY", "KRW"}                         # currencies with no minor
 CHARGE_LIMIT = {"JPY": 1_000_000, "USD": 10_000, "INR": 800_000, "GBP": 8_000, "EUR": 9_000}
 
 REQUESTS = Counter(f"{ROLE}_requests_total", f"{ROLE} requests by outcome", ["outcome", "country"])
+# Which flags each checkout was served (both of the demo's flags): Hypocenter counts the four groups from it
+FLAG_REQUESTS = Counter(f"{ROLE}_flag_requests_total", f"{ROLE} requests by outcome and the flags served", ["outcome", "flags"])
 LATENCY = Histogram(f"{ROLE}_request_seconds", f"{ROLE} request latency")
 _flagsmith = None
 
@@ -123,15 +125,26 @@ def checkout(body: dict) -> tuple[int, dict]:
     # The pay button's label is A/B tested (checkout_copy_v2). It changes what the shopper reads, nothing else.
     copy = flagsmith().get_experiment_flag("checkout_copy_v2", identifier=user, traits=body.get("traits"))
     label = copy.value if copy.enabled and copy.value else "Pay now"
+    flow = "?"
     try:
         paid = post(f"{PAYMENTS}/pay", body, timeout=10)
+        _served(label, paid.get("flow"), True)
         return 200, {"ok": True, "order_id": body["order_id"], "button": label, "payment": paid}
     except urllib.error.HTTPError as e:
-        why = json.loads(e.read() or b"{}").get("error", str(e))
+        err = json.loads(e.read() or b"{}")
+        why, flow = err.get("error", str(e)), err.get("flow", "?")
     except Exception as e:                           # noqa: BLE001
         why = f"{type(e).__name__}: {e}"
+    _served(label, flow, False)
     flagsmith().track_event("checkout_error", identifier=user)   # Flagsmith's experiment metric
     return 502, {"error": f"payment failed: {why}"[:200]}
+
+
+def _served(label: str, flow: str | None, ok: bool) -> None:
+    """Count the request under both flags it was served (a payment flow we never heard back about isn't counted)."""
+    if flow in ("v1", "v2"):
+        FLAG_REQUESTS.labels("ok" if ok else "error",
+                             f"checkout_copy_v2={'off' if label == 'Pay now' else 'on'},new_payment_flow={'on' if flow == 'v2' else 'off'}").inc()
 
 
 def plain_flag(name: str, user: str, traits: dict | None) -> bool:

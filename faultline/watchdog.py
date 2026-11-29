@@ -207,6 +207,14 @@ def tick(tenant: str | None = None) -> dict:
                 status["diagnostics"] = (status.get("diagnostics", []) + [row])[-10:]
             except Exception as e:      # noqa: BLE001 - one failed measurement must not stop the watchdog
                 status["errors"] = (status["errors"] + [f"diagnostic {aid}: {type(e).__name__}: {e}"[:300]])[-10:]
+        # a four-way test whose window ended: measure the four groups, record it, propose the fix (interaction.py)
+        from . import interaction
+        for aid in interaction.due(Graph(tenant)):
+            try:
+                row = interaction.finish(Graph(tenant), aid)
+                status["interactions"] = (status.get("interactions", []) + [row])[-10:]
+            except Exception as e:      # noqa: BLE001 - one failed measurement must not stop the watchdog
+                status["errors"] = (status["errors"] + [f"interaction {aid}: {type(e).__name__}: {e}"[:300]])[-10:]
         # the drift audit last: it samples 100 users per flag, so a restarted watchdog reports what it watches first
         _maybe_drift(tenant, c, now)
         return {"watching": watching, "raised": raised, "cleared": cleared}

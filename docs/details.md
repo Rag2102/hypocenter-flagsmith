@@ -16,7 +16,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20%26%20cloud%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-396%20passing-2ea44f">
+<img alt="tests" src="https://img.shields.io/badge/tests-401%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](../LICENSE)
 
 **Try it:** [in your browser, nothing to install](https://rag2102.github.io/hypocenter-flagsmith/replay/) (a recorded
@@ -36,7 +36,7 @@ Linking it to your own Flagsmith from the same folder is three more commands, in
 ([results](versus/results.md)). On <!-- claim:blame.experiments -->46,800<!-- /claim --> simulated experiments
 scored by Flagsmith's own statistics, "blame the newest change" blamed the innocent flag
 <!-- claim:blame.newest_innocent -->50.7%<!-- /claim --> of the time; Hypocenter
-<!-- claim:blame.g9_innocent -->0.9%<!-- /claim -->. <!-- claim:tests -->396<!-- /claim --> tests.
+<!-- claim:blame.g9_innocent -->0.9%<!-- /claim -->. <!-- claim:tests -->401<!-- /claim --> tests.
 
 <img src="img/replay.gif" width="100%" alt="The recorded run played back on the Replay page: new_payment_flow rolls out, checkout_copy_v2 starts five seconds later, payments and checkout alert, the judge is 77% sure on timing alone, Flagsmith's numbers settle it at over 99% (v2 users fail 29.8% against 0.42%; checkout_copy_v2 6.0% against 6.0%, cleared), all 9 checks pass, a person approves turning off only v2, 200 of 200 users are served v1, every alert clears.">
 
@@ -542,7 +542,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # <!-- claim:tests -->396<!-- /claim --> tests, in Docker
+make test          # <!-- claim:tests -->401<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 make smoke         # every page in a real browser (Playwright's image): no script errors, the tour, Replay, Flags
 ```

@@ -898,8 +898,16 @@ def investigate(tenant: str, incident_id: str) -> dict:
             out["diagnostic"] = {"action": diag["id"], "summary": diag["summary"]}
     except Exception as e:      # noqa: BLE001 - a test is an offer: never lose the verdict over it
         out["diagnostic"] = {"error": type(e).__name__}
+    # Two flags changed and neither one's own evidence convicts it: do they break only together? (interaction.py)
+    from . import interaction
+    try:
+        pair_ = interaction.after_verdict(g, incident_id, checked)
+        if pair_:
+            out["interaction"] = {k: pair_.get(k) for k in ("verdict", "summary", "fix", "test") if pair_.get(k)}
+    except Exception as e:      # noqa: BLE001 - an extra check: never lose the verdict over it
+        out["interaction"] = {"error": type(e).__name__}
     # A standing approval that covers the proposed fix approves it here, inside its terms, or records why not.
-    proposed = [a for a in tools.list_actions(g, incident_id) if a["status"] == "proposed" and a["kind"] != "diagnostic_split"]
+    proposed = [a for a in tools.list_actions(g, incident_id) if a["status"] == "proposed" and a["kind"] not in ("diagnostic_split", "interaction_split")]
     if proposed:
         out["standing"] = paging.try_standing(g, proposed[-1]["id"], checked) | {"action": proposed[-1]["id"]}
         if out["standing"]["fired"]:

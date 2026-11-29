@@ -756,3 +756,19 @@ time, how long it took, and a comment). All eight had it working first time, in 
 - Nothing broke and no one reported a confusing step, so there was nothing to fix from this round.
 - Names are used with their permission; one asked for theirs to be withheld, one stayed anonymous. They took no
   screenshots, so the README's table is their reports, not captured output.
+
+## Two flags that break only together (29 Nov 2026)
+
+Each flag's own experiment can't see two changes that are harmless alone and fail together. `faultline/interaction.py`
+compares four groups of users (neither flag, only one, only the other, both), counted from the app's requests labelled
+with the flags they were served (`checkout_flag_requests_total{outcome, flags}` in the shop). Verdicts: together, one
+flag alone, both separately, neither, unclear, or too few. "Together" proposes turning off the later flag only.
+
+- When both flags are partly rolled out the groups exist already, and the check writes nothing (`GET
+  /api/{tenant}/incidents/{id}/interaction`, MCP `flag_interaction`).
+- When a flag is on for everyone, a person approves a four-way test: each flag off for a random half, independently,
+  for 3 minutes. The watchdog measures it, takes both splits down, and proposes the fix.
+- It runs only when two flags changed and neither flag's own evidence convicts it, so the single-flag story is unchanged.
+- Tests: `tests/test_interaction.py` (statistics, metric parsing, the live-groups path and the four-way test with
+  Flagsmith and Prometheus stubbed).
+
