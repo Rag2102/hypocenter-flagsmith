@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/img/logo.svg" width="110" alt="Hypocenter logo: rings spreading from the point where it started">
+
 # Hypocenter
 
 ### Which flag broke production? Hypocenter proves it with Flagsmith's own experiment, then fixes only that.
@@ -32,7 +34,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 |---|---|
 | **Use of Flagsmith** | [How Flagsmith does the work](#how-flagsmith-does-the-work): Experimentation results as evidence, Feature Health, signed webhooks, segments, Flagsmith's MCP server and the CLI, on cloud and self-hosted. A Flagsmith bug found on the way, reported upstream: [#9188](https://github.com/Flagsmith/flagsmith/issues/9188) |
 | **Creativity** | A percentage rollout used as proof of which flag broke production; two flags that break only together, found from live users (both in [What it does](#what-it-does)) |
-| **Impact** | 20 failed checkouts instead of about 367; "blame the newest change" hits the innocent flag 50.7% of the time, Hypocenter 0.9%; [tried by 8 people](#tried-by-8-people-outside-the-project), 6 on their own Flagsmith |
+| **Impact** | 20 failed checkouts instead of about 367; "blame the newest change" hits the innocent flag 50.7% of the time, Hypocenter 0.9%; [verified by 8 external users](#verified-by-external-users), 6 on their own Flagsmith |
 | **Technical** | <!-- claim:tests -->402<!-- /claim --> tests in CI, the blame eval, a blind comparison with Claude, the live pair runs ([Proof](#proof)) |
 | **Demo** | The [live demo](https://3-7-198-198.sslip.io/app?incident=INC-501) (approve the fix yourself), the [video](https://youtu.be/Yszbla_KOaY), a [recorded run](https://rag2102.github.io/hypocenter-flagsmith/replay/) |
 
@@ -62,32 +64,6 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 | `make test` | <!-- claim:tests -->402<!-- /claim --> tests in CI, with replay tests from real Flagsmith answers (self-hosted and cloud). |
 
 Every run is logged step by step in [flagsmith/FINDINGS.md](flagsmith/FINDINGS.md).
-
-### Tried by 8 people outside the project
-
-All 8 had it working the first time, in 8 to 15 minutes; 6 ran it on their own Flagsmith, with their own flags.
-
-| Who | Role | What they ran | First time? | Time |
-|---|---|---|---|---|
-| (name withheld) | Software engineer | their own Flagsmith (`make connect`) | yes | 12 min |
-| Aditya | Software engineer | their own Flagsmith, custom flags | yes | ~8 min |
-| Rohan | Software engineer | their own Flagsmith (`make connect`) | yes | ~15 min |
-| Agastya | Software engineer | their own Flagsmith | yes | ~10 min |
-| Aishwarya | Startup founder | their own Flagsmith, live flags | yes | ~15 min |
-| (anonymous) | Startup founder | their own Flagsmith (`make connect`) | yes | 12 min |
-| Pranshu | Engineering student | `make flagsmith-demo` | yes | 12 min |
-| Sonali | Engineering student | `make flagsmith-demo` | yes | ~9 min |
-
-> "Catching a bad variant while clearing an unrelated decoy flag automatically solves a real on-call headache. I would
-> pitch it to my project manager." **Rohan, software engineer**
-
-> "Seeing it verify what users are actually served instead of just trusting the toggle state is a great touch."
-> **Agastya, software engineer**
-
-> "For a small team shipping fast behind feature flags, automated canary guardrails with a human approval gate are
-> huge." **Aishwarya, startup founder**
-
-Seven of the eight said they would use it on a real team. Quotes are lightly edited for length.
 
 ## Try it
 
@@ -158,6 +134,32 @@ Real: Flagsmith (self-hosted and cloud), the official SDK, experiments and Flags
 load generator) and the payment provider (a stub). Without an experiment there's no G9 until a diagnostic split runs;
 Flagsmith refreshes results at most every 5 minutes; cleanup diffs cover simple Python patterns. All of it, with every
 other limit: [the full write-up](docs/details.md#limits).
+
+## Verified by external users
+
+All 8 had it working the first time, in 8 to 15 minutes; 6 ran it on their own Flagsmith, with their own flags.
+
+| Who | Role | What they ran | First time? | Time |
+|---|---|---|---|---|
+| (name withheld) | Software engineer | their own Flagsmith (`make connect`) | yes | 12 min |
+| Aditya | Software engineer | their own Flagsmith, custom flags | yes | ~8 min |
+| Rohan | Software engineer | their own Flagsmith (`make connect`) | yes | ~15 min |
+| Agastya | Software engineer | their own Flagsmith | yes | ~10 min |
+| Aishwarya | Startup founder | their own Flagsmith, live flags | yes | ~15 min |
+| (anonymous) | Startup founder | their own Flagsmith (`make connect`) | yes | 12 min |
+| Pranshu | Engineering student | `make flagsmith-demo` | yes | 12 min |
+| Sonali | Engineering student | `make flagsmith-demo` | yes | ~9 min |
+
+> "Catching a bad variant while clearing an unrelated decoy flag automatically solves a real on-call headache. I would
+> pitch it to my project manager." **Rohan, software engineer**
+
+> "Seeing it verify what users are actually served instead of just trusting the toggle state is a great touch."
+> **Agastya, software engineer**
+
+> "For a small team shipping fast behind feature flags, automated canary guardrails with a human approval gate are
+> huge." **Aishwarya, startup founder**
+
+Seven of the eight said they would use it on a real team. Quotes are lightly edited for length.
 
 ## What's where
 
