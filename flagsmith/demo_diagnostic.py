@@ -200,7 +200,7 @@ case = incident(inc)
 fix = next(a for a in case.get("actions") or [] if a["kind"] == "disable_flag" and a["status"] == "proposed")
 last_alert = max([a["at"] for a in case.get("alerts") or []] or [time.time()])
 pause = last_alert + 65 - time.time()          # Hypocenter stamps a decision at least a minute after the last alert
-if pause > 0 and not MANUAL:
+if pause > 0:
     time.sleep(pause)
 dec = approve(fix["id"], inc)
 fsr = dec.get("flagsmith") or {}

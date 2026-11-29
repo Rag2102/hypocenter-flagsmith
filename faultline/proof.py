@@ -28,6 +28,13 @@ def _root_match(kind: str, target: str, change_id: str | None) -> tuple[str, dic
     return "(root) WHERE (root:Service OR root:Node) AND root.name = $root", {"root": target}
 
 
+def _is_root(suspect: dict, kind: str, target: str, change_id: str | None) -> bool:
+    """Is this suspect what the fix removes: the change it reverts, or the service or node it pages about?"""
+    if change_id and kind in ("rollback", "revert_config", "disable_flag"):
+        return (suspect.get("change") or {}).get("id") == change_id
+    return not suspect.get("change") and tools._label(suspect).split(" (")[0] == target
+
+
 def preview_fix(g: Graph, incidents: list[str], kind: str, target: str, change_id: str | None = None,
                 as_of: float | None = None) -> dict:
     """What the fix would clear and what it would leave, worked out on a throwaway copy of the graph. as_of judges
@@ -61,9 +68,17 @@ def preview_fix(g: Graph, incidents: list[str], kind: str, target: str, change_i
             left = [a for a in firing if a["service"] in cone]
             after = judged(sandbox, i) if left else None
             lead = after["suspects"][0] if after and after["suspects"] else None
+            also = []
+            if lead and _is_root(lead, kind, target, change_id):
+                # still firing only because no CAUSED_BY link reached it (a second alert on the same service, the
+                # watchdog's), and the judge puts it down to the very thing the fix removes: the fix clears it too
+                also = [{"alert": a["id"], "service": a["service"], "signal": a["signal"]} for a in left]
+                ids += [a["alert"] for a in also if a["alert"] not in ids]
+                sandbox.write("MATCH (a:Alert) WHERE a.id IN $ids DETACH DELETE a", {"ids": [a["alert"] for a in also]})
+                left, lead = [], None
             per.append({
                 "incident": i,
-                "clears": [c for c in clears if c["alert"] in {a["id"] for a in before.get("alerts") or []}],
+                "clears": [c for c in clears if c["alert"] in {a["id"] for a in before.get("alerts") or []}] + also,
                 "leaves": [{"alert": a["id"], "service": a["service"], "signal": a["signal"]} for a in left],
                 "then_explained_by": tools._label(lead) if lead else None,
                 "resolves": not left,
@@ -113,7 +128,8 @@ def obvious_fix(g: Graph, incident_id: str) -> dict:
     if not before:
         return {"incident": incident_id, "obvious": None, "hypocenter": tools._label(lead),
                 "summary": "No change landed before this incident, so there was no obvious change to undo."}
-    naive = min(before, key=lambda s: s["minutes_before"])
+    # the newest by its exact time: minutes_before is rounded to 0.1 min, and two flags 5 s apart would tie
+    naive = max(before, key=lambda s: (s["change"].get("at") or 0, -s["minutes_before"]))
     c = naive["change"]
     scoped = g.read("""MATCH (a:Action {kind: 'disable_flag'})-[:FOR]->(:Incident {id: $id}) WHERE a.segment IS NOT NULL
                        RETURN count(a) AS n""", {"id": incident_id})[0]["n"]

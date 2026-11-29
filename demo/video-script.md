@@ -39,7 +39,8 @@ It resets Kestrel Pay, clears earlier runs' experiments in Flagsmith, waits for 
 1. rolls `new_payment_flow` v2 out to 20% (it has a real timeout bug), and 5 s later starts the harmless
    `checkout_copy_v2` label test on checkout;
 2. errors climb; the watchdog reads Flagsmith's experiment and Alertmanager pages; Hypocenter investigates;
-3. **stops and prints `>>> MANUAL: ... click Approve`** (about 2½ minutes in). That's your cue: in the case file, scroll to **Proposed fixes**
+3. **stops and prints `>>> MANUAL: ... click Approve`** (about 2½ minutes in, after Hypocenter's second look once
+   checkout pages: click only after this line, so the case file shows the final verdict). That's your cue: in the case file, scroll to **Proposed fixes**
    and click **Approve fix**. Take your time first: show the case file (scenes 3 and 4) while it waits;
 4. watches recovery until the fix is verified (about 80 s after your click), and prints the summary: what it
    cost, the obvious fix, the tag it wrote into Flagsmith, Feature Health back to healthy.
@@ -92,8 +93,8 @@ terminal: payments and checkout alerting.
 **Show:** the case file. Top: the stamp **Flag guilty: turn it off**, **high confidence · >99%**, **9 of 9 checks
 passed**. Then the **Flagsmith** card: two bars per flag. Point at the "fail N× as often" line and at `6.0% vs 6.0%`.
 
-**Say your run's numbers.** They vary a little from run to run: the recorded run said 71×, the 29 Nov dry run 63×
-(30% against 0.5%). The script below uses 71×; swap in yours.
+**Say your run's numbers.** They vary a little from run to run: the recorded run said 71×, the 29 Nov dry runs 63×
+and 78×. The script below uses 71×; swap in yours.
 
 > But a percentage rollout is a randomised experiment you're already running. The shoppers who got v2 were picked at
 > random, so if they fail more, the flag is the cause. Hypocenter reads Flagsmith's own experiment numbers: v2
@@ -120,7 +121,7 @@ summary (time to recovery, failures with and without).
 
 (Use the numbers your terminal prints at the end: `what it cost: 309 users got v2, 94 failed; with everyone on it
 about 474`, and the time from the rollout line to `[done]`. The 29 Nov dry run: 279 s, 94 failed instead of about
-474. The recorded run: 265 s, 84 instead of about 441.)
+474; the last one, 228 s, 72 failed instead of about 359. The recorded run: 265 s, 84 instead of about 441.)
 
 ### 6. ✂ No experiment? Run one, during the incident (2:10–2:35) · creativity, impact
 **Show:** take 2's case file: the **Test it first** card, click **Run the test**, jump-cut to the result:

@@ -370,7 +370,7 @@ else:
     aid = next(a["id"] for a in actions if a["kind"] == "disable_flag")
     last_alert = max([a["at"] for a in case.get("alerts") or []] or [time.time()])
     pause = last_alert + 65 - time.time()          # Hypocenter stamps a decision at least a minute after the last alert
-    if pause > 0 and not MANUAL:
+    if pause > 0:
         print(f"    (reading the case file: {pause:.0f} s)")
         time.sleep(pause)
     now_case = get(f"{HYPO}/api/{TENANT}/incidents/{inc}")

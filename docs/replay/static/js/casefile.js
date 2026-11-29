@@ -378,6 +378,12 @@ function gateHtml(out) {
     `<span class="label ${cls}">${esc(gt.verdict_label)}</span>`, "gate")}</div>`;
 }
 
+/** Each service once, with how many of its alerts when more than one: "checkout, payments (2 alerts)". */
+const svcs = (alerts) => {
+  const n = {};
+  alerts.forEach((c) => { n[c.service] = (n[c.service] || 0) + 1; });
+  return Object.entries(n).map(([s, k]) => `<span class="mono">${esc(s)}</span>${k > 1 ? ` (${k} alerts)` : ""}`).join(", ");
+};
 /** What the fix was proved to do on a copy of the graph, before anyone approved it. */
 function proofHtml(a) {
   const p = a.preview;
@@ -386,7 +392,7 @@ function proofHtml(a) {
   const word = { resolves: "proved on a copy of the graph: clears it", partial: "proved on a copy: clears part of it", "clears nothing": "proved on a copy: clears nothing" }[p.verdict];
   return `<div class="fixproof ${cls}"><div class="label ${cls}">${esc(word)}</div>
     ${p.incidents.map((i) => `<div class="small"><b class="mono">${esc(i.incident)}</b>
-      ${i.clears.length ? `clears ${i.clears.map((c) => `<span class="mono">${esc(c.service)}</span>`).join(", ")}` : "clears nothing"}${i.leaves.length ? ` · leaves ${i.leaves.map((c) => `<span class="mono">${esc(c.service)}</span>`).join(", ")}${i.then_explained_by ? ` (then explained by ${esc(i.then_explained_by)})` : ""}` : ""}
+      ${i.clears.length ? `clears ${svcs(i.clears)}` : "clears nothing"}${i.leaves.length ? ` · leaves ${svcs(i.leaves)}${i.then_explained_by ? ` (then explained by ${esc(i.then_explained_by)})` : ""}` : ""}
       ${i.elsewhere?.length ? `<div class="faint tiny">other faults below it stay with their own incidents: ${i.elsewhere.map((o) => `${esc(o.label)}${o.incidents.length ? ` (${o.incidents.map(esc).join(", ")})` : ""}`).join("; ")}</div>` : ""}</div>`).join("")}
 </div>`;
 }
@@ -618,7 +624,9 @@ function approveNote(a) {
 export function renderActions(inc) {
   const box = $("#actions");
   if (!box) return;
-  const acts = inc.actions || [];
+  // A test still waiting for approval comes first: it is the step offered before the fix.
+  const acts = [...(inc.actions || [])].sort((a, b) =>
+    (b.kind === "diagnostic_split" && b.status === "proposed") - (a.kind === "diagnostic_split" && a.status === "proposed"));
   const executed = acts.some((a) => a.status === "executed");
   const f = state.last?.mode !== "preview" ? state.last?.findings : null;
   const pending = acts.some((a) => a.status === "proposed");
@@ -666,6 +674,14 @@ export function renderActions(inc) {
   }
   $$("button[data-a]", box).forEach((b) => b.addEventListener("click", async () => {
     b.disabled = true;
+    // Applying takes a few seconds (Flagsmith is changed, then sampled): say what's happening where the person clicked.
+    const kind = acts.find((x) => x.id === b.dataset.a)?.kind;
+    b.setAttribute("aria-busy", "true");
+    b.classList.add("busy");
+    b.textContent = b.dataset.ok !== "1" ? "Rejecting…"
+      : kind === "diagnostic_split" ? "Turning it off for half, in Flagsmith…"
+      : kind === "disable_flag" || kind === "restore_flag" ? "Changing it in Flagsmith, then checking what users get…"
+      : "Applying…";
     try {
       await tapi(`/actions/${b.dataset.a}`, { method: "POST", body: JSON.stringify({ approve: b.dataset.ok === "1", who: "you" }) });
     } catch (e) {       // refused: shown where the person clicked (Flagsmith changed since the proposal, already decided...)
