@@ -43,6 +43,10 @@ def test_the_counts_come_from_the_apps_labels_and_other_flags_are_summed_over():
     assert interaction.groups_from([{"metric": {"flags": "x=on"}, "value": [0, "1"]}], A, B) is None
     assert interaction.parse_flags(f"{A}=on, {B}=off") == {A: True, B: False}
     assert interaction.counts("checkout", A, B, 0, 600) is None              # no Prometheus: can't judge, no error
+    p = {"a": {"at": 1000}, "b": {"at": 1300}}
+    assert interaction.since_both(p, now=1500) == 200                          # only traffic since both had changed
+    assert interaction.since_both(p, now=1320) == 60 and interaction.since_both(p, now=99999) == 3600
+    assert interaction.since_both({"a": {"at": None}, "b": {"at": None}}, now=5) == 600
 
 
 @pytest.fixture()

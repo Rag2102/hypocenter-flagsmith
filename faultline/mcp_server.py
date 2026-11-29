@@ -60,7 +60,7 @@ def rank_suspects(incident_id: str) -> str:
     "Do the incident's two flag changes break only together? Compares the four groups of users (neither flag, only "
     "one, only the other, both) from the app's per-flag request counts: 'together' means each alone is harmless and "
     "both fail, so turning off one is enough. Read-only."))
-def flag_interaction(incident_id: str, window: int = 600) -> str:
+def flag_interaction(incident_id: str, window: int | None = None) -> str:
     from .db import Graph
     from . import interaction
     return json.dumps(interaction.check(Graph(TENANT), incident_id, window=window), default=str)

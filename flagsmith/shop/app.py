@@ -7,7 +7,10 @@ payments reads `new_payment_flow` for each shopper through the Flagsmith SDK (ge
 the exposure), with the shopper's traits (country, platform), so segments can target them. v1 uses the old provider
 client. v2 uses the new one, which has a real bug: a units typo in its timeout (see NewProviderClient). With
 V2_BUG=currency it has a different one instead: it sends every amount in minor units as if every currency had cents,
-so a yen charge is 100 times too large and only Japanese shoppers fail. Every request is counted on /metrics by
+so a yen charge is 100 times too large and only Japanese shoppers fail. With V2_BUG=pair, v2 has no bug of its own
+but breaks together with the new pay button (checkout_copy_v2): it puts the button's label on the card statement, and
+"Complete secure checkout" is longer than the 22 characters card networks allow, while "Pay now" fits. Each flag alone
+is harmless; both together fail every charge. Every request is counted on /metrics by
 outcome and country, so Prometheus sees what users see; checkout reports `checkout_error` to Flagsmith for the shopper
 whose checkout failed, so Flagsmith's experiment sees it too.
 """
@@ -30,7 +33,8 @@ PORT = int(os.environ.get("PORT", "8080"))
 PAYMENTS = os.environ.get("PAYMENTS_URL", "http://payments:8080")
 PROVIDER = os.environ.get("PROVIDER_URL", "http://provider:8080")
 PROVIDER_TIMEOUT_MS = 3000          # the provider's documented p99.9 is under 2 s
-V2_BUG = os.environ.get("V2_BUG", "timeout")          # timeout (the main story) or currency (one country fails)
+V2_BUG = os.environ.get("V2_BUG", "timeout")          # timeout (the main story), currency (one country fails), pair
+DESCRIPTOR_MAX = 22                                   # card networks' limit on the text shown on a statement
 ZERO_DECIMAL = {"JPY", "KRW"}                         # currencies with no minor unit
 CHARGE_LIMIT = {"JPY": 1_000_000, "USD": 10_000, "INR": 800_000, "GBP": 8_000, "EUR": 9_000}
 
@@ -75,6 +79,11 @@ class NewProviderClient:
 
     def charge(self, order: dict) -> dict:
         body = {**order, "idempotency_key": f"{order['user']}:{order['order_id']}"}
+        if V2_BUG == "pair":
+            # No bug of its own: v2 shows what the shopper clicked on their card statement. Fine for "Pay now";
+            # the new button's label is too long for a statement (see DESCRIPTOR_MAX), so the pair fails.
+            body = {**body, "statement_descriptor": order.get("button") or "Pay now"}
+            return post(f"{PROVIDER}/charge", body, timeout=PROVIDER_TIMEOUT_MS / 1000)
         if V2_BUG == "currency":
             # BUG: amounts go out in minor units, as if every currency had cents. Yen has none: 100x too much.
             body = {**body, "amount_minor": round(float(order["amount"]) * 100)}
@@ -127,7 +136,7 @@ def checkout(body: dict) -> tuple[int, dict]:
     label = copy.value if copy.enabled and copy.value else "Pay now"
     flow = "?"
     try:
-        paid = post(f"{PAYMENTS}/pay", body, timeout=10)
+        paid = post(f"{PAYMENTS}/pay", {**body, "button": label}, timeout=10)
         _served(label, paid.get("flow"), True)
         return 200, {"ok": True, "order_id": body["order_id"], "button": label, "payment": paid}
     except urllib.error.HTTPError as e:
@@ -178,6 +187,8 @@ def provider(body: dict) -> tuple[int, dict]:
     time.sleep(min(wait, 2.5))
     if flaky:
         return 503, {"error": "provider unavailable"}
+    if len(body.get("statement_descriptor") or "") > DESCRIPTOR_MAX:
+        return 400, {"error": f"statement descriptor over {DESCRIPTOR_MAX} characters"}
     cur = body.get("currency", "USD")
     amount = (float(body["amount_minor"]) / (1 if cur in ZERO_DECIMAL else 100)) if "amount_minor" in body else float(body.get("amount") or 0)
     if amount > CHARGE_LIMIT.get(cur, 10_000):

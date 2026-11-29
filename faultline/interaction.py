@@ -209,7 +209,17 @@ def _symptom(g: Graph, incident_id: str) -> str:
     return g.read("MATCH (:Incident {id: $i})-[:SYMPTOM_ON]->(s:Service) RETURN s.name AS s", {"i": incident_id})[0]["s"]
 
 
-def check(g: Graph, incident_id: str, gate: dict | None = None, window: int = 600) -> dict:
+def since_both(p: dict, now: float | None = None) -> int:
+    """The window to count: since the later of the two flag changes (before it, the four groups didn't all exist, and
+    the traffic may be another story), at least 60 s and at most an hour; 10 minutes if the times are unknown."""
+    now = time.time() if now is None else now
+    later = max(p["a"].get("at") or 0, p["b"].get("at") or 0)
+    if not later or later > now:
+        return 600
+    return int(min(3600, max(60, now - later)))
+
+
+def check(g: Graph, incident_id: str, gate: dict | None = None, window: int | None = None) -> dict:
     """Read-only: the four groups as they stand now, from the app's labelled metrics. Writes nothing anywhere."""
     from . import tools
     if gate is None:
@@ -219,13 +229,14 @@ def check(g: Graph, incident_id: str, gate: dict | None = None, window: int = 60
         return {"incident": incident_id, "verdict": "no_pair", "summary": "Fewer than two flag changes among the suspects."}
     a, b = p["a"]["key"], p["b"]["key"]
     sym = _symptom(g, incident_id)
+    window = window or since_both(p)
     cells = counts(sym, a, b, time.time(), window)
     if cells is None:
         return {"incident": incident_id, "a": a, "b": b, "verdict": "no_metrics",
                 "summary": f"No per-flag counts for {sym} (the app labels {sym}_flag_requests_total with the flags it served)."}
     v = judge(cells, a, b)
     return {"incident": incident_id, "service": sym, **v, "summary": describe(v), "newer": p["newer"]["key"],
-            "source": "live traffic"}
+            "source": "live traffic", "window_s": window}
 
 
 def record(g: Graph, incident_id: str, v: dict, source: str) -> None:

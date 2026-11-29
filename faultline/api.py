@@ -618,7 +618,7 @@ def widen(tenant: str, action_id: str):
 
 
 @app.get("/api/{tenant}/incidents/{incident_id}/interaction")
-def flag_interaction(tenant: str, incident_id: str, window: int = Query(600, ge=60, le=3600)):
+def flag_interaction(tenant: str, incident_id: str, window: int | None = Query(None, ge=60, le=3600)):
     """Do the incident's two flag changes break only together? The four groups of users (neither, only A, only B,
     both) from the app's per-flag request counts. Read-only: nothing is written anywhere."""
     from . import interaction
