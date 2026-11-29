@@ -12,7 +12,7 @@ Run with the Flagsmith demo up (make flagsmith-up) and the shop started with the
      proposes the fix: the later flag off
 Then both flags are put back as they were (v1, "Pay now").
 
-    flagsmith/.venv/bin/python flagsmith/pair_test.py
+    flagsmith/.venv/bin/python flagsmith/pair_run.py
 """
 from __future__ import annotations
 

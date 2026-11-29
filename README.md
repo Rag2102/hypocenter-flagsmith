@@ -26,6 +26,16 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 [![Demo video: which flag broke checkout? Hypocenter proves it with Flagsmith's own experiment: new_payment_flow guilty, 42 times as many failures; checkout_copy_v2 cleared](docs/video/thumbnail.png)](https://youtu.be/Yszbla_KOaY)
 
+## For the judges
+
+| Criterion | Where to look |
+|---|---|
+| **Use of Flagsmith** | [How Flagsmith does the work](#how-flagsmith-does-the-work): Experimentation results as evidence, Feature Health, signed webhooks, segments, Flagsmith's MCP server and the CLI, on cloud and self-hosted. A Flagsmith bug found on the way, reported upstream: [#9188](https://github.com/Flagsmith/flagsmith/issues/9188) |
+| **Creativity** | A percentage rollout used as proof of which flag broke production; two flags that break only together, found from live users (both in [What it does](#what-it-does)) |
+| **Impact** | 20 failed checkouts instead of about 367; "blame the newest change" hits the innocent flag 50.7% of the time, Hypocenter 0.9%; [tried by 8 people](#tried-by-8-people-outside-the-project), 6 on their own Flagsmith |
+| **Technical** | <!-- claim:tests -->402<!-- /claim --> tests in CI, the blame eval, a blind comparison with Claude, the live pair runs ([Proof](#proof)) |
+| **Demo** | The [live demo](https://3-7-198-198.sslip.io/app?incident=INC-501) (approve the fix yourself), the [video](https://youtu.be/Yszbla_KOaY), a [recorded run](https://rag2102.github.io/hypocenter-flagsmith/replay/) |
+
 ## What it does
 
 | | |
@@ -48,7 +58,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 | Flagsmith cloud, a project it had never seen | Linked with `make connect`, 9 of 9 checks, **200 of 200** users served the fix, read-only mode wrote nothing. |
 | `make blame-eval`, 26 Nov | On <!-- claim:blame.experiments -->46,800<!-- /claim --> simulated experiments scored by Flagsmith's own `stats.py`, "blame the newest change" blamed the innocent flag <!-- claim:blame.newest_innocent -->50.7%<!-- /claim --> of the time; Hypocenter <!-- claim:blame.g9_innocent -->0.9%<!-- /claim -->. |
 | `make versus`, 28 Nov | 12 planted two-flag incidents, judged blind: Hypocenter **11** right, a fresh Claude agent **10** ([results](docs/versus/results.md)). |
-| Two flags that break only together, live, 29 Nov | Both partly rolled out: users with **both** failed **100% of 324**, each flag alone 0.3% (neither 0.6%): "together", fix proposed for the later flag, nothing written to Flagsmith. Both on for everyone: the four-way test split users in Flagsmith, failures fell **100% → 20.6%** while it ran, then "together" and both splits removed ([pair_test.py](flagsmith/pair_test.py)). |
+| Two flags that break only together, live, 29 Nov | Both partly rolled out: users with **both** failed **100% of 324**, each flag alone 0.3% (neither 0.6%): "together", fix proposed for the later flag, nothing written to Flagsmith. Both on for everyone: the four-way test split users in Flagsmith, failures fell **100% → 20.6%** while it ran, then "together" and both splits removed ([pair_run.py](flagsmith/pair_run.py)). |
 | `make test` | <!-- claim:tests -->402<!-- /claim --> tests in CI, with replay tests from real Flagsmith answers (self-hosted and cloud). |
 
 Every run is logged step by step in [flagsmith/FINDINGS.md](flagsmith/FINDINGS.md).
