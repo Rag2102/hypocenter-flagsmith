@@ -17,6 +17,7 @@ Prometheus, the second verdict, the fix in Flagsmith and its verification.
 from __future__ import annotations
 
 import json
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -26,6 +27,7 @@ from fs import login
 
 HYPO, PROM, AM = "http://localhost:8090", "http://localhost:9090", "http://localhost:9093"
 TENANT, FLAG = "kestrel", "fast_provider_timeout"
+MANUAL = "manual" in sys.argv[1:]   # you click Approve in the app (for filming) instead of the script
 s = json.load(open("state.json.cache"))
 ek, pid = s["env_key"], s["project"]
 fs = login()
@@ -78,6 +80,24 @@ def wait(what, cond, limit=900, every=5, show=None):
             print("   ", show(), flush=True)
         time.sleep(every)
     raise SystemExit(f"gave up waiting for {what}")
+
+
+def approve(aid, inc):
+    """The approval: posted by the script, or with `manual`, clicked by you in the app (for filming)."""
+    if not MANUAL:
+        return post(f"{HYPO}/api/{TENANT}/actions/{aid}", {"approve": True, "who": "ade"})
+    print(f"\n    >>> MANUAL: open {HYPO}/app?incident={inc} and click Approve on {aid}. Waiting for you...\n", flush=True)
+    wait("your approval", lambda: next((a for a in (get(f"{HYPO}/api/{TENANT}/incidents/{inc}") or {}).get("actions") or []
+                                       if a["id"] == aid and a.get("status") != "proposed"), None),
+         every=2, limit=time.time() - t0 + 900)
+    act = wait("it to land", lambda: next((a for a in (get(f"{HYPO}/api/{TENANT}/incidents/{inc}") or {}).get("actions") or []
+                                          if a["id"] == aid and (a.get("applied") or a.get("diag"))), None),
+               every=2, limit=time.time() - t0 + 60)
+    fix = next((f for f in (get(f"{HYPO}/api/{TENANT}/incidents/{inc}/flagsmith") or {}).get("fixes") or []
+                if f.get("action") == aid), {})                 # what Flagsmith serves now, as the case file shows it
+    return {"status": act.get("status"), "applied": {"state": act.get("applied"), "detail": act.get("applied_detail")},
+            "flagsmith": {"how": fix.get("how") or act.get("applied_detail"), "served": fix.get("served")},
+            "diagnostic": act.get("diag") if isinstance(act.get("diag"), dict) else None}
 
 
 def incident(iid):
@@ -133,7 +153,7 @@ print(f"    offered beside the fix: {diag['summary']}")
 # 3. a person approves the test ------------------------------------------------------------------------------------
 say(3, "the on-call engineer approves the test (the fix waits)")
 time.sleep(40)          # reading the case; also lets the "before" window lie wholly after the rollout
-r = post(f"{HYPO}/api/{TENANT}/actions/{diag['id']}", {"approve": True, "who": "ade"})
+r = approve(diag["id"], inc)
 d = r.get("diagnostic") or {}
 print(f"    {diag['id']}: {r.get('status')} | {d.get('how') or d.get('reason')} | served {d.get('served')}")
 if not d.get("applied"):
@@ -161,9 +181,9 @@ case = incident(inc)
 fix = next(a for a in case.get("actions") or [] if a["kind"] == "disable_flag" and a["status"] == "proposed")
 last_alert = max([a["at"] for a in case.get("alerts") or []] or [time.time()])
 pause = last_alert + 65 - time.time()          # Hypocenter stamps a decision at least a minute after the last alert
-if pause > 0:
+if pause > 0 and not MANUAL:
     time.sleep(pause)
-dec = post(f"{HYPO}/api/{TENANT}/actions/{fix['id']}", {"approve": True, "who": "ade"})
+dec = approve(fix["id"], inc)
 fsr = dec.get("flagsmith") or {}
 print(f"    {fix['id']}: {dec.get('status')} | Flagsmith: {fsr.get('how')} | served now {fsr.get('served')} | "
       f"diagnostic split removed: {fsr.get('diagnostic_removed')}")

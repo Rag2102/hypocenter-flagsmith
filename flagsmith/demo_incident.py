@@ -32,6 +32,7 @@ from fs import login
 HYPO, PROM, AM = "http://localhost:8090", "http://localhost:9090", "http://localhost:9093"
 TENANT = "kestrel"
 ARGS = sys.argv[1:]
+MANUAL = "manual" in ARGS          # you click Approve in the app (for filming) instead of the script
 CANARY = "canary" in ARGS          # one flag at 5%: monitoring stays quiet, the guardrail watchdog catches it
 AUTOSTOP = "autostop" in ARGS      # with canary: a standing approval stops it, no person in the loop (two thresholds)
 RAMP = "ramp" in ARGS              # a harmless flag's clean canary, taken one step up (5% -> 20%) after its guardrail
@@ -90,6 +91,24 @@ def wait(what, cond, limit=LIMIT_S, every=5, show=None):
             print("   ", show(), flush=True)
         time.sleep(every)
     raise SystemExit(f"gave up waiting for {what}")
+
+
+def approve(aid, inc):
+    """The approval: posted by the script, or with `manual`, clicked by you in the app (for filming)."""
+    if not MANUAL:
+        return post(f"{HYPO}/api/{TENANT}/actions/{aid}", {"approve": True, "who": "ade"})
+    print(f"\n    >>> MANUAL: open {HYPO}/app?incident={inc} and click Approve on {aid}. Waiting for you...\n", flush=True)
+    wait("your approval", lambda: next((a for a in (get(f"{HYPO}/api/{TENANT}/incidents/{inc}") or {}).get("actions") or []
+                                       if a["id"] == aid and a.get("status") != "proposed"), None),
+         every=2, limit=time.time() - t0 + 900)
+    act = wait("it to land", lambda: next((a for a in (get(f"{HYPO}/api/{TENANT}/incidents/{inc}") or {}).get("actions") or []
+                                          if a["id"] == aid and (a.get("applied") or a.get("diag"))), None),
+               every=2, limit=time.time() - t0 + 60)
+    fix = next((f for f in (get(f"{HYPO}/api/{TENANT}/incidents/{inc}/flagsmith") or {}).get("fixes") or []
+                if f.get("action") == aid), {})                 # what Flagsmith serves now, as the case file shows it
+    return {"status": act.get("status"), "applied": {"state": act.get("applied"), "detail": act.get("applied_detail")},
+            "flagsmith": {"how": fix.get("how") or act.get("applied_detail"), "served": fix.get("served")},
+            "diagnostic": act.get("diag") if isinstance(act.get("diag"), dict) else None}
 
 
 def open_incidents():
@@ -347,7 +366,7 @@ else:
     aid = next(a["id"] for a in actions if a["kind"] == "disable_flag")
     last_alert = max([a["at"] for a in case.get("alerts") or []] or [time.time()])
     pause = last_alert + 65 - time.time()          # Hypocenter stamps a decision at least a minute after the last alert
-    if pause > 0:
+    if pause > 0 and not MANUAL:
         print(f"    (reading the case file: {pause:.0f} s)")
         time.sleep(pause)
     now_case = get(f"{HYPO}/api/{TENANT}/incidents/{inc}")
@@ -367,7 +386,7 @@ else:
         print(f"      why only there: {prop['segment']['why']}")
     elif prop.get("widened"):
         print(f"      {prop['widened']}")
-    dec = post(f"{HYPO}/api/{TENANT}/actions/{aid}", {"approve": True, "who": "ade"})
+    dec = approve(aid, inc)
     fsr = dec.get("flagsmith") or {}
     print(f"    {aid}: {dec.get('status')} | Flagsmith: {fsr.get('how')} | served now {fsr.get('served')} | "
           f"{(dec.get('applied') or {}).get('state')}: {(dec.get('applied') or {}).get('detail')}")

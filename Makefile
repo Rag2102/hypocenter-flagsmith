@@ -137,7 +137,7 @@ flagsmith-demo: flagsmith-up   ## the whole story, live: a real bug behind a fla
 	# fresh monitoring for every run: rule files are read at start, and Alertmanager's notification log would treat
 	# this run's alerts as repeats of the last run's (repeat_interval) and never page
 	$(SHOP) up -d --force-recreate prometheus alertmanager
-	cd flagsmith && .venv/bin/python demo_incident.py
+	cd flagsmith && .venv/bin/python demo_incident.py $(if $(MANUAL),manual,)
 
 flagsmith-canary: flagsmith-up   ## a 5% canary: monitoring stays quiet, the guardrail watchdog catches it from Flagsmith
 	$(LINKED) exec -T app python -c "from faultline import seed; seed.build('kestrel', force=True)"
@@ -149,7 +149,7 @@ flagsmith-diagnostic: flagsmith-up   ## a plain flag (no experiment) breaks chec
 	$(LINKED) exec -T app python -c "from faultline import seed; seed.build('kestrel', force=True)"
 	$(SHOP) up -d --build
 	$(SHOP) up -d --force-recreate prometheus alertmanager
-	cd flagsmith && .venv/bin/python demo_diagnostic.py
+	cd flagsmith && .venv/bin/python demo_diagnostic.py $(if $(MANUAL),manual,)
 
 flagsmith-segment: flagsmith-up   ## one country breaks (v2's yen bug): Japan pages, the fix is a segment override for Japan only
 	$(LINKED) exec -T app python -c "from faultline import seed; seed.build('kestrel', force=True)"
