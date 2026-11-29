@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/logo.svg"><img src="docs/img/logo-dark.svg" height="64" align="middle" alt="Hypocenter logo: rings spreading from the point where it started"></picture> Hypocenter</h1>
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/hypocenter-logo-light.svg"><img src="docs/img/hypocenter-logo-dark.svg" height="64" align="middle" alt="Hypocenter logo: rings spreading from the point where it started"></picture> Hypocenter</h1>
 
 ### Which flag broke production? Hypocenter proves it with Flagsmith's own experiment, then fixes only that.
 
