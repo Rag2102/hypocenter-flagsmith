@@ -112,14 +112,32 @@ def test_without_the_four_groups_a_person_approves_a_four_way_test(fresh, linked
     assert interaction.due(fresh) == []
 
 
-def test_a_flag_its_own_experiment_convicts_is_left_to_the_single_flag_check(fresh, linked, monkeypatch):
+def test_a_pair_that_breaks_together_is_found_even_when_one_flags_experiment_convicts_it(fresh, linked, monkeypatch):
+    """Together, each flag's own experiment shows its users failing more (some of them have the other flag too), so
+    a convicted flag must not stop the four-group check."""
+    flagsmith.record_experiment(fresh, exp_id="exp-a", key=A, service="payments", metric="checkout_error",
+                                arm={"arm": "v2", "verdict": "worse", "arm_rate": 0.15, "control_rate": 0.02, "arm_n": 300,
+                                     "control_n": 900, "lift": 6.5, "ci_low": 3.0, "ci_high": 12.0, "chance_to_win": 0.001,
+                                     "computed_by": "flagsmith"},
+                                as_of=int(T0), source="flagsmith", name=f"{A} v2 at 20%", split="v2 20%",
+                                status="running", started_at=int(T0))
+    monkeypatch.setattr(interaction, "counts", lambda svc, a, b, end, window: cells(0.02, 0.02, 0.021, 0.30)
+                        if a == A else {(x, y): v for (y, x), v in cells(0.02, 0.02, 0.021, 0.30).items()})
+    iid = _incident()
+    row = fresh.read("MATCH (x:Interaction)-[:FOR]->(:Incident {id: $i}) RETURN x.verdict AS v", {"i": iid})
+    assert row and row[0]["v"] == "together"
+    assert not [a for a in tools.list_actions(fresh, iid) if a["kind"] == "interaction_split"]   # no test needed
+
+
+def test_a_flag_its_own_experiment_convicts_gets_no_four_way_test(fresh, linked, monkeypatch):
     flagsmith.record_experiment(fresh, exp_id="exp-a", key=A, service="payments", metric="checkout_error",
                                 arm={"arm": "v2", "verdict": "worse", "arm_rate": 0.3, "control_rate": 0.004, "arm_n": 200,
                                      "control_n": 900, "lift": 70.0, "ci_low": 20.0, "ci_high": 150.0, "chance_to_win": 0.001,
                                      "computed_by": "flagsmith"},
                                 as_of=int(T0), source="flagsmith", name=f"{A} v2 at 20%", split="v2 20%",
                                 status="running", started_at=int(T0))
-    monkeypatch.setattr(interaction, "counts", lambda *a: pytest.fail("no pair check when one flag is already convicted"))
+    everyone = {(1, 1): (60, 200), (0, 0): (0, 0), (1, 0): (0, 0), (0, 1): (0, 0)}     # no four groups to compare
+    monkeypatch.setattr(interaction, "counts", lambda *a: everyone)
     iid = _incident()
     assert not fresh.read("MATCH (x:Interaction)-[:FOR]->(:Incident {id: $i}) RETURN x", {"i": iid})
-    assert not [a for a in tools.list_actions(fresh, iid) if a["kind"] == "interaction_split"]
+    assert not [a for a in tools.list_actions(fresh, iid) if a["kind"] == "interaction_split"]    # nothing written

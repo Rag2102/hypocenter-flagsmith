@@ -252,21 +252,22 @@ def fix_for(g: Graph, incident_id: str, p: dict, v: dict) -> dict | None:
 
 
 def after_verdict(g: Graph, incident_id: str, gate: dict) -> dict | None:
-    """Called after each verdict: when the incident is about two flags and neither flag's own experiment convicts
-    it, judge the pair from live traffic if the four groups exist, or offer the four-way test if they don't."""
+    """Called after each verdict when the incident is about two flag changes. The four groups, when they exist, are
+    always judged (read-only): a pair that breaks only together also shows up in each flag's own experiment, since
+    some of each flag's users have the other flag too, so a convicted flag doesn't rule a pair out. The four-way
+    *test* (a write) is offered only when the groups don't exist yet and neither flag is convicted on its own."""
     from . import flagsmith
     p = pair(g, gate)
     if not p:
         return None
-    for f in (p["a"], p["b"]):          # a flag its own experiment already convicts: the single-flag case covers it
-        if any(x.get("verdict") == "worse" for x in flagsmith.experiment_verdicts(g, f["service"], f["key"])):
-            return None
     v = check(g, incident_id, gate)
     if v["verdict"] not in ("no_metrics", "no_pair", "too_few"):
         record(g, incident_id, v, "live traffic")
         fix = fix_for(g, incident_id, p, v)
         return {**v, **({"fix": fix["id"]} if fix else {})}
-    if v["verdict"] == "too_few" and not flagsmith.cfg()["read_only"]:
+    convicted = any(x.get("verdict") == "worse" for f in (p["a"], p["b"])
+                    for x in flagsmith.experiment_verdicts(g, f["service"], f["key"]))
+    if v["verdict"] == "too_few" and not convicted and not flagsmith.cfg()["read_only"]:
         test = propose(g, incident_id, p)
         return {**v, **({"test": test["id"]} if test else {})}
     return v

@@ -768,7 +768,7 @@ flag alone, both separately, neither, unclear, or too few. "Together" proposes t
   /api/{tenant}/incidents/{id}/interaction`, MCP `flag_interaction`).
 - When a flag is on for everyone, a person approves a four-way test: each flag off for a random half, independently,
   for 3 minutes. The watchdog measures it, takes both splits down, and proposes the fix.
-- It runs only when two flags changed and neither flag's own evidence convicts it, so the single-flag story is unchanged.
+- The four groups are judged whenever two flags changed (read-only): a pair that breaks together also shows in each flag's own experiment, so a convicted flag does not rule it out. The four-way test (a write) is offered only when neither flag is convicted.
 - Tests: `tests/test_interaction.py` (statistics, metric parsing, the live-groups path and the four-way test with
   Flagsmith and Prometheus stubbed).
 - **Live, on the demo server (29 Nov, real Flagsmith and the shop's real traffic):** with new_payment_flow v2 at 20%
