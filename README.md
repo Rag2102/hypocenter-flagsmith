@@ -13,8 +13,10 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 <img alt="tests" src="https://img.shields.io/badge/tests-396%20passing-2ea44f">
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-**[▶ Demo video, 2:50](docs/video/hypocenter-narrated.mp4)** · [A recorded run, in your browser](https://rag2102.github.io/hypocenter-flagsmith/replay/) ·
+**[▶ Demo video on YouTube, 2:50](https://youtu.be/Yszbla_KOaY)** · [A recorded run, in your browser](https://rag2102.github.io/hypocenter-flagsmith/replay/) ·
 [Try it on your own Flagsmith](docs/try-it.md) · [The full write-up](docs/details.md)
+
+[![Demo video: which flag broke checkout? Hypocenter proves it with Flagsmith's own experiment: new_payment_flow guilty, 42 times as many failures; checkout_copy_v2 cleared](docs/video/thumbnail.png)](https://youtu.be/Yszbla_KOaY)
 
 <img src="docs/img/replay.gif" width="100%" alt="The recorded run played back on the Replay page: new_payment_flow rolls out, checkout_copy_v2 starts five seconds later, payments and checkout alert, the judge is 77% sure on timing alone, Flagsmith's numbers settle it at over 99%, all 9 checks pass, a person approves turning off only v2, 200 of 200 users are served v1, every alert clears.">
 

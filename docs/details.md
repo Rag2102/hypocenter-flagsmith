@@ -2,6 +2,8 @@
 
 The complete account behind the [README](../README.md), as of 29 Nov 2026: every run, how each piece works, what Flagsmith does in it, and the limits. Its tagged numbers are checked against their sources, like the README's.
 
+**[▶ Demo video on YouTube, 2:50](https://youtu.be/Yszbla_KOaY)**
+
 **Every percentage rollout is a randomised experiment you're already running. Hypocenter uses it as proof.**
 
 Checkout breaks, and two flags changed in the last minute. Hypocenter names the flag that did it, using Flagsmith's own
