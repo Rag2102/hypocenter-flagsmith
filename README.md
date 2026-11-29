@@ -14,7 +14,7 @@
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20%26%20cloud%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
 <img alt="tests" src="https://img.shields.io/badge/tests-396%20passing-2ea44f">
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](legal/LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 </div>
 
@@ -134,7 +134,7 @@ other limit: [the full write-up](docs/details.md#limits).
 | [`docs/`](docs) | the guide, the walkthrough, the full write-up, the evals, and the recorded run for GitHub Pages |
 | [`deploy/`](deploy) | the live demo's server: HTTPS, public mode, a fresh incident every 3 hours |
 | [`scripts/`](scripts), [`demo/`](demo) | the judge's no-Docker path, the recorder, the git hooks, the video's tooling |
-| [`config/`](config), [`legal/`](legal) | dependencies and an example services file; the licence and notices |
+| [`config/`](config), [`legal/`](legal) | dependencies and an example services file; notices and third-party licences |
 
 ## More
 
@@ -146,4 +146,4 @@ other limit: [the full write-up](docs/details.md#limits).
 
 ## License
 
-Apache-2.0. See [LICENSE](legal/LICENSE) and [NOTICE](legal/NOTICE).
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](legal/NOTICE).

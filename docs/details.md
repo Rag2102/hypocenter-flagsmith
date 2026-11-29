@@ -17,7 +17,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 [![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
 [![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20%26%20cloud%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
 <img alt="tests" src="https://img.shields.io/badge/tests-396%20passing-2ea44f">
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](../legal/LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](../LICENSE)
 
 **Try it:** [in your browser, nothing to install](https://rag2102.github.io/hypocenter-flagsmith/replay/) (a recorded
 real run, played back) · `make flagsmith-demo` (live, Docker only, no keys) ·
@@ -604,4 +604,4 @@ Flagsmith the other tests use must answer in the same shape.
 
 ## License
 
-Apache-2.0. See [LICENSE](../legal/LICENSE) and [NOTICE](../legal/NOTICE).
+Apache-2.0. See [LICENSE](../LICENSE) and [NOTICE](../legal/NOTICE).
