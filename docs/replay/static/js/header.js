@@ -4,6 +4,25 @@
 const $ = (s, el = document) => el.querySelector(s);
 const MODE_KEY = "faultline.focus";
 
+/** The company picker's options, grouped: your services, the demo companies, the real RCAEval failures, your uploads.
+ * Two tenants with the same name are told apart by their id. Harbor, the tiny tenant the isolation check reads, is left
+ * out unless it is the one open. */
+export function tenantOptions(list, cur) {
+  const e = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const shown = list.filter((t) => t.id !== "harbor" || t.id === cur);
+  const name = (t) => t.title.replace(" · RCAEval", "");
+  const seen = {};
+  shown.forEach((t) => { seen[name(t)] = (seen[name(t)] || 0) + 1; });
+  const label = (t) => seen[name(t)] > 1 ? `${name(t)} · ${t.id.replace(/^my_/, "")}` : name(t);
+  const real = (t) => /RCAEval/.test(t.title);
+  const group = (g, ts) => ts.length ? `<optgroup label="${g}">${ts.map((t) =>
+    `<option value="${e(t.id)}"${t.id === cur ? " selected" : ""}>${e(label(t))}</option>`).join("")}</optgroup>` : "";
+  return group("Your services", shown.filter((t) => t.kind === "connected"))
+    + group("Demo companies", shown.filter((t) => t.kind === "demo" && !real(t)))
+    + group("Real failures (RCAEval)", shown.filter((t) => t.kind === "demo" && real(t)))
+    + group("Your uploads", shown.filter((t) => t.kind === "uploaded"));
+}
+
 // The viewer's choice of room: ?focus=on|off in the address wins and is remembered; otherwise the last choice.
 export function modePref() {
   const q = new URLSearchParams(location.search).get("focus");

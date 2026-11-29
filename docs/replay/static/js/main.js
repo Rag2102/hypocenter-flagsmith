@@ -6,7 +6,7 @@ import { openIncident, runAgents } from "./casefile.js";
 import { dismiss, run, samples } from "./ask.js";
 import { play } from "./tour.js";
 import { applyFocus, focusStart, live } from "./focus.js";
-import { flagsmithHtml, paintPill, wireHeader } from "./header.js";
+import { flagsmithHtml, paintPill, tenantOptions, wireHeader } from "./header.js";
 
 const TABS = ["board"];
 
@@ -89,13 +89,7 @@ async function dbDetails() {
 
 async function loadTenants() {
   state.tenants = await api("/api/tenants");
-  const group = (name, ts) => ts.length ? `<optgroup label="${name}">${ts.map((t) =>
-    `<option value="${esc(t.id)}"${t.id === state.tenant ? " selected" : ""}>${esc(t.title.replace(" · RCAEval", ""))}</option>`).join("")}</optgroup>` : "";
-  const real = (t) => /RCAEval/.test(t.title);
-  $("#tenant-sel").innerHTML = group("Your services", state.tenants.filter((t) => t.kind === "connected"))
-    + group("Demo companies", state.tenants.filter((t) => t.kind === "demo" && !real(t)))
-    + group("Real failures (RCAEval)", state.tenants.filter((t) => t.kind === "demo" && real(t)))
-    + group("Your uploads", state.tenants.filter((t) => t.kind === "uploaded"));
+  $("#tenant-sel").innerHTML = tenantOptions(state.tenants, state.tenant);
   const cur = state.tenants.find((t) => t.id === state.tenant);
   const n = Object.values(cur?.nodes || {}).reduce((a, b) => a + b, 0);
   const e = Object.values(cur?.edges || {}).reduce((a, b) => a + b, 0);

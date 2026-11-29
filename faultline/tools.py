@@ -130,7 +130,24 @@ def callers(g: Graph, service: str) -> list[dict]:
     return sorted(out.values(), key=lambda r: (r["hops"], r["service"]))
 
 
+def own_changes(g: Graph) -> set[str]:
+    """Flag changes Hypocenter made itself: its fix, its undo, its diagnostic split, coming back through Flagsmith's
+    webhook as ordinary changes. They are what was done about an incident, never a suspect for it (and, on the same
+    flag, they would inherit the culprit's experiment evidence and split the verdict with it)."""
+    return {r["id"] for r in g.read("""
+        MATCH (a:Action {status: 'executed'})-[:REVERTS]->(t:Change {kind: 'flag'})
+        WHERE a.kind IN ['disable_flag', 'restore_flag', 'diagnostic_split'] AND a.decided_at IS NOT NULL
+        MATCH (c:Change {kind: 'flag', key: t.key})
+        WHERE c.id <> t.id AND c.at >= a.decided_at - 5 AND c.at <= a.decided_at + 120
+        RETURN DISTINCT c.id AS id""")}
+
+
 def changes_near(g: Graph, services: list[str], start: int, window_min: int = WINDOW_MIN) -> list[dict]:
+    own = own_changes(g)
+    return [c for c in _changes_near(g, services, start, window_min) if c["id"] not in own]
+
+
+def _changes_near(g: Graph, services: list[str], start: int, window_min: int = WINDOW_MIN) -> list[dict]:
     return g.read("""
         MATCH (c:Change)-[:CHANGED]->(s:Service)
         WHERE s.name IN $svcs AND c.at >= $from AND c.at <= $to AND c.kind IN ['deploy', 'config', 'flag']
@@ -153,11 +170,12 @@ def alerts_near(g: Graph, services: list[str], start: int, window_min: int = WIN
 
 
 def all_changes_near(g: Graph, start: int, window_min: int = WINDOW_MIN) -> list[dict]:
-    return g.read("""
+    own = own_changes(g)
+    return [c for c in g.read("""
         MATCH (c:Change)-[:CHANGED]->(s:Service)
         WHERE c.at >= $from AND c.at <= $to AND c.kind IN ['deploy', 'config', 'flag']
         RETURN c.id AS id, c.kind AS kind, c.at AS at, c.summary AS summary, s.name AS service
-        ORDER BY c.at DESC""", {"from": start - window_min * 60, "to": start + AFTER_GRACE_MIN * 60})
+        ORDER BY c.at DESC""", {"from": start - window_min * 60, "to": start + AFTER_GRACE_MIN * 60}) if c["id"] not in own]
 
 
 def paths_between(g: Graph, source: str, target: str) -> list[list[str]]:
@@ -961,6 +979,14 @@ def propose_action(g: Graph, incident_id: str, kind: str, target: str, summary: 
         MATCH (a:Action {status: 'proposed', kind: $kind})-[:FOR]->(:Incident {id: $inc}),
               (a)-[:TARGETS]->({name: $target})
         RETURN a.id AS id, a.summary AS summary""", {"inc": incident_id, "kind": kind, "target": target})
+    done = g.read("""
+        MATCH (a:Action {status: 'executed', kind: $kind})-[:FOR]->(:Incident {id: $inc}), (a)-[:TARGETS]->({name: $target})
+        WHERE $change IS NULL OR (a)-[:REVERTS]->(:Change {id: $change})
+        RETURN a.id AS id, a.summary AS summary LIMIT 1""",
+                  {"inc": incident_id, "kind": kind, "target": target, "change": change_id}) if kind != "diagnostic_split" else []
+    if done:  # the fix already ran: judging the case again after recovery must not ask for it a second time
+        return {"id": done[0]["id"], "kind": kind, "target": target, "summary": done[0]["summary"],
+                "status": "executed", "already_executed": True}
     if same:  # re-running an investigation must not stack duplicate proposals
         # ...but the incident may have grown since (a climb, more alerts): prove the fix again on what's there now,
         # or verification would compare recovery with a prediction that never saw the later alerts

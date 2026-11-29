@@ -25,7 +25,7 @@ async function boot() {
   EV = events(inc, tl, fs, cs, stream);
   const when = new Date(rec.recorded_at * 1000).toUTCString().slice(5, 22);
   $("#rp-src").innerHTML = `Recorded ${esc(when)} UTC${rec.commit ? ` · commit ${esc(rec.commit)}` : ""} · <code>${esc(rec.source || "make flagsmith-demo")}</code>`;
-  $("#rp-id").textContent = `${id} · ${inc.title}`;
+  $("#rp-id").textContent = `${id} · ${String(inc.title).replace(/\d+\.\d{2,}%/g, (m) => `${parseFloat(m).toFixed(1)}%`)}`;
   $("#scrub").max = String(EV.length - 1);
   $("#tl").innerHTML = EV.map((e, k) => `<li data-k="${k}"><button><span class="t mono">T+${clockOf(e.t)}</span><span class="k">${esc(e.kind)}</span><span class="h">${esc(e.title)}</span></button></li>`).join("");
   $$("#tl li").forEach((li) => li.querySelector("button").onclick = () => { pause(); show(+li.dataset.k); });

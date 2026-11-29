@@ -16,6 +16,8 @@ From CI: scripts/flag_check.py finds the flags a diff touches and comments on th
 """
 from __future__ import annotations
 
+import time
+
 from . import flagsmith, preflight, tools
 from .db import Graph
 
@@ -46,6 +48,14 @@ def _past(g: Graph, key: str) -> list[dict]:
               (a)-[:FOR]->(i:Incident) WHERE coalesce(a.verified, false)
         RETURN DISTINCT i.id AS incident, i.title AS title, i.started AS at""", {"key": key})
     return sorted(rows, key=lambda r: r["at"] or 0)
+
+
+def _same_incident(p: dict, tag: str) -> bool:
+    """A Flagsmith tag (`INC-501 · 28 Nov`) for an incident still in the graph. Ids repeat across demo runs, so the
+    tag's date has to match the day the incident started (or the next, if it was fixed after midnight)."""
+    if not p.get("at"):
+        return False
+    return tag in {f"{p['incident']} · {time.strftime('%d %b', time.gmtime(p['at'] + d))}" for d in (0, 86400)}
 
 
 def _open_leaders(g: Graph) -> dict[str, str]:
@@ -94,9 +104,10 @@ def check_flag(g: Graph, key: str, summary: str = "", service: str | None = None
             decision = level
 
     past = _past(g, key)
-    tags = flagsmith.flag_history(key) if flagsmith.linked(g.tenant) else []
+    tags = [t for t in (flagsmith.flag_history(key) if flagsmith.linked(g.tenant) else [])
+            if not any(_same_incident(p, t["tag"]) for p in past)]
     if past or tags:
-        names = [p["incident"] for p in past] + [t["tag"] for t in tags if not any(p["incident"] in t["tag"] for p in past)]
+        names = [p["incident"] for p in past] + [t["tag"] for t in tags]
         raise_to("review", f"{key} has caused {len(names)} incident{'s' if len(names) != 1 else ''} before "
                            f"({', '.join(names[:4])}): roll it out guarded, from {flagsmith.HISTORY_MAX_PCT}%")
     worse = [v for v in flagsmith.experiment_verdicts(g, svc, key) if v["verdict"] == "worse"]

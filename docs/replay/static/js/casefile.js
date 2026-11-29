@@ -221,7 +221,7 @@ async function loadObvious(id) {
   const left = wrong && o.then_is_hypocenters ? ` That's the change Hypocenter blames.` : "";
   const cost = wrong && k ? `<div class="fs-cost"><p>While it stood, <b>${esc(k.flag)}</b> ${esc(k.arm)} would have kept failing about <b>${Math.round(k.added_per_min).toLocaleString()}</b> more users a minute on ${esc(k.metric)}
       (${Math.round(k.exposed_per_min).toLocaleString()} a minute got ${esc(k.arm)}).</p>
-    <p class="small faint">The rate its experiment measured over ${Math.round(k.window_s)} s, above the users without it. ${k.source === "flagsmith" ? "Flagsmith's counts at its last refresh." : "Simulated experiment."}</p></div>` : "";
+    <p class="small faint">The rate its experiment measured over ${Math.round(k.window_s)} s, above the users without it. ${k.source === "flagsmith" ? "Flagsmith's counts at its last refresh." : k.source === "diagnostic" ? "Hypocenter's diagnostic split, measured live." : "Simulated experiment."}</p></div>` : "";
   box.innerHTML = section("What the obvious fix would have done",
     `<p class="small">${esc(o.summary)}${left}</p>${cost}
 `,
@@ -256,7 +256,7 @@ function flagRow(f) {
        : v.verdict === "broken_split" ? "Split broken: users weren't split as the experiment says, so these numbers can't decide"
        : v.verdict === "no_difference" ? "No difference" : "Too few users to judge"}
        on ${esc(v.metric)}${v.lift != null ? ` · ${liftText(v)}` : ""}
-       · chance it's better ${pct(v.chance_to_win)} <span class="faint">(${v.computed_by === "hypocenter" ? "computed by Hypocenter from Flagsmith's counts: Flagsmith's engine returned none" : v.source === "flagsmith" ? "Flagsmith's Bayesian engine" : "simulated"})</span></p>`;
+       · chance it's ${v.source === "diagnostic" ? "harmless" : "better"} ${pct(v.chance_to_win)} <span class="faint">(${v.source === "diagnostic" ? "Hypocenter's diagnostic split, measured live from Prometheus" : v.computed_by === "hypocenter" ? "computed by Hypocenter from Flagsmith's counts: Flagsmith's engine returned none" : v.source === "flagsmith" ? "Flagsmith's Bayesian engine" : "simulated"})</span></p>`;
   return `<div class="fs-flag">
     <div class="fs-head"><b>${esc(f.key)}</b> ${word} <span class="faint small">${esc(f.change)} on ${esc(f.service)}${f.experiment?.split ? ` · ${esc(f.experiment.split)}` : ""}${f.failed?.length && f.role !== "leader" ? ` · fails ${esc(f.failed.join(", "))}` : ""}</span></div>
     ${whoHtml(f)}${verdict}</div>`;
@@ -294,7 +294,7 @@ function costHtml(k) {
       <b>${k.failed.toLocaleString()}</b> of them failed on ${esc(k.metric)}, <b>${k.added.toLocaleString()}</b> more than without it.</p>
     <p class="small faint">With everyone on ${esc(k.arm)} over the same window: about ${k.if_everyone.toLocaleString()} failures instead of
       ${k.failed_all.toLocaleString()}.${k.rollout_to_fix_s != null ? ` Rollout to approved fix: ${mins(k.rollout_to_fix_s)}.` : ""}
-      ${k.source === "flagsmith" ? "Flagsmith's counts at its last refresh." : "Simulated experiment."}</p></div>`;
+      ${k.source === "flagsmith" ? "Flagsmith's counts at its last refresh." : k.source === "diagnostic" ? "Hypocenter's diagnostic split, measured live." : "Simulated experiment."}</p></div>`;
 }
 async function loadFlagsmithCard(id) {
   const box = $("#fs-card");

@@ -1,6 +1,6 @@
 // The header and footer every page around the incident room shares: nav, tenant picker, and FalkorDB's status
 // (engine, version, ping, and the size of each graph), refreshed every few seconds.
-import { flagsmithHtml, headerHtml, markMode, modePref, paintPill, wireHeader } from "./header.js";
+import { flagsmithHtml, headerHtml, markMode, modePref, paintPill, tenantOptions, wireHeader } from "./header.js";
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -56,7 +56,7 @@ async function loadTenants() {
   try {
     const list = await api("/api/tenants");
     const cur = tenant();
-    sel.innerHTML = list.map((t) => `<option value="${esc(t.id)}"${t.id === cur ? " selected" : ""}>${esc(t.title.replace(" · RCAEval", ""))}</option>`).join("");
+    sel.innerHTML = tenantOptions(list, cur);
     sel.onchange = () => setTenant(sel.value);
   } catch { sel.innerHTML = `<option>${esc(tenant())}</option>`; }
 }

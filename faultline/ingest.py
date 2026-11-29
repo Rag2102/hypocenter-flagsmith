@@ -23,6 +23,12 @@ SEVERITIES = {"page", "critical", "warning", "info"}
 ATTACH_WINDOW_MIN = 60
 
 
+
+def _tidy(text: str) -> str:
+    """Percentages to one decimal: Prometheus's humanizePercentage writes `4.754%`, which reads as false precision."""
+    return re.sub(r"\d+\.\d{2,}%", lambda m: f"{float(m.group()[:-1]):.1f}%", str(text))
+
+
 def _ts(v) -> int:
     if isinstance(v, (int, float)):
         return int(v)
@@ -158,7 +164,7 @@ def from_generic(g: Graph, body: dict) -> dict:
             tags = [t.strip() for t in tags.split(",")]
         tagged = dict(str(t).split(":", 1) for t in tags if ":" in str(t))
         svc = str(it.get("service") or labels.get("service") or tagged.get("service") or "").strip()
-        summary = str(it.get("summary") or it.get("title") or it.get("message") or it.get("text") or "alert").strip()[:200]
+        summary = _tidy(str(it.get("summary") or it.get("title") or it.get("message") or it.get("text") or "alert").strip())[:200]
         resolved = str(it.get("status") or "firing").strip().lower() in RESOLVED_WORDS
         sev = str(it.get("severity") or "page").strip().lower()
         sev = "critical" if sev in PAGE_WORDS else sev if sev in SEVERITIES else "warning"
@@ -193,7 +199,7 @@ def ingest_alertmanager(g: Graph, payload: dict) -> dict:
         aid = _alert_id(a)
         sev = str(labels.get("severity", "page")).lower()
         sev = "page" if sev in ("critical", "page") else sev if sev in SEVERITIES else "warning"
-        signal = (a.get("annotations") or {}).get("summary") or labels.get("alertname") or "alert"
+        signal = _tidy((a.get("annotations") or {}).get("summary") or labels.get("alertname") or "alert")
         at = _ts(a.get("startsAt"))
         ends = a.get("endsAt")
         resolved = a.get("status") == "resolved" or payload.get("status") == "resolved" and a.get("status") != "firing"
