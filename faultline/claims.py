@@ -26,11 +26,12 @@ from . import results, tools
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
 WRITEUP = ROOT / "docs" / "hypocenter.md"   # the full write-up (evaluation tables, every measured number)
-CLAIM_FILES = (README, WRITEUP)
+DETAILS = ROOT / "docs" / "details.md"      # the Toggle Wars account the README points to (every run)
+CLAIM_FILES = (README, WRITEUP, DETAILS)
 
 
 def all_text() -> str:
-    """The README and the full write-up: a claim may live in either, and every key must be used in one of them."""
+    """The README and the write-ups: a claim may live in any of them, and every key must be used in one."""
     return "\n".join(p.read_text() for p in CLAIM_FILES if p.exists())
 TAG = re.compile(r"<!-- claim:([\w.-]+) -->(.*?)<!-- /claim -->", re.S)
 

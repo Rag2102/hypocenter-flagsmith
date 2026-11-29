@@ -1,6 +1,6 @@
 # Hypocenter: the full write-up
 
-The complete account behind the [README](../README.md), as of 29 Nov 2026: every run, how each piece works, what Flagsmith does in it, and the limits.
+The complete account behind the [README](../README.md), as of 29 Nov 2026: every run, how each piece works, what Flagsmith does in it, and the limits. Its tagged numbers are checked against their sources, like the README's.
 
 **Every percentage rollout is a randomised experiment you're already running. Hypocenter uses it as proof.**
 
@@ -31,10 +31,10 @@ Linking it to your own Flagsmith from the same folder is three more commands, in
 [quickstart file](../docker-compose.quickstart.yml)'s header.
 
 **Measured:** on 12 planted two-flag incidents, judged blind, Hypocenter got 11 right and a fresh Claude agent 10
-([results](versus/results.md)). On 46,800 simulated experiments
+([results](versus/results.md)). On <!-- claim:blame.experiments -->46,800<!-- /claim --> simulated experiments
 scored by Flagsmith's own statistics, "blame the newest change" blamed the innocent flag
-50.7% of the time; Hypocenter
-0.9%. 396 tests.
+<!-- claim:blame.newest_innocent -->50.7%<!-- /claim --> of the time; Hypocenter
+<!-- claim:blame.g9_innocent -->0.9%<!-- /claim -->. <!-- claim:tests -->396<!-- /claim --> tests.
 
 <img src="img/replay.gif" width="100%" alt="The recorded run played back on the Replay page: new_payment_flow rolls out, checkout_copy_v2 starts five seconds later, payments and checkout alert, the judge is 77% sure on timing alone, Flagsmith's numbers settle it at over 99% (v2 users fail 29.8% against 0.42%; checkout_copy_v2 6.0% against 6.0%, cleared), all 9 checks pass, a person approves turning off only v2, 200 of 200 users are served v1, every alert clears.">
 
@@ -51,7 +51,7 @@ A real run of `make flagsmith-demo` on self-hosted Flagsmith, 28 Nov 2026. It's 
 3. **Flagsmith's experiments settle it: over 99% sure.** v2 shoppers fail **71× as often** (29.8% against 0.42%).
    The label test shows **no difference** (6.0% against 6.0%), so it's cleared.
 4. **The watchdog read it from Flagsmith 23 s before monitoring paged.** The verdict passes all
-   9 checks; Flagsmith's Feature Health marks the flag unhealthy.
+   <!-- claim:gate.checks -->9<!-- /claim --> checks; Flagsmith's Feature Health marks the flag unhealthy.
 5. **A person approves turning off only v2.** 200 of 200 sampled users are back on v1, and Flagsmith's own MCP server
    confirms v2 is at 0%. The alerts clear and the flag goes back to healthy.
 6. **265 s from rollout to a verified recovery.** 84 checkouts failed. With everyone on v2 over the same window,
@@ -82,8 +82,8 @@ otherwise.
   rollout, its pull request and the Flags page say so ("timing can't tell the two apart"): wait until it settles, or
   run this one as an experiment so Flagsmith's numbers can separate them.
 - **Checking often, without crying wolf.** Reading Flagsmith's 5% afresh at every look paged a person about
-  **13.8%** of harmless canaries in an hour. The watchdog asks for more
-  evidence at each look: **2.6%**.
+  **<!-- claim:blame.paged_flat -->13.8%<!-- /claim -->** of harmless canaries in an hour. The watchdog asks for more
+  evidence at each look: **<!-- claim:blame.paged_spent -->2.6%<!-- /claim -->**.
 
 ## Why it matters
 
@@ -145,9 +145,9 @@ otherwise, and is logged step by step in
 | **A project it had never seen**<br>`make connect`, Northwind | Polling saw the flag change **15 s** later. Confirmed **9 of 9** with no experiment. In read-only mode it **wrote nothing** to Flagsmith. |
 | **On Flagsmith cloud**<br>`make northwind-cloud`, 26 Nov | The same project on Flagsmith cloud's free plan, with an organisation API key. Cloud's environments use **feature versioning**, which refuses the usual flag update, so the fix now publishes a new version of the flag. Confirmed **9 of 9**; after approval **200 of 200** users were served off, then verified. The fix for one country worked there too: **100 of 100** JP users off, **100 of 100** US users kept the flag. Flagsmith's hosted MCP server answered with **54** tools. |
 | **Experiments on Flagsmith cloud**<br>`make northwind-cloud-experiment`, 27 Nov | Two flags as real Flagsmith experiments on cloud's free plan, **1,132** simulated searchers through the official SDK, Flagsmith's managed warehouse and its engine. The watchdog paged by itself at its first look (v2 **38% vs 0.8%**, chance 1.6%), before monitoring. **9 of 9**: G9 blamed `search_ranker` on Flagsmith's numbers (95% CI +414% to +9121%) and its own experiment cleared the newer decoy (41 of 460 vs 38 of 461). Over 99% sure, against 77% on timing alone. Approved: **200 of 200** users on control in 11 s; verified; Feature Health unhealthy, then healthy. |
-| **Blaming an innocent flag**<br>`make blame-eval`, 26 Nov | **46,800** simulated experiments, scored by Flagsmith's own `stats.py`. With two flags changed and one guilty, "blame the newest change" blamed the innocent one **50.7%** of the time; Hypocenter's experiment check **0.9%**, because it calls a flag guilty only once Flagsmith's 95% interval is clear of zero (on Flagsmith's 5% alone: **2.4%**). Reading Flagsmith's 5% afresh at every look, the watchdog paged a person about **13.8%** of harmless canaries in an hour. It now asks for more evidence at each look: **2.6%**, still catching **89.5%** of buggy canaries within 30 minutes (median **6 min**). A buggy variant whose failing users crash before Flagsmith records them looks healthy: its experiment cleared the guilty flag **45.9%** of the time. Hypocenter now checks the split first: **28.3%**. [How](../flagsmith/FINDINGS.md#blaming-an-innocent-flag-26-nov-2026) |
+| **Blaming an innocent flag**<br>`make blame-eval`, 26 Nov | **<!-- claim:blame.experiments -->46,800<!-- /claim -->** simulated experiments, scored by Flagsmith's own `stats.py`. With two flags changed and one guilty, "blame the newest change" blamed the innocent one **<!-- claim:blame.newest_innocent -->50.7%<!-- /claim -->** of the time; Hypocenter's experiment check **<!-- claim:blame.g9_innocent -->0.9%<!-- /claim -->**, because it calls a flag guilty only once Flagsmith's 95% interval is clear of zero (on Flagsmith's 5% alone: **<!-- claim:blame.g9_innocent_5pct -->2.4%<!-- /claim -->**). Reading Flagsmith's 5% afresh at every look, the watchdog paged a person about **<!-- claim:blame.paged_flat -->13.8%<!-- /claim -->** of harmless canaries in an hour. It now asks for more evidence at each look: **<!-- claim:blame.paged_spent -->2.6%<!-- /claim -->**, still catching **<!-- claim:blame.caught_spent -->89.5%<!-- /claim -->** of buggy canaries within 30 minutes (median **<!-- claim:blame.median_min -->6 min<!-- /claim -->**). A buggy variant whose failing users crash before Flagsmith records them looks healthy: its experiment cleared the guilty flag **<!-- claim:blame.lost_before -->45.9%<!-- /claim -->** of the time. Hypocenter now checks the split first: **<!-- claim:blame.lost_after -->28.3%<!-- /claim -->**. [How](../flagsmith/FINDINGS.md#blaming-an-innocent-flag-26-nov-2026) |
 | **Against a fresh Claude agent, blind**<br>`make versus`, 28 Nov | 12 planted incidents: two flags change minutes apart, each a Flagsmith experiment (the harmless change newer, the bug on the user-facing service, thin data, something else broke, a variant with no key, failures hidden from Flagsmith). A fresh Claude agent per case got the evidence an on-call engineer would pull from Flagsmith and monitoring, no tools and no answers. **Hypocenter 11 of 12 right, Claude 10**; neither named an innocent flag. Hypocenter took **0.2 s** from the alerts to a checked verdict; Claude 6 to 14 s with the evidence already gathered for it. [Results](versus/results.md) |
-| **Planted faults with decoys**<br>`python -m faultline.eval` | The planted change ranked first in **94.5–96.8%** of held-out seeds. "Blame the most recent change" gets 50%. |
+| **Planted faults with decoys**<br>`python -m faultline.eval` | The planted change ranked first in **<!-- claim:planted.range -->94.5–96.8%<!-- /claim -->** of held-out seeds. "Blame the most recent change" gets 50%. |
 
 ## Try it
 
@@ -540,7 +540,7 @@ fixed playbook, and everything here still works.
 ## Run the tests
 
 ```bash
-make test          # 396 tests, in Docker
+make test          # <!-- claim:tests -->396<!-- /claim --> tests, in Docker
 make judge-check   # build, start, every test, then the product's own checks
 make smoke         # every page in a real browser (Playwright's image): no script errors, the tour, Replay, Flags
 ```
@@ -584,8 +584,8 @@ Flagsmith the other tests use must answer in the same shape.
   spanning zero, the case file says "leans worse, not proven: it needs more traffic" and judges on timing and the path.
   So a real bug on thin traffic is named less often (74.2% of incidents, against 78.0% on the 5% alone), and when
   something else broke, a harmless flag changed just before was blamed by its experiment
-  **1.4%** of the time, against
-  **4.3%**. The graph checks (G1 to G8) come on top of both.
+  **<!-- claim:blame.elsewhere -->1.4%<!-- /claim -->** of the time, against
+  **<!-- claim:blame.elsewhere_5pct -->4.3%<!-- /claim -->**. The graph checks (G1 to G8) come on top of both.
 - **The split check needs a split that held.** Flagsmith's counts are totals since the experiment started, so after a
   ramp or a change to its rollout Hypocenter skips its own sample ratio check. Flagsmith's own check didn't run on any
   experiment we made: it reads the split from the environment's default, not the experiment's rollout.
