@@ -230,12 +230,15 @@ def test_public_mode_guards_webhooks_and_rate_limits(fresh, monkeypatch):
     monkeypatch.setattr(api, "INGEST_TOKEN", "s3cret")
     monkeypatch.setattr(api, "LIMITS", [("/investigate", 2, 60)])
     api._hits.clear()
+    visitor = {"X-Forwarded-For": "203.0.113.7"}          # every request through Caddy carries the visitor's address
     with _client() as c:
         body = {"alerts": [_am("fp-p", "checkout", T0)]}
-        assert c.post("/api/kestrel/alerts/alertmanager", json=body).status_code == 403
-        assert c.post("/api/kestrel/alerts/alertmanager", json=body, headers={"X-Hypocenter-Token": "s3cret"}).status_code == 200
-        codes = [c.post("/api/kestrel/incidents/INC-303/investigate").status_code for _ in range(3)]
+        assert c.post("/api/kestrel/alerts/alertmanager", json=body, headers=visitor).status_code == 403
+        assert c.post("/api/kestrel/alerts/alertmanager", json=body, headers={**visitor, "X-Hypocenter-Token": "s3cret"}).status_code == 200
+        codes = [c.post("/api/kestrel/incidents/INC-303/investigate", headers=visitor).status_code for _ in range(3)]
         assert codes == [200, 200, 429]
+        # the server's own monitoring (Alertmanager on the compose network) never passes through Caddy: no token needed
+        assert c.post("/api/kestrel/alerts/alertmanager", json={"alerts": [_am("fp-q", "checkout", T0 + 30)]}).status_code == 200
     api._hits.clear()
 
 

@@ -57,7 +57,10 @@ def _client(request) -> str:
 
 @app.middleware("http")
 async def public_guard(request, call_next):
-    if PUBLIC and request.method == "POST":
+    # In public mode the app has no published port: visitors reach it only through Caddy, which always sets
+    # X-Forwarded-For (and replaces any a client sends). A request without it came from inside the server, such as
+    # the demo's own Alertmanager, Flagsmith's webhooks or the demo script, so it is not a visitor's.
+    if PUBLIC and request.method == "POST" and request.headers.get("x-forwarded-for"):
         path = request.url.path
         if path.endswith(("/alerts/alertmanager", "/alerts", "/changes", "/flagsmith/rollouts", "/ramp", "/watchdog/tick", "/flagsmith/drift")) and (
                 not INGEST_TOKEN or not hmac.compare_digest(request.headers.get("x-hypocenter-token", ""), INGEST_TOKEN)):
