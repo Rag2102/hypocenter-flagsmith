@@ -802,3 +802,10 @@ flag alone, both separately, neither, unclear, or too few. "Together" proposes t
   change)": the call graph and timing can't tell two simultaneous flags from infrastructure. The four-way test is what
   named the pair.
 
+## Reported upstream (29 Nov 2026)
+
+- **[Flagsmith #9188](https://github.com/Flagsmith/flagsmith/issues/9188):** turning a flag off doesn't stop its running
+  experiment; identities keep getting the variant while the toggle reads off (gotcha 9: 64 of 300 on v2). Pausing is
+  covered by #9186 (filed the same day by someone else), and the completed-experiment case (#9120) was fixed in 2.295.2,
+  where Complete takes a rollout decision, so neither is repeated there.
+

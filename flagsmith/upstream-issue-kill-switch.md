@@ -1,4 +1,7 @@
-# Draft issue for github.com/Flagsmith/flagsmith (for you to post; not posted)
+# Kill-switch issue: posted 29 Nov 2026 as [Flagsmith #9188](https://github.com/Flagsmith/flagsmith/issues/9188)
+
+The posted version is [upstream/issue-kill-switch.md](upstream/issue-kill-switch.md): the flag-off case only. Pausing is #9186; the
+completed-experiment case (#9120) was fixed in 2.295.2. The original draft follows.
 
 **Ready to post, split in two:** the kill switch as a new issue, [upstream/issue-kill-switch.md](upstream/issue-kill-switch.md);
 the stranded completed experiment as a comment on the existing
