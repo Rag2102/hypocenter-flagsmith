@@ -789,4 +789,16 @@ flag alone, both separately, neither, unclear, or too few. "Together" proposes t
 - **Found on the way:** the first count used the last 10 minutes, which on the server still held the previous run's
   traffic (the timeout bug, where v2 fails alone), and said "new_payment_flow alone". The window is now since the later
   of the two flag changes, when all four groups exist (`interaction.since_both`).
+- **The four-way test, live (29 Nov, `flagsmith/pair_test.py` on the demo server):** both flags on for *everyone*
+  (new_payment_flow v2 and the new pay button label), no experiment on either, shop in `V2_BUG=pair`: 100% of checkouts
+  failing. Hypocenter proposed the four-way test; approved, it put two independent splits in Flagsmith (`hypocenter
+  diagnostic: checkout_copy_v2` and `… new_payment_flow`). While it ran, checkout failures fell to **20.6%** (only the
+  "both on" quarter still failing). When the window ended the watchdog counted: both off 0.3% of 338; only
+  checkout_copy_v2 0.0% of 361; only new_payment_flow 0.9% of 318; both on **100% of 310**. Verdict "together"; both
+  segments removed from Flagsmith; fix proposed: turn off checkout_copy_v2. Then both flags were put back.
+- **Found on the way:** the incident's first verdict came before the second flag change reached the graph, so there
+  was no pair yet and no test on offer; the next look (Run the agents) proposed it. `pair_test.py` asks for that look
+  after a minute. Also, with both flags on for everyone and no experiment, the main judge's leader was "payments (no
+  change)": the call graph and timing can't tell two simultaneous flags from infrastructure. The four-way test is what
+  named the pair.
 
