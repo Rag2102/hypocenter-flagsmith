@@ -81,7 +81,7 @@ function events(inc, tl, fs, cs, stream) {
   // the agents re-derive it: their recorded tool calls
   const steps = String(stream).split("\n\n").filter((b) => b.startsWith("event: step")).map((b) => { try { return JSON.parse(b.split("\ndata: ")[1]); } catch { return null; } }).filter(Boolean);
   if (steps.length) add({ t: tv, kind: "Agents", title: `Four agents re-derive it: ${steps.length} tool calls`,
-    body: `Triage, investigator, skeptic and responder, handing off only through the graph. ${steps.reduce((a, s) => a + (s.ms || 0), 0).toFixed(0)} ms in FalkorDB in all.`,
+    body: `Triage, investigator, skeptic and responder, handing off only through the graph. ${steps.reduce((a, s) => a + (s.ms || 0), 0).toFixed(0)} ms in the graph in all.`,
     on: (S) => { S.steps = steps; } });
 
   if (unhealthy) add({ t: t(unhealthy.at), kind: "Feature Health", title: "Flagsmith marks the flag unhealthy",

@@ -38,7 +38,7 @@ function kestrelStory() {
   let agents = null;      // the agents' run, started on one step and awaited on the next
   return [
     { title: "Hypocenter in two minutes",
-      text: "An on-call agent whose reasoning lives in a FalkorDB graph. This tour follows one incident from the first alert to an approved fix, then shows what else the room can do. It plays by itself; use the buttons or the arrow keys to go at your own pace.",
+      text: "An on-call agent whose reasoning lives in a graph. This tour follows one incident from the first alert to an approved fix, then shows what else the room can do. It plays by itself; use the buttons or the arrow keys to go at your own pace.",
       before: async () => { await onKestrel(); } },
     { target: "#tab-board", title: "The risk board",
       text: "Every incident at Kestrel Pay, a synthetic payments company with 24 services. Open ones come first, worst first, each with the suspect the judge leads with right now, so you can see what's wrong before opening anything.",
@@ -56,7 +56,7 @@ function kestrelStory() {
       text: "The leader has to pass named checks: it's on a call path to the symptom, it happened first, the alerts climb the path in order, it explains every alert, no rival survives. Each check carries the Cypher query that decided it.",
       before: () => open("INC-301") },
     { target: "#case .go-row", title: "Four agents, handing off through the graph",
-      text: "Triage, investigator, skeptic and responder re-derive the verdict step by step. They talk only through Episode nodes in the graph, and every step shows its query and how long FalkorDB took.",
+      text: "Triage, investigator, skeptic and responder re-derive the verdict step by step. They talk only through Episode nodes in the graph, and every step shows its query and how long it took.",
       ms: 9000,
       before: async () => {
         await open("INC-301");

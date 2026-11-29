@@ -23,7 +23,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 real run, played back) · `make flagsmith-demo` (live, Docker only, no keys) ·
 [on your own Flagsmith in 10 minutes](try-it.md) · [▶ the whole recorded run, 78 s](video/replay-run.mp4)
 
-**On your machine, no clone and no build** (the published image and FalkorDB; http://localhost:8090):
+**On your machine, no clone and no build** (the published image and its database; http://localhost:8090):
 
 ```bash
 curl -O https://raw.githubusercontent.com/Rag2102/hypocenter-flagsmith/main/docker-compose.quickstart.yml && docker compose -f docker-compose.quickstart.yml up -d
@@ -108,7 +108,7 @@ always the same: which flag, is it safe to turn off, and did turning it off work
 
 ## Adopt it in three steps
 
-Each step is useful on its own, and none needs the next. One container and FalkorDB; no LLM key (with one, Claude's
+Each step is useful on its own, and none needs the next. One container and its database; no LLM key (with one, Claude's
 spend has a hard cap).
 
 | Step | What you get | What it needs |
@@ -318,7 +318,7 @@ flowchart TB
   subgraph hc["Hypocenter"]
     roll["Guarded rollout"]
     watch["Watchdog<br/>guardrails · drift audit · polling"]
-    judge["Judge + evidence gate<br/>G1–G9 on a FalkorDB graph"]
+    judge["Judge + evidence gate<br/>G1–G9 on the company graph"]
     ok(["A person, or a standing approval"])
     fix["Fix, then two checks"]
     clean["Cleanup diff for the owners"]
@@ -528,7 +528,7 @@ The case file shows all of it in its **Flagsmith card** (on the right, above).
 
 ## How it decides
 
-Hypocenter keeps the company in a **FalkorDB graph**: services and who calls whom, owners, changes, alerts and past
+Hypocenter keeps the company in a **graph**: services and who calls whom, owners, changes, alerts and past
 incidents. Four agents work through it and hand their work to each other only through the graph:
 
 1. **Investigator:** follows the alerts down the call graph to every change that could explain them.
@@ -601,8 +601,6 @@ Flagsmith the other tests use must answer in the same shape.
 - [`docs/flagsmith.md`](flagsmith.md): how each piece works in detail. It covers the watchdog, the climbing
   incident, `guarded_rollout`'s refusals, every stamp, the MCP annotations, and the data Hypocenter keeps.
 - [`flagsmith/FINDINGS.md`](../flagsmith/FINDINGS.md): every run, number and Flagsmith gotcha, as it happened.
-- [`docs/hypocenter.md`](hypocenter.md): the engine, from Graph Hacks. It covers the graph model, the
-  evaluation on 360 real RCAEval failures, and the FalkorDB features.
 
 ## License
 

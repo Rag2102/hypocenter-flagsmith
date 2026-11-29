@@ -1,4 +1,4 @@
-// The header and footer every page around the incident room shares: nav, tenant picker, and FalkorDB's status
+// The header and footer every page around the incident room shares: nav, tenant picker, and the status menu
 // (engine, version, ping, and the size of each graph), refreshed every few seconds.
 import { flagsmithHtml, headerHtml, markMode, modePref, paintPill, tenantOptions, wireHeader } from "./header.js";
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -40,7 +40,7 @@ export function mountShell({ tenants = true } = {}) {
     <div class="sf-row">
       <a class="sh-brand" href="/">${LOGO}<span>Hypocenter</span></a>
       ${LINKS.map(([href, name]) => `<a href="${href}">${name}</a>`).join("")}
-      <span class="sf-note mono">On a FalkorDB graph · Kestrel Pay is synthetic · RCAEval is real</span>
+      <span class="sf-note mono">Kestrel Pay is synthetic · RCAEval is real</span>
     </div>
     <div class="sf-mark" aria-hidden="true">Hypocenter</div>`;
   document.body.append(foot);
@@ -73,18 +73,17 @@ async function status() {
     paintPill(health, true);
     const cur = tenant();
     drop.innerHTML = flagsmithHtml(health) + `
-      <h4>Engine</h4>
-      <dl><dt>Database</dt><dd>${esc(e.engine)} ${esc(e.version || "")}</dd>
-          <dt>Ping</dt><dd>${e.ping_ms} ms</dd>
+      <h4>Graph</h4>
+      <dl><dt>Ping</dt><dd>${e.ping_ms} ms</dd>
           <dt>Nodes</dt><dd>${e.nodes.toLocaleString()}</dd>
           <dt>Edges</dt><dd>${e.edges.toLocaleString()}</dd>
           <dt>Reads</dt><dd>${e.acl?.enabled ? `one read-only user per tenant (${e.acl.readers})` : e.acl?.error ? "shared user (ACL refused)" : "shared user"}</dd></dl>
       <h4>Graphs · one per tenant</h4>
       <table>${e.graphs.map((g) => `<tr class="${g.tenant === cur ? "cur" : ""}"><td>${esc(g.tenant)}</td><td>${g.nodes.toLocaleString()} n</td><td>${g.edges.toLocaleString()} e</td></tr>`).join("")}</table>
-      <p style="font-size:12px"><a href="/explore">Explore the whole graph →</a> · <a href="http://localhost:3003" target="_blank" rel="noopener">FalkorDB browser on :3003</a></p>`;
+      <p style="font-size:12px"><a href="/explore">Explore the whole graph →</a></p>`;
   } catch {
     paintPill(health, false);
-    drop.innerHTML = `<h4>Engine</h4><p>FalkorDB isn't answering. Every page here is a graph query, so nothing can load until it is back; this reconnects by itself.</p>`;
+    drop.innerHTML = `<h4>Graph</h4><p>The database isn't answering. Every page here is a graph query, so nothing can load until it is back; this reconnects by itself.</p>`;
   }
 }
 

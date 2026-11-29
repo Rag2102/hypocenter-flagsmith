@@ -10,6 +10,8 @@ COPY tests ./tests
 COPY scripts ./scripts
 # the Results page reads its numbers from these, and tests check the pages against them
 COPY docs ./docs
+# the README links the server setup; the link test checks it exists
+COPY deploy ./deploy
 COPY README.md ./
 EXPOSE 8090
 CMD ["uvicorn", "faultline.api:app", "--host", "0.0.0.0", "--port", "8090"]

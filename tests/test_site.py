@@ -94,7 +94,9 @@ def test_in_focus_mode_the_front_door_is_the_incident_room_and_the_full_site_sta
         r = c.get("/", follow_redirects=False)
         assert r.status_code == 307 and r.headers["location"] == "/app"
         assert "/static/js/landing.js" in c.get("/?focus=off").text
-        assert "/static/js/landing.js" in c.get("/hypocenter").text
+        r = c.get("/hypocenter", follow_redirects=False)                   # the old landing page, too
+        assert r.status_code == 307 and r.headers["location"] == "/app"
+        assert "/static/js/landing.js" in c.get("/hypocenter?focus=off").text
 
 
 def test_focus_mode_can_be_turned_off_even_when_linked(monkeypatch):

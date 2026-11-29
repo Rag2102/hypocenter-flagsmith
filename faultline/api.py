@@ -924,7 +924,12 @@ PAGES = {"/hypocenter": "landing.html", "/app": "index.html", "/replay": "replay
 
 
 def _page(path: str, file: str):
-    app.add_api_route(path, lambda: FileResponse(WEB / file), methods=["GET"], include_in_schema=False)
+    def serve(focus_: str | None = Query(None, alias="focus")):
+        # the full landing page belongs to "Everything else": with Flagsmith linked, the front door is the incident room
+        if file == "landing.html" and focus() and focus_ != "off":
+            return RedirectResponse("/app", status_code=307)
+        return FileResponse(WEB / file)
+    app.add_api_route(path, serve, methods=["GET"], include_in_schema=False)
 
 
 for _path, _file in PAGES.items():

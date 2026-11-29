@@ -1,0 +1,5 @@
+# The live Flagsmith demo server (deploy/flagsmith-server.sh): the app stays off the internet (visitors reach it
+# through Caddy only), but the demo script on the same machine talks to it on localhost.
+services:
+  app:
+    ports: ["127.0.0.1:8090:8090"]

@@ -6,7 +6,7 @@ later a harmless pay-button label test, `checkout_copy_v2`, starts on checkout.
 
 ## 0. Before anything breaks: Hypocenter knows the company and the flags
 
-- **The graph.** Services, who calls whom, owners, past incidents and every change live in FalkorDB
+- **The graph.** Services, who calls whom, owners, past incidents and every change live in a graph database
   (`faultline/db.py`, `faultline/schema.py`). `make connect` builds it for your project from `services.yml`
   (`faultline/connect.py`, `connect()`), maps each flag to a service, and checks the variants have keys.
 - **Flag changes arrive** by Flagsmith's signed webhook (`api.py` `/api/flagsmith/webhook`,

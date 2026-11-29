@@ -40,3 +40,12 @@ Each item below is enforced in code, and most are among the 28 breakages `make m
 
 See [deploy/DEPLOY.md](deploy/DEPLOY.md): Caddy for HTTPS, FalkorDB not exposed, `FAULTLINE_PUBLIC=1`, and a
 random `FAULTLINE_INGEST_TOKEN` for the webhooks.
+
+- Visitors reach the app only through Caddy, which sets `X-Forwarded-For` and replaces any a client sends. The
+  token and the rate limits apply to those requests; a request without the header came from inside the server
+  (its own Alertmanager, Flagsmith's webhooks, the demo script). So the app must never get a published port of its
+  own in public mode: `docker-compose.public.yml` removes it, and `deploy/docker-compose.server.yml` binds it to
+  `127.0.0.1` only.
+- The live Flagsmith demo holds no real account or key: Flagsmith's login there is generated on the server, and
+  Flagsmith's ports are closed to the internet.
+- `make hooks` installs a pre-commit check that refuses credential files and anything that looks like a key.

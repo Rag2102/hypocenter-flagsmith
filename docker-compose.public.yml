@@ -1,6 +1,8 @@
 # A public demo on one small server: Hypocenter behind Caddy (automatic HTTPS), FalkorDB not exposed.
 #   DOMAIN=203-0-113-7.sslip.io FAULTLINE_INGEST_TOKEN=$(openssl rand -hex 16) \
 #     docker compose -f docker-compose.yml -f docker-compose.public.yml up -d --build
+# The live Flagsmith demo adds flagsmith/docker-compose.link.yml and deploy/docker-compose.server.yml:
+#   bash deploy/flagsmith-server.sh
 # See deploy/DEPLOY.md.
 services:
   falkordb:

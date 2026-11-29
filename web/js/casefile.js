@@ -123,7 +123,7 @@ function render(inc, out) {
     <div class="go-row">
       <button id="go" class="btn solid">${ran ? "Run the agents again" : "Run the four agents"}</button>
       <span id="go-note" class="faint">${ran
-        ? `${plural(steps.length, "step")} · ${graphMs.toFixed(0)} ms in FalkorDB · ${esc(out.mode === "claude" ? out.model : "offline playbook")}`
+        ? `${plural(steps.length, "step")} · ${graphMs.toFixed(0)} ms in the graph · ${esc(out.mode === "claude" ? out.model : "offline playbook")}`
         : ""}</span>
     </div>
 

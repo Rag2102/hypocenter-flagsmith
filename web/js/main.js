@@ -75,8 +75,8 @@ async function dbDetails() {
   try { e = await api("/api/engine"); } catch {}
   const h = state.health || {}, p = h.proof || {};
   box.innerHTML = flagsmithHtml(h) + (e ? `
-    <h4>Engine</h4>
-    <dl><dt>Database</dt><dd>${esc(e.engine)} ${esc(e.version || "")}</dd><dt>Ping</dt><dd>${e.ping_ms} ms</dd>
+    <h4>Graph</h4>
+    <dl><dt>Ping</dt><dd>${e.ping_ms} ms</dd>
         <dt>Nodes</dt><dd>${e.nodes.toLocaleString()}</dd><dt>Edges</dt><dd>${e.edges.toLocaleString()}</dd>
         <dt>Agent</dt><dd>${h.claude ? esc(h.model) : "offline playbook"}</dd></dl>
     <h4>Graphs · one per tenant</h4>
@@ -84,7 +84,7 @@ async function dbDetails() {
     <h4>Measured</h4>
     <p>${p.tests} tests · ${esc(p.planted || "")} planted faults · ${esc(p.real || "")} RCAEval · <a href="/results">results</a></p>
     <p style="margin-top:8px"><a href="/explore">Explore the whole graph →</a></p>`
-    : `<h4>Engine</h4><p>FalkorDB isn't answering. Every answer here is a graph query, so nothing is shown until it is back.</p>`);
+    : `<h4>Graph</h4><p>The database isn't answering. Every answer here is a graph query, so nothing is shown until it is back.</p>`);
 }
 
 async function loadTenants() {
@@ -93,7 +93,7 @@ async function loadTenants() {
   const cur = state.tenants.find((t) => t.id === state.tenant);
   const n = Object.values(cur?.nodes || {}).reduce((a, b) => a + b, 0);
   const e = Object.values(cur?.edges || {}).reduce((a, b) => a + b, 0);
-  $("#db").title = `Flagsmith and FalkorDB status · this graph: ${n.toLocaleString()} nodes, ${e.toLocaleString()} edges`;
+  $("#db").title = `Flagsmith and system status · this graph: ${n.toLocaleString()} nodes, ${e.toLocaleString()} edges`;
 }
 
 async function switchTenant(t) {

@@ -15,9 +15,9 @@ expect works without extra machinery. This file says what is in place, what isn'
   (`:focus-visible`) marks where you are on every page, and the question bar shows focus on its own border.
 - **Motion.** With *reduce motion* set in the operating system, smooth scrolling, the cube's spin, the contour
   background, the replay animation and the bar animations on Results are switched off or shown in their end state.
-- **Colour.** Light and dark themes follow the operating system, with a toggle in the incident room. Status is
-  never colour alone: confidence, claim checks and verdicts are written out in words ("high confidence",
-  "14/14 claims checked", "right", "wrong").
+- **Colour.** One light theme on every page, dark text on a near-white background. Status is never colour alone:
+  verdicts, confidence and checks are written out in words ("Flag guilty: turn it off", "high confidence",
+  "9 of 9 checks passed", "cleared").
 - **Small screens.** Every page is laid out for phone width (390 px) without horizontal scrolling.
 - **The graph as text.** The call graph is drawn on a canvas, which a screen reader can't read; everything it
   shows is also in the case file as text: the failure path (`mobile-bff → auth`), what each alert's timing was,

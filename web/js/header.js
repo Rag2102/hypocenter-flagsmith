@@ -1,5 +1,5 @@
 // The header every page shares (markup in each page's HTML, styles in header.css): the menu on narrow screens, the
-// FalkorDB status dropdown, and the switch for which incident room /app opens. No imports: shell.js (the pages
+// status dropdown, and the switch for which incident room /app opens. No imports: shell.js (the pages
 // around the room) and main.js (the room) both use it.
 const $ = (s, el = document) => el.querySelector(s);
 const MODE_KEY = "faultline.focus";
@@ -78,7 +78,7 @@ export function headerHtml({ current = "", tenants = true } = {}) {
     </div>
     <div class="sh-right">
       ${tenants ? `<label class="sh-tenant"><span>tenant</span><select id="tenant-sel" aria-label="Company"></select></label>` : ""}
-      <div class="sh-db"><button id="db" class="sh-pill" aria-expanded="false" aria-controls="db-drop" title="Flagsmith and FalkorDB status"><img class="sh-fs" src="/static/img/flagsmith.png" alt="" width="18" height="18"><span id="db-stats"><b>Flagsmith</b></span><i></i>
+      <div class="sh-db"><button id="db" class="sh-pill" aria-expanded="false" aria-controls="db-drop" title="Flagsmith and system status"><img class="sh-fs" src="/static/img/flagsmith.png" alt="" width="18" height="18"><span id="db-stats"><b>Flagsmith</b></span><i></i>
         <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4 L5 7 L8 4"/></svg></button><div id="db-drop" class="sh-drop" hidden></div></div>
       <button class="sh-burger" id="sh-burger" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 16 16"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button>
     </div>
@@ -87,7 +87,7 @@ export function headerHtml({ current = "", tenants = true } = {}) {
 
 const escH = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-// The status pill: Flagsmith's mark and whether this app is linked to it. FalkorDB being down overrides it, since
+// The status pill: Flagsmith's mark and whether this app is linked to it. The database being down overrides it, since
 // then nothing can load.
 export function paintPill(health, dbUp = true) {
   const pill = $("#db"), label = $("#db-stats");
@@ -95,7 +95,7 @@ export function paintPill(health, dbUp = true) {
   const fs = health?.flagsmith || {};
   pill.classList.toggle("down", !dbUp);
   pill.classList.toggle("linked", dbUp && !!fs.linked);
-  label.innerHTML = !dbUp ? "<b>FalkorDB</b> offline"
+  label.innerHTML = !dbUp ? "<b>Database</b> offline"
     : fs.linked ? `<b>Flagsmith</b> <span class="sub">${fs.read_only ? "linked · read-only" : "linked"}</span>`
     : `<b>Flagsmith</b> <span class="sub">not linked</span>`;
 }
