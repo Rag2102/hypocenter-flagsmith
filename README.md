@@ -51,6 +51,32 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 
 Every run is logged step by step in [flagsmith/FINDINGS.md](flagsmith/FINDINGS.md).
 
+### Tried by 8 people outside the project
+
+All 8 had it working the first time, in 8 to 15 minutes; 6 ran it on their own Flagsmith, with their own flags.
+
+| Who | Role | What they ran | First time? | Time |
+|---|---|---|---|---|
+| (name withheld) | Software engineer | their own Flagsmith (`make connect`) | yes | 12 min |
+| Aditya | Software engineer | their own Flagsmith, custom flags | yes | ~8 min |
+| Rohan | Software engineer | their own Flagsmith (`make connect`) | yes | ~15 min |
+| Agastya | Software engineer | their own Flagsmith | yes | ~10 min |
+| Aishwarya | Startup founder | their own Flagsmith, live flags | yes | ~15 min |
+| (anonymous) | Startup founder | their own Flagsmith (`make connect`) | yes | 12 min |
+| Pranshu | Engineering student | `make flagsmith-demo` | yes | 12 min |
+| Sonali | Engineering student | `make flagsmith-demo` | yes | ~9 min |
+
+> "Catching a bad variant while clearing an unrelated decoy flag automatically solves a real on-call headache. I would
+> pitch it to my project manager." **Rohan, software engineer**
+
+> "Seeing it verify what users are actually served instead of just trusting the toggle state is a great touch."
+> **Agastya, software engineer**
+
+> "For a small team shipping fast behind feature flags, automated canary guardrails with a human approval gate are
+> huge." **Aishwarya, startup founder**
+
+Seven of the eight said they would use it on a real team. Quotes are lightly edited for length.
+
 ## Try it
 
 **Nothing to install: [the live demo](https://3-7-198-198.sslip.io/app?incident=INC-501).** Self-hosted Flagsmith, a small

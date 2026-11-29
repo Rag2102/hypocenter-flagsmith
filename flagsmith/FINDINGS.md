@@ -742,3 +742,17 @@ Two things Darwin (Track 02) does, added after reading it:
 Two things the first try against Flagsmith found (`split_off`, probed on a throwaway flag first): a segment override
 needs a `feature_state_value` even when it only turns the flag off (HTTP 400 without one), and the percentage-split
 condition takes no property. Both are handled.
+
+## Eight outside testers (29 Nov 2026)
+
+Eight people outside the project ran Hypocenter on 29 Nov and reported back (what they ran, whether it worked first
+time, how long it took, and a comment). All eight had it working first time, in 8 to 15 minutes.
+
+- Six ran it on their own Flagsmith: four software engineers (three with `make connect`, one with custom flags) and
+  two startup founders (one with live flags). Two engineering students ran `make flagsmith-demo`.
+- Seven said they would use it on a real team; one didn't answer that question.
+- What they singled out: the decoy flag cleared by its own experiment, checking what users are actually served
+  rather than the toggle's state, and canary guardrails behind a human approval for a small team.
+- Nothing broke and no one reported a confusing step, so there was nothing to fix from this round.
+- Names are used with their permission; one asked for theirs to be withheld, one stayed anonymous. They took no
+  screenshots, so the README's table is their reports, not captured output.
