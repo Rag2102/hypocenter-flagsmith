@@ -1,0 +1,23 @@
+Checkout just broke, and two feature flags changed in the last minute. Which one did it... and is it safe to turn off? On call, that's a guess. Hypocenter makes it a measurement.
+
+This is a live run on self-hosted Flagsmith. Payments rolls out a new payment flow to 20% of shoppers. Five seconds later, checkout starts testing a new label on its pay button. Then things start failing.
+
+On timing alone, the label test looks guilty: it's the newest change. It's exactly what a kill-switch bot would turn off.
+
+But a percentage rollout is a randomised experiment you're already running. The shoppers who got v2 were picked at random, so if they fail more, the flag is the cause. Hypocenter reads Flagsmith's own experiment numbers: v2 shoppers fail 42 times as often. The label test? No difference. Cleared.
+
+The verdict has to pass nine checks over the call graph, and every fix is tried on a copy of the graph before anyone approves it.
+
+A person approves this exact plan. If Flagsmith changes before they click, the approval is refused.
+
+Here's something we found while building this: turning a flag off doesn't stop a running experiment. So Hypocenter turns off only v2, the way that works, then asks Flagsmith what users are really served: 200 out of 200, back on v1. And the flag now carries a tag in Flagsmith, saying it caused this incident.
+
+The cost, from Flagsmith's own numbers: 80 checkouts failed. With everyone on v2, about 376 would have.
+
+Most flags don't have an experiment. So Hypocenter offers one, in the middle of the incident: turn the flag off for a random half of users, for two minutes. Half the users are safe straight away.
+
+If the errors halve, the flag is the cause. Here, they did: 31% down to 15%. Convicted, with real numbers, and then fixed.
+
+And Hypocenter remembers. The next time someone rolls out these flags, it says: hold, or start at 5%.
+
+One command to run it. Nothing to install to watch it. And it works on your own Flagsmith. Hypocenter: every percentage rollout is an experiment. Use it as proof.

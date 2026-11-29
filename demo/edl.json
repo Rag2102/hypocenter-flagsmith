@@ -1,0 +1,175 @@
+[
+ {
+  "src": "panel",
+  "shot": "title",
+  "min": 4.6
+ },
+ {
+  "src": "film",
+  "shot": "hook",
+  "line": 0
+ },
+ {
+  "src": "film",
+  "shot": "fs_rollout",
+  "line": 1,
+  "over": true,
+  "min": 9.0,
+  "callouts": [
+   {
+    "text": "Flagsmith (self-hosted): two flags, two experiments",
+    "at": 0.5,
+    "dur": 8.2
+   }
+  ]
+ },
+ {
+  "src": "panel",
+  "shot": "term_rollout",
+  "min": 6.8
+ },
+ {
+  "src": "panel",
+  "shot": "term_rollout",
+  "trim": [
+   5.2,
+   null
+  ],
+  "line": 2,
+  "callouts": [
+   {
+    "text": "On timing alone: the label test, the newest change",
+    "at": 0.4,
+    "dur": 7.6
+   }
+  ]
+ },
+ {
+  "src": "film",
+  "shot": "verdict",
+  "line": 3,
+  "over": true,
+  "min": 7.6
+ },
+ {
+  "src": "film",
+  "shot": "fs_card",
+  "min": 15.4,
+  "callouts": [
+   {
+    "text": "new_payment_flow v2: 30.3% fail vs 0.7% without it  \u2192  42\u00d7 as often",
+    "at": 0.6,
+    "dur": 7.6
+   },
+   {
+    "text": "checkout_copy_v2: 8.0% vs 5.7%, no difference  \u2192  cleared",
+    "at": 8.6,
+    "dur": 6.4
+   }
+  ]
+ },
+ {
+  "src": "film",
+  "shot": "gate",
+  "line": 4
+ },
+ {
+  "src": "film",
+  "shot": "approve",
+  "line": 5,
+  "min": 9.8,
+  "callouts": [
+   {
+    "text": "A person approves the exact plan",
+    "at": 0.5,
+    "dur": 4.0
+   }
+  ]
+ },
+ {
+  "src": "film",
+  "shot": "served",
+  "line": 6,
+  "over": true,
+  "min": 11.0,
+  "callouts": [
+   {
+    "text": "Read back from Flagsmith: 200 of 200 users on v1",
+    "at": 3.0,
+    "dur": 7.6
+   }
+  ]
+ },
+ {
+  "src": "film",
+  "shot": "fs_after",
+  "min": 13.4,
+  "callouts": [
+   {
+    "text": "In Flagsmith: new_payment_flow tagged INC-501",
+    "at": 5.5,
+    "dur": 7.4
+   }
+  ]
+ },
+ {
+  "src": "panel",
+  "shot": "term_done",
+  "line": 7
+ },
+ {
+  "src": "film",
+  "shot": "t2_case",
+  "line": 8,
+  "over": true,
+  "min": 5.2,
+  "callouts": [
+   {
+    "text": "Take two: a plain on/off flag, no experiment",
+    "at": 0.4,
+    "dur": 4.6
+   }
+  ]
+ },
+ {
+  "src": "film",
+  "shot": "t2_run",
+  "min": 10.0
+ },
+ {
+  "src": "film",
+  "shot": "t2_result",
+  "line": 9,
+  "over": true,
+  "min": 6.8,
+  "callouts": [
+   {
+    "text": "Off for a random half: checkout errors 31.4% \u2192 14.7%  \u2192  convicted",
+    "at": 0.3,
+    "dur": 6.3
+   }
+  ]
+ },
+ {
+  "src": "film",
+  "shot": "t2_approve",
+  "min": 4.0
+ },
+ {
+  "src": "film",
+  "shot": "flags_final",
+  "line": 10,
+  "callouts": [
+   {
+    "text": "Next rollouts: fast_provider_timeout \u2192 hold \u00b7 new_payment_flow \u2192 start at 5%",
+    "at": 0.8,
+    "dur": 8.0
+   }
+  ]
+ },
+ {
+  "src": "panel",
+  "shot": "end",
+  "line": 11
+ }
+]
