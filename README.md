@@ -48,6 +48,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 | Flagsmith cloud, a project it had never seen | Linked with `make connect`, 9 of 9 checks, **200 of 200** users served the fix, read-only mode wrote nothing. |
 | `make blame-eval`, 26 Nov | On <!-- claim:blame.experiments -->46,800<!-- /claim --> simulated experiments scored by Flagsmith's own `stats.py`, "blame the newest change" blamed the innocent flag <!-- claim:blame.newest_innocent -->50.7%<!-- /claim --> of the time; Hypocenter <!-- claim:blame.g9_innocent -->0.9%<!-- /claim -->. |
 | `make versus`, 28 Nov | 12 planted two-flag incidents, judged blind: Hypocenter **11** right, a fresh Claude agent **10** ([results](docs/versus/results.md)). |
+| Two flags that break only together, live, 29 Nov | Both partly rolled out: users with **both** failed **100% of 324**, each flag alone 0.3% (neither 0.6%): "together", fix proposed for the later flag, nothing written to Flagsmith. Both on for everyone: the four-way test split users in Flagsmith, failures fell **100% → 20.6%** while it ran, then "together" and both splits removed ([pair_test.py](flagsmith/pair_test.py)). |
 | `make test` | <!-- claim:tests -->402<!-- /claim --> tests in CI, with replay tests from real Flagsmith answers (self-hosted and cloud). |
 
 Every run is logged step by step in [flagsmith/FINDINGS.md](flagsmith/FINDINGS.md).
