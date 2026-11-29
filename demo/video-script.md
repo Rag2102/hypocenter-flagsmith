@@ -47,7 +47,7 @@ It resets Kestrel Pay, clears earlier runs' experiments in Flagsmith, waits for 
 Timings from the 29 Nov dry run: the rollout at 0:20, the incident opens and the verdict lands around 2:40, the
 prompt at 2:42, the fix lands in Flagsmith seconds after your click, and recovery is verified about 80 s later.
 
-**Take 2, the plain flag (about 6 minutes of real time, shown in about 25 s):**
+**Take 2, the plain flag (about 9 minutes of real time, shown in about 25 s):**
 
 ```bash
 make flagsmith-diagnostic MANUAL=1
@@ -57,6 +57,11 @@ It turns `fast_provider_timeout` on for everyone (no experiment). Hypocenter off
 **Wait for the terminal's `>>> MANUAL` line** (it comes about 40 s after the offer, so the measurement has a clean
 "before" window), then click **Run the test** in the case file. Two minutes later the result lands; the terminal
 asks again: click **Approve fix**.
+
+Timings from the 29 Nov dry run: it first completes take 1's leftover experiments and waits for a quiet baseline
+(about 2 minutes), turns the flag on at 2:11, the incident and the offer land about 100 s later, the first prompt at
+3:55, the result at 7:37 (checkout errors 30.8% → 15.1%, +105%, convicted), the second prompt straight after, and
+recovery verified at 9:20: 429 s from the rollout.
 
 Each take rebuilds Kestrel Pay, so record take 1 completely (including scene 5's Flagsmith shots) before starting
 take 2.
@@ -123,7 +128,7 @@ errors from about 30% to about 15%, **convicted**.
 
 > Most flags don't have an experiment. So Hypocenter offers one: turn the flag off for a random half of users for
 > two minutes. Half the users are safe straight away, and if the errors halve, the flag is proven guilty. Here they
-> went from 30% to 15%. Convicted, with real numbers, mid-incident.
+> went from 31% to 15%. Convicted, with real numbers, mid-incident.
 
 ### 7. ✂ It fits how a team works (2:35–2:50) · impact
 **Show:** the Slack message with **Review and approve** (if you set it up), then the Flags page: the

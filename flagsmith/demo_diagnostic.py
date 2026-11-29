@@ -93,8 +93,12 @@ def approve(aid, inc):
     act = wait("it to land", lambda: next((a for a in (get(f"{HYPO}/api/{TENANT}/incidents/{inc}") or {}).get("actions") or []
                                           if a["id"] == aid and (a.get("applied") or a.get("diag"))), None),
                every=2, limit=time.time() - t0 + 60)
-    fix = next((f for f in (get(f"{HYPO}/api/{TENANT}/incidents/{inc}/flagsmith") or {}).get("fixes") or []
-                if f.get("action") == aid), {})                 # what Flagsmith serves now, as the case file shows it
+    card_fix = lambda: next((f for f in (get(f"{HYPO}/api/{TENANT}/incidents/{inc}/flagsmith") or {}).get("fixes") or []
+                             if f.get("action") == aid and f.get("served")), None)
+    fix, until = {}, time.time() + 30                # what Flagsmith serves now, as the case file shows it
+    while not act.get("diag") and not fix and time.time() < until:
+        fix = card_fix() or {}
+        time.sleep(0 if fix else 2)
     return {"status": act.get("status"), "applied": {"state": act.get("applied"), "detail": act.get("applied_detail")},
             "flagsmith": {"how": fix.get("how") or act.get("applied_detail"), "served": fix.get("served")},
             "diagnostic": act.get("diag") if isinstance(act.get("diag"), dict) else None}
@@ -124,6 +128,21 @@ for x in (segs.get("results", []) if isinstance(segs, dict) else []):
     if x["name"].startswith(("hypocenter diagnostic", "hypocenter INC-")):
         fs.call("DELETE", f"/api/v1/projects/{pid}/segments/{x['id']}/")
         print(f"    removed segment '{x['name']}' (an earlier run's)")
+# an earlier run's experiments (make flagsmith-demo's, which its fix pauses rather than completes): finish them, or
+# their old numbers would sit in this incident's window as suspects. Zero the rollout first: Flagsmith keeps a completed
+# experiment's variants live (flagsmith/FINDINGS.md, "completing an experiment strands its variant").
+st, exps = fs.get(f"/api/v1/environments/{ek}/experiments/")
+for e in (exps.get("results", exps) if isinstance(exps, dict) else exps or []):
+    if e.get("status") in ("running", "paused", "created"):
+        roll = fs.get(f"/api/v1/environments/{ek}/experiments/{e['id']}/")[1].get("experiment_rollout")
+        if roll:
+            fs.patch(f"/api/v1/environments/{ek}/experiments/{e['id']}/rollout/", {
+                "enabled": roll["enabled"], "rollout_percentage": roll["rollout_percentage"],
+                "feature_state_value": roll["feature_state_value"],
+                "multivariate_feature_state_values": [{"multivariate_feature_option": m["multivariate_feature_option"],
+                                                       "percentage_allocation": 0} for m in roll["multivariate_feature_state_values"]]})
+        fs.post(f"/api/v1/environments/{ek}/experiments/{e['id']}/complete/")
+        print(f"    completed experiment {e['id']} (an earlier run's)")
 wait("shop traffic", lambda: prom("sum(rate(checkout_requests_total[20s]))") > 1, every=3)
 wait("a quiet baseline (nothing firing, errors under 2%)", lambda: not firing() and max(error_rates().values()) < 0.02,
      every=5, show=lambda: f"{time.time() - t0:4.0f}s settling: error rates {error_rates()}, firing {firing()}")
@@ -186,7 +205,7 @@ if pause > 0 and not MANUAL:
 dec = approve(fix["id"], inc)
 fsr = dec.get("flagsmith") or {}
 print(f"    {fix['id']}: {dec.get('status')} | Flagsmith: {fsr.get('how')} | served now {fsr.get('served')} | "
-      f"diagnostic split removed: {fsr.get('diagnostic_removed')}")
+      + (f"diagnostic split removed: {fsr['diagnostic_removed']}" if "diagnostic_removed" in fsr else ""))
 
 # 6. recovery --------------------------------------------------------------------------------------------------
 say(6, "watching: the errors stop, Prometheus resolves, Alertmanager reports recovery, Hypocenter verifies")

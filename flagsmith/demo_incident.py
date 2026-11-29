@@ -104,8 +104,12 @@ def approve(aid, inc):
     act = wait("it to land", lambda: next((a for a in (get(f"{HYPO}/api/{TENANT}/incidents/{inc}") or {}).get("actions") or []
                                           if a["id"] == aid and (a.get("applied") or a.get("diag"))), None),
                every=2, limit=time.time() - t0 + 60)
-    fix = next((f for f in (get(f"{HYPO}/api/{TENANT}/incidents/{inc}/flagsmith") or {}).get("fixes") or []
-                if f.get("action") == aid), {})                 # what Flagsmith serves now, as the case file shows it
+    card_fix = lambda: next((f for f in (get(f"{HYPO}/api/{TENANT}/incidents/{inc}/flagsmith") or {}).get("fixes") or []
+                             if f.get("action") == aid and f.get("served")), None)
+    fix, until = {}, time.time() + 30                # what Flagsmith serves now, as the case file shows it
+    while not act.get("diag") and not fix and time.time() < until:
+        fix = card_fix() or {}
+        time.sleep(0 if fix else 2)
     return {"status": act.get("status"), "applied": {"state": act.get("applied"), "detail": act.get("applied_detail")},
             "flagsmith": {"how": fix.get("how") or act.get("applied_detail"), "served": fix.get("served")},
             "diagnostic": act.get("diag") if isinstance(act.get("diag"), dict) else None}
