@@ -85,3 +85,13 @@ export function stepRow(s, i) {
 }
 
 export const time = (ts) => `<span class="num">${hhmm(ts).slice(0, 5)}</span>`;
+
+// The nine checks by name, for people: the ids (G1 to G9) stay in tooltips and the API.
+export const CHECK = { G1: "In the graph", G2: "On a call path", G3: "There first", G4: "Alerts climb the path",
+  G5: "Explains every alert", G6: "No rival survives", G7: "Every claim checked", G8: "Nothing failing off the graph",
+  G9: "The flag's own experiment" };
+export const checkNames = (ids) => (ids || []).map((id) => (CHECK[id] || id).toLowerCase()).join(", ");
+// server sentences that mention ids ("fails at least one of G2 to G5") read as plain words
+export const plainIds = (text) => String(text ?? "").replace(/\bG2 to G5\b/g, "the four path checks")
+  .replace(/\bG([1-9])\b/g, (m) => `"${(CHECK[m] || m).toLowerCase()}"`);
+

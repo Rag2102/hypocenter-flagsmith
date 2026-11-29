@@ -66,7 +66,7 @@ async function status() {
   const drop = $("#db-drop");
   try {
     health = await api("/api/health");
-    markMode(!!health.focus, modePref() !== "off");
+    markMode(!!health.focus && !health.public, health.public || modePref() !== "off");
   } catch { markMode(false, false); }
   try {
     const e = await api("/api/engine");

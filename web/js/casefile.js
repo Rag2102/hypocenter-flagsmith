@@ -2,7 +2,7 @@
 // yet, so the answer is on screen at once); running the four agents re-derives it step by step, records the
 // handoffs in the graph and proposes a fix for a person to approve.
 import { $, $$, act, ago, api, esc, hhmm, on, plural, sleep, state, tapi } from "./util.js";
-import { chain, conf, empty, label, loading, queries, section, sev, spark, status, stepRow } from "./parts.js";
+import { chain, checkNames, conf, empty, label, loading, plainIds, queries, section, sev, spark, status, stepRow } from "./parts.js";
 import * as graph from "./graph.js";
 
 const ROLE_NOTE = {
@@ -258,7 +258,7 @@ function flagRow(f) {
        on ${esc(v.metric)}${v.lift != null ? ` · ${liftText(v)}` : ""}
        · chance it's ${v.source === "diagnostic" ? "harmless" : "better"} ${pct(v.chance_to_win)} <span class="faint">(${v.source === "diagnostic" ? "Hypocenter's diagnostic split, measured live from Prometheus" : v.computed_by === "hypocenter" ? "computed by Hypocenter from Flagsmith's counts: Flagsmith's engine returned none" : v.source === "flagsmith" ? "Flagsmith's Bayesian engine" : "simulated"})</span></p>`;
   return `<div class="fs-flag">
-    <div class="fs-head"><b>${esc(f.key)}</b> ${word} <span class="faint small">${esc(f.change)} on ${esc(f.service)}${f.experiment?.split ? ` · ${esc(f.experiment.split)}` : ""}${f.failed?.length && f.role !== "leader" ? ` · fails ${esc(f.failed.join(", "))}` : ""}</span></div>
+    <div class="fs-head"><b>${esc(f.key)}</b> ${word} <span class="faint small">${esc(f.change)} on ${esc(f.service)}${f.experiment?.split ? ` · ${esc(f.experiment.split)}` : ""}${f.failed?.length && f.role !== "leader" ? ` · fails ${esc(checkNames(f.failed))}` : ""}</span></div>
     ${whoHtml(f)}${verdict}</div>`;
 }
 /** Who changed the flag, from Flagsmith (its webhook, or its audit log), and who to ask first. */
@@ -360,8 +360,8 @@ function gateHtml(out) {
   if (!gt) return "";
   const cls = GATE_CLS[gt.verdict];
   const rows = gt.checks.map((c) => `<li class="${c.passed ? "ok" : "no"}"><span>${c.passed ? "✓" : "✗"}</span><div>
-      <b class="mono">${esc(c.id)}</b> ${esc(c.name)} <span class="faint small">· ${esc(c.asks)}</span>
-      <div class="small">${esc(c.detail)}</div>
+      <b title="${esc(c.id)}">${esc(c.name)}</b> <span class="faint small">· ${esc(plainIds(c.asks))}</span>
+      <div class="small">${esc(plainIds(c.detail))}</div>
       ${c.queries.length ? `<details class="gq"><summary>${plural(c.queries.length, "query", "queries")}</summary>${queries(c.queries, 3)}</details>` : ""}</div></li>`).join("");
   const others = gt.sweep.filter((x) => x.status !== "leader");
   const n = (st) => others.filter((x) => x.status === st).length;
@@ -369,10 +369,10 @@ function gateHtml(out) {
   const sweep = others.length ? `<details class="gsweep"><summary class="small">Every other candidate through the same checks ·
       ${plural(n("rejected"), "rejected", "rejected")}${n("survives") ? ` · ${n("survives")} still standing` : ""}${n("not proven") ? ` · ${n("not proven")} not proven` : ""}</summary>
       <ul class="checks">${others.map((x) => `<li class="${mark[x.status][0]}"><span>${mark[x.status][1]}</span><div><b class="mono">${esc(x.label)}</b>
-        <span class="label ${mark[x.status][0] === "no" ? "faint" : "warn"}">${esc(x.status)}</span> <span class="faint small">${x.failed.length ? `fails ${x.failed.map(esc).join(", ")}` : "passes G2 to G5"}</span>
-        ${x.detail ? `<div class="faint small">${esc(x.detail)}</div>` : ""}</div></li>`).join("")}</ul></details>` : "";
+        <span class="label ${mark[x.status][0] === "no" ? "faint" : "warn"}">${esc(x.status)}</span> <span class="faint small">${x.failed.length ? `fails ${esc(checkNames(x.failed))}` : "passes the four path checks"}</span>
+        ${x.detail ? `<div class="faint small">${esc(plainIds(x.detail))}</div>` : ""}</div></li>`).join("")}</ul></details>` : "";
   const w = out.gate_written;
-  return `<div id="gate-sec">${section(`Evidence gate · ${gt.passed} of ${gt.total} checks`, `<p class="gate-head ${cls}">${esc(gt.headline)}</p>
+  return `<div id="gate-sec">${section(`The ${gt.total} checks · ${gt.passed} passed`, `<p class="gate-head ${cls}">${esc(plainIds(gt.headline))}</p>
     <ul class="checks gate">${rows}</ul>${sweep}
     <p class="faint small">Confirmed means every check passed.${w ? ` Stored with this investigation (${plural(w.tested, "TESTED edge")}).` : ""}</p>`,
     `<span class="label ${cls}">${esc(gt.verdict_label)}</span>`, "gate")}</div>`;

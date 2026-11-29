@@ -7,11 +7,12 @@ import { markMode, modePref } from "./header.js";
 
 // Decide focus from the server's setting and the viewer's choice, then mark the header's room switch.
 export function applyFocus() {
-  const pref = modePref();
   const server = state.health?.focus || null;
+  const locked = !!(server && state.health?.public);       // the public live demo is the Flagsmith room only
+  const pref = locked ? "on" : modePref();
   state.focus = pref === "off" ? null : server || (pref === "on" ? "flagsmith" : null);
   document.body.classList.toggle("focus", !!state.focus);
-  markMode(!!server, !!state.focus);
+  markMode(!!server && !locked, !!state.focus);
   if (state.focus && state.health?.flagsmith?.tenant) state.tenant = state.health.flagsmith.tenant;
   return state.focus;
 }

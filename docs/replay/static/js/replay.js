@@ -1,4 +1,5 @@
 // Replay: the real run of `make flagsmith-demo`, played back as it happened, for watching or recording a video.
+import { CHECK, checkNames, plainIds } from "./parts.js";
 // Everything shown comes from web/recorded/kestrel.json (what the app answered during that run, saved by
 // `make record`): the flag changes, the alerts, Flagsmith's experiment numbers, the verdict, the fix and its checks.
 // Nothing is typed in here. Space plays and pauses, ← → step, C hides the controls for a clean recording.
@@ -74,8 +75,8 @@ function events(inc, tl, fs, cs, stream) {
       + others.map((o) => ` ${esc(o.key)}: ${pct(v(o)?.arm_rate)} against ${pct(v(o)?.control_rate)}, no difference, so it's cleared.`).join(""),
     on: (S) => { S.conf = { timing: tj, full }; S.exp = true; S.flags[lead.key].state = "guilty"; others.forEach((o) => { if (S.flags[o.key]) S.flags[o.key].state = "cleared"; }); } });
   const gate = cs.gate;
-  if (gate) add({ t: tv, kind: "Evidence gate", title: `${gate.passed} of ${gate.total} checks pass`,
-    body: `${esc(gate.headline)} The call graph and the alert order are Hypocenter's evidence; the random split is Flagsmith's. ${others.map((o) => `${esc(o.key)} fails ${o.failed.join(", ")}.`).join(" ")}`,
+  if (gate) add({ t: tv, kind: "The checks", title: `${gate.passed} of ${gate.total} checks pass`,
+    body: `${esc(plainIds(gate.headline))} The call graph and the alert order are Hypocenter's evidence; the random split is Flagsmith's. ${others.map((o) => `${esc(o.key)} fails ${esc(checkNames(o.failed))}.`).join(" ")}`,
     on: (S) => { S.gate = gate; } });
 
   // the agents re-derive it: their recorded tool calls
@@ -185,8 +186,8 @@ function side(S) {
     const v = f.verdicts?.[0];
     return v ? `<div class="rp-exp"><div class="rp-exp-h"><b class="mono">${esc(f.key)}</b><span class="${f.role === "leader" ? "bad" : "ok"}">${f.role === "leader" ? "guilty" : "cleared"}</span></div>${bars(v)}</div>` : "";
   }).join("")));
-  if (S.gate) parts.push(card(`Evidence gate · ${S.gate.passed} of ${S.gate.total}`, `<div class="rp-gate">${S.gate.checks.map((c) =>
-    `<span class="${c.passed ? "ok" : "no"}" title="${esc(c.name)}: ${esc(c.detail)}">${c.passed ? "✓" : "✗"} ${esc(c.id)}</span>`).join("")}</div>`));
+  if (S.gate) parts.push(card(`The ${S.gate.total} checks · ${S.gate.passed} passed`, `<div class="rp-gate">${S.gate.checks.map((c) =>
+    `<span class="${c.passed ? "ok" : "no"}" title="${esc(c.id)}: ${esc(plainIds(c.detail))}">${c.passed ? "✓" : "✗"} ${esc(CHECK[c.id] || c.name)}</span>`).join("")}</div>`));
   if (S.steps) parts.push(card("The agents' tool calls", `<ol class="rp-steps">${S.steps.slice(0, 14).map((s, n) =>
     `<li style="animation-delay:${reduced ? 0 : n * 70}ms"><span class="role ${esc(s.role)}">${esc(s.role)}</span><span class="mono">${esc(s.tool)}</span></li>`).join("")}
     ${S.steps.length > 14 ? `<li class="more">+ ${S.steps.length - 14} more</li>` : ""}</ol>`));

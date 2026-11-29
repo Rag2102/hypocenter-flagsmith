@@ -24,37 +24,20 @@ Flagsmith what users are actually served before it calls the incident fixed.
 
 Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and Feature Flags**.
 
-> **The live demo is the real thing:** self-hosted Flagsmith, a small shop with a real bug behind `new_payment_flow`,
-> Prometheus and Alertmanager paging Hypocenter. Open INC-501, read the verdict, and click **Approve fix** yourself;
-> then watch Flagsmith serve the fix and the alerts clear. Everyone shares one demo, and a fresh incident starts
-> every 3 hours. No sign-in, no key.
-
 [![Demo video: which flag broke checkout? Hypocenter proves it with Flagsmith's own experiment: new_payment_flow guilty, 42 times as many failures; checkout_copy_v2 cleared](docs/video/thumbnail.png)](https://youtu.be/Yszbla_KOaY)
 
 ## What it does
 
 | | |
 |---|---|
-| 🎯 **Names the guilty flag with Flagsmith's own numbers** | Two flags change five seconds apart and checkout breaks. On timing, the newest one looks guilty (77% sure). The users in a percentage rollout were picked at random, so Flagsmith's experiment settles it, over 99%: v2 users fail 71× as often, and the decoy shows no difference. That's check G9, on top of eight checks over the call graph, <!-- claim:gate.checks -->9<!-- /claim --> in all. |
-| 🧪 **Runs the experiment when there isn't one** | Most flags go out plain. Hypocenter offers a two-minute test beside the fix: the flag off for a random half of users. Checkout errors went **29.9% → 14.9%**: convicted. |
-| ✋ **A person approves the exact plan** | From a one-tap link in Slack. If the flag changed in Flagsmith since the proposal, the approval is refused. Every fix is tried on a copy of the graph first, and every fix can be undone. |
-| ✅ **Fixes what users get, not what the toggle says** | While an experiment runs, turning its flag off doesn't stop the variant: we measured 64 of 300 users still on v2. Hypocenter sets the guilty variant to 0%, then checks what 200 users are served and reads the configuration through **Flagsmith's MCP server**. **Feature Health** goes unhealthy, then healthy. |
-| 🐤 **Catches a bad canary before anyone is paged** | At 5% of users a broken variant barely moves overall errors. The watchdog reads the experiment's guardrail and raises the alert itself: **20** failed checkouts instead of about **367**. |
-| 🧠 **Remembers, and prevents the next one** | Tags the guilty flag in Flagsmith (`INC-501 · 29 Nov`) so the next rollout starts at 5%, comments ship, review or hold on pull requests that touch a flag ([flag-check](.github/workflows/flag-check.yml)), and warns when two rollouts on connected services would overlap. |
+| 🎯 **Names the guilty flag with Flagsmith's own numbers** | Two flags change five seconds apart and checkout breaks. Timing alone points at the newest (77% sure). The users in a rollout were picked at random, so Flagsmith's experiment settles it: v2 users fail **71×** as often, the decoy shows no difference. One of <!-- claim:gate.checks -->9<!-- /claim --> checks every verdict must pass. |
+| ✋ **A person approves the exact plan** | In the app or from a one-tap Slack link. Refused if the flag changed in Flagsmith since; every fix can be undone. |
+| ✅ **Fixes what users get, not what the toggle says** | Turning off an experiment's flag left **64 of 300** users on v2. Hypocenter zeroes the guilty variant, then checks what **200 users** are served and reads it back through **Flagsmith's MCP server**. |
+| 🐤 **Catches a bad canary before anyone is paged** | At 5% a broken variant barely moves overall errors. The watchdog reads the experiment's guardrail: **20** failed checkouts instead of about **367**. |
+| 🧪 **Runs the experiment when there isn't one** | The flag off for a random half of users: checkout errors **29.9% → 14.9%**, convicted. |
+| 🧠 **Prevents the next one** | Tags the guilty flag in Flagsmith, comments ship, review or hold on pull requests that touch a flag, and warns when two rollouts would overlap. |
 
-## A complete project
-
-| | |
-|---|---|
-| **See it** | the [live demo](https://3-7-198-198.sslip.io/app?incident=INC-501), the [video](https://youtu.be/Yszbla_KOaY), a [recorded run](https://rag2102.github.io/hypocenter-flagsmith/replay/) in the browser with nothing to install |
-| **Run it** | one command for the whole story (`make flagsmith-demo`), or the published image with no clone; Docker only, no account, no key |
-| **Use it on your Flagsmith** | cloud or self-hosted, webhook or polling, with or without experiments, `READ_ONLY=1` to start ([docs/try-it.md](docs/try-it.md), followed as a newcomer on a fresh clone) |
-| **Every way in** | the web app, an MCP server for Claude Code and other agents, Flagsmith CLI commands for every fix and undo, Slack approvals, a GitHub Action for pull requests |
-| **Proof** | <!-- claim:tests -->396<!-- /claim --> tests in CI, a blame eval on Flagsmith's own `stats.py`, a blind comparison with Claude, replay tests from real Flagsmith answers (self-hosted and cloud) |
-| **Safe to run** | a person approves every write, read-only mode, drift checked before approval, a hard cap on Claude's tokens, a pre-commit check that keeps keys out of git ([SECURITY.md](.github/SECURITY.md)) |
-| **Hosted** | the live demo runs from [deploy/flagsmith-server.sh](deploy/flagsmith-server.sh) on one small server ([deploy/DEPLOY.md](deploy/DEPLOY.md)) |
-
-## Measured
+## Proof
 
 | Run | Result |
 |---|---|
@@ -64,23 +47,38 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 | Flagsmith cloud, a project it had never seen | Linked with `make connect`, 9 of 9 checks, **200 of 200** users served the fix, read-only mode wrote nothing. |
 | `make blame-eval`, 26 Nov | On <!-- claim:blame.experiments -->46,800<!-- /claim --> simulated experiments scored by Flagsmith's own `stats.py`, "blame the newest change" blamed the innocent flag <!-- claim:blame.newest_innocent -->50.7%<!-- /claim --> of the time; Hypocenter <!-- claim:blame.g9_innocent -->0.9%<!-- /claim -->. |
 | `make versus`, 28 Nov | 12 planted two-flag incidents, judged blind: Hypocenter **11** right, a fresh Claude agent **10** ([results](docs/versus/results.md)). |
+| `make test` | <!-- claim:tests -->396<!-- /claim --> tests in CI, with replay tests from real Flagsmith answers (self-hosted and cloud). |
 
 Every run is logged step by step in [flagsmith/FINDINGS.md](flagsmith/FINDINGS.md).
 
 ## Try it
 
+**Nothing to install: [the live demo](https://3-7-198-198.sslip.io/app?incident=INC-501).** Self-hosted Flagsmith, a small
+shop with a real bug behind `new_payment_flow`, Prometheus and Alertmanager paging Hypocenter. Open INC-501, read the
+verdict, click **Approve fix**, and watch Flagsmith serve the fix and the alerts clear. A fresh incident every 3 hours.
+
 ```bash
-# the whole story live: self-hosted Flagsmith, a small shop with a real bug, Prometheus and Alertmanager, Hypocenter
+# the whole story on your machine: Docker only, no account, no key. Watch at http://localhost:8090
 git clone https://github.com/Rag2102/hypocenter-flagsmith && cd hypocenter-flagsmith && make flagsmith-demo
 
-# or just the app, from the published image, no clone: http://localhost:8090
+# or just the app, from the published image, no clone
 curl -O https://raw.githubusercontent.com/Rag2102/hypocenter-flagsmith/main/docker-compose.quickstart.yml && docker compose -f docker-compose.quickstart.yml up -d
 ```
 
-Watch at http://localhost:8090 (Flagsmith on :8000). `make flagsmith-diagnostic` and `make flagsmith-canary` play the
-other two stories; `make flagsmith-down` stops it.
+On your own Flagsmith (cloud or self-hosted): [On your own Flagsmith](#on-your-own-flagsmith), step by step in
+[docs/try-it.md](docs/try-it.md).
 
 <img src="docs/img/replay.gif" width="100%" alt="The recorded run played back: new_payment_flow rolls out, checkout_copy_v2 starts five seconds later, payments and checkout alert, the judge is 77% sure on timing alone, Flagsmith's numbers settle it at over 99%, all 9 checks pass, a person approves turning off only v2, 200 of 200 users are served v1, every alert clears.">
+
+## Everything in the box
+
+| | |
+|---|---|
+| **See it** | the [live demo](https://3-7-198-198.sslip.io/app?incident=INC-501), the [video](https://youtu.be/Yszbla_KOaY), a [recorded run](https://rag2102.github.io/hypocenter-flagsmith/replay/) in the browser |
+| **Run it** | one command for the whole story, or the published image with no clone; `make flagsmith-canary` and `make flagsmith-diagnostic` play the other two stories |
+| **Every way in** | the web app, an MCP server for Claude Code and other agents, Flagsmith CLI commands for every fix and undo, Slack approvals, a GitHub Action for pull requests ([flag-check](.github/workflows/flag-check.yml)) |
+| **Safe to run** | a person approves every write, read-only mode, drift checked before approval, a hard cap on Claude's tokens, a pre-commit check that keeps keys out of git ([SECURITY.md](.github/SECURITY.md)) |
+| **Hosted** | the live demo runs from [deploy/flagsmith-server.sh](deploy/flagsmith-server.sh) on one small server ([deploy/DEPLOY.md](deploy/DEPLOY.md)) |
 
 ## How Flagsmith does the work
 
@@ -88,7 +86,7 @@ other two stories; `make flagsmith-down` stops it.
 |---|---|---|
 | Rollout | Experiments API | `guarded_rollout` starts one with a guardrail metric (from Claude Code, over MCP) |
 | A flag changes | `FLAG_UPDATED` webhook (signed), or the flag states polled every 15 s | a change in the graph |
-| Evidence | Experimentation results: lift, interval, chance to beat control | check G9; the watchdog's early alert |
+| Evidence | Experimentation results: lift, interval, chance to beat control | the check "the flag's own experiment"; the watchdog's early alert |
 | Verdict | Feature Health | *Unhealthy*, with the evidence and a link to the case |
 | Fix | Admin API, or **Flagsmith CLI** commands in read-only mode | the guilty variant to 0%, after a person approves |
 | Did it land? | Flags API and **Flagsmith's MCP server** | what 200 users are served, and what the configuration says |
