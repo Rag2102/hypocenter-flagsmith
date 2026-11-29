@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Hypocenter">
+  <title>Hypocenter</title>
+  <!-- rings spreading from the point where it started, and the app's seismic line through it -->
+  <g fill="none" stroke="#27272a" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="60" cy="72" r="46" stroke-width="2.5" opacity="0.35"/>
+    <circle cx="60" cy="72" r="32" stroke-width="2.5" opacity="0.6"/>
+    <circle cx="60" cy="72" r="18" stroke-width="3" opacity="0.85"/>
+    <path d="M14 92 L41 32 L53 65 L65 47 L86 92" stroke-width="7"/>
+  </g>
+  <circle cx="60" cy="72" r="6" fill="#27272a"/>
+</svg>
