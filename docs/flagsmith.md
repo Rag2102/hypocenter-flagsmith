@@ -386,7 +386,7 @@ starts Hypocenter with it. Both files it reads and writes are gitignored.
 |---|---|
 | `FLAGSMITH_URL` | `https://api.flagsmith.com` (cloud) or your self-hosted address. `localhost` is rewritten to the host from inside the container |
 | `FLAGSMITH_API_KEY` | an organisation API key |
-| `SERVICES` | services.yml (`services.example.yml`): services (team, tier, exposed, kind), calls `a -> b`, optional people on call and `flags:` |
+| `SERVICES` | services.yml (`config/services.example.yml`): services (team, tier, exposed, kind), calls `a -> b`, optional people on call and `flags:` |
 | `PUBLIC_URL` | where Flagsmith can reach Hypocenter: a signed webhook. Without it, polling |
 | `READ_ONLY=1` | Hypocenter never writes to Flagsmith |
 | `FLAGSMITH_PROJECT_NAME`, `FLAGSMITH_ENVIRONMENT_NAME` | when the key sees more than one |

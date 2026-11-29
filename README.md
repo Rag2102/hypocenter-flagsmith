@@ -1,20 +1,28 @@
+<div align="center">
+
 # Hypocenter
 
+### Which flag broke production? Hypocenter proves it with Flagsmith's own experiment, then fixes only that.
+
 **Every percentage rollout is a randomised experiment you're already running. Hypocenter uses it as proof.**
+
+<a href="https://3-7-198-198.sslip.io/app?incident=INC-501"><img alt="Open the live demo" src="https://img.shields.io/badge/▶%20Live%20demo-open%20it%20now-c2410c?style=for-the-badge"></a>
+<a href="https://youtu.be/Yszbla_KOaY"><img alt="Watch the demo video" src="https://img.shields.io/badge/Demo%20video-2:50-ff0000?style=for-the-badge&logo=youtube&logoColor=white"></a>
+<a href="https://rag2102.github.io/hypocenter-flagsmith/replay/"><img alt="Recorded run in the browser" src="https://img.shields.io/badge/Recorded%20run-in%20your%20browser-1c2c5b?style=for-the-badge"></a>
+<a href="docs/try-it.md"><img alt="Try it in 10 minutes" src="https://img.shields.io/badge/Try%20it-10%20minutes-2ea44f?style=for-the-badge"></a>
+
+[![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
+[![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20%26%20cloud%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
+<img alt="tests" src="https://img.shields.io/badge/tests-396%20passing-2ea44f">
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](legal/LICENSE)
+
+</div>
 
 An on-call agent for Flagsmith. When production breaks after a flag change, Hypocenter names the flag that did it from
 Flagsmith's own experiment numbers, turns off only the guilty variant once a person approves the exact plan, and asks
 Flagsmith what users are actually served before it calls the incident fixed.
 
 Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and Feature Flags**.
-
-[![Track 02](https://img.shields.io/badge/Toggle%20Wars-Track%2002%20·%20AI%20Agents%20and%20Feature%20Flags-6f42c1)](#track-02-fit)
-[![Live demo](https://img.shields.io/badge/live%20demo-3--7--198--198.sslip.io-c2410c)](https://3-7-198-198.sslip.io/app?incident=INC-501)
-[![Flagsmith](https://img.shields.io/badge/Flagsmith-self--hosted%20%26%20cloud%20·%20Experimentation%20·%20Feature%20Health-1c2c5b)](#how-flagsmith-does-the-work)
-<img alt="tests" src="https://img.shields.io/badge/tests-396%20passing-2ea44f">
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-
-### **[▶ Live demo](https://3-7-198-198.sslip.io/app?incident=INC-501)** · **[Demo video, 2:50](https://youtu.be/Yszbla_KOaY)** · [Recorded run](https://rag2102.github.io/hypocenter-flagsmith/replay/) · [Try it in 10 minutes](docs/try-it.md)
 
 > **The live demo is the real thing:** self-hosted Flagsmith, a small shop with a real bug behind `new_payment_flow`,
 > Prometheus and Alertmanager paging Hypocenter. Open INC-501, read the verdict, and click **Approve fix** yourself;
@@ -43,7 +51,7 @@ Built for **Toggle Wars** (WeMakeDevs × Flagsmith), **Track 02: AI Agents and F
 | **Use it on your Flagsmith** | cloud or self-hosted, webhook or polling, with or without experiments, `READ_ONLY=1` to start ([docs/try-it.md](docs/try-it.md), followed as a newcomer on a fresh clone) |
 | **Every way in** | the web app, an MCP server for Claude Code and other agents, Flagsmith CLI commands for every fix and undo, Slack approvals, a GitHub Action for pull requests |
 | **Proof** | <!-- claim:tests -->396<!-- /claim --> tests in CI, a blame eval on Flagsmith's own `stats.py`, a blind comparison with Claude, replay tests from real Flagsmith answers (self-hosted and cloud) |
-| **Safe to run** | a person approves every write, read-only mode, drift checked before approval, a hard cap on Claude's tokens, a pre-commit check that keeps keys out of git ([SECURITY.md](SECURITY.md)) |
+| **Safe to run** | a person approves every write, read-only mode, drift checked before approval, a hard cap on Claude's tokens, a pre-commit check that keeps keys out of git ([SECURITY.md](.github/SECURITY.md)) |
 | **Hosted** | the live demo runs from [deploy/flagsmith-server.sh](deploy/flagsmith-server.sh) on one small server ([deploy/DEPLOY.md](deploy/DEPLOY.md)) |
 
 ## Measured
@@ -89,7 +97,7 @@ other two stories; `make flagsmith-down` stops it.
 ## On your own Flagsmith
 
 ```bash
-cp services.example.yml services.yml       # your services and who calls whom
+cp config/services.example.yml services.yml       # your services and who calls whom
 make connect FLAGSMITH_URL=https://api.flagsmith.com FLAGSMITH_API_KEY=<organisation API key>
 make connect-up                            # http://localhost:8090, linked to your Flagsmith
 ```
@@ -115,6 +123,19 @@ load generator) and the payment provider (a stub). Without an experiment there's
 Flagsmith refreshes results at most every 5 minutes; cleanup diffs cover simple Python patterns. All of it, with every
 other limit: [the full write-up](docs/details.md#limits).
 
+## What's where
+
+| Folder | What's in it |
+|---|---|
+| [`faultline/`](faultline) | the agent: the judge and its 9 checks, the Flagsmith client, the watchdog, the API and the MCP server |
+| [`flagsmith/`](flagsmith) | the live demo: self-hosted Flagsmith, the shop with its bug, monitoring, and every run's findings |
+| [`web/`](web) | the incident room, the Flags page and the replay |
+| [`tests/`](tests) | the test suite, with recorded Flagsmith answers (self-hosted and cloud) |
+| [`docs/`](docs) | the guide, the walkthrough, the full write-up, the evals, and the recorded run for GitHub Pages |
+| [`deploy/`](deploy) | the live demo's server: HTTPS, public mode, a fresh incident every 3 hours |
+| [`scripts/`](scripts), [`demo/`](demo) | the judge's no-Docker path, the recorder, the git hooks, the video's tooling |
+| [`config/`](config), [`legal/`](legal) | dependencies and an example services file; the licence and notices |
+
 ## More
 
 - [docs/details.md](docs/details.md): the full write-up: every run, the story in detail, Flagsmith's dashboard
@@ -125,4 +146,4 @@ other limit: [the full write-up](docs/details.md#limits).
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Apache-2.0. See [LICENSE](legal/LICENSE) and [NOTICE](legal/NOTICE).

@@ -21,7 +21,7 @@ sent anywhere but your own Flagsmith.
 Clone this repo and go into it, then:
 
 ```bash
-cp services.example.yml services.yml
+cp config/services.example.yml services.yml
 ```
 
 Edit `services.yml`. It's a few lines:

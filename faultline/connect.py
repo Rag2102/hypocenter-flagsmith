@@ -389,7 +389,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--url", default=e("FLAGSMITH_URL") or "https://api.flagsmith.com",
                     help="Flagsmith's API: https://api.flagsmith.com (cloud) or your self-hosted address")
     ap.add_argument("--key", default=e("FLAGSMITH_API_KEY"), help="an organisation API key")
-    ap.add_argument("--services", default=e("SERVICES") or "services.yml", help="your services (services.example.yml)")
+    ap.add_argument("--services", default=e("SERVICES") or "services.yml", help="your services (config/services.example.yml)")
     ap.add_argument("--project", default=e("FLAGSMITH_PROJECT_NAME"))
     ap.add_argument("--environment", default=e("FLAGSMITH_ENVIRONMENT_NAME"))
     ap.add_argument("--public-url", default=e("PUBLIC_URL"), help="where Flagsmith can reach Hypocenter (else polling)")
@@ -406,7 +406,7 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit("pass --key (or FLAGSMITH_API_KEY): an organisation API key from Flagsmith")
     path = Path(a.services)
     if not path.exists():
-        raise SystemExit(f"no {path}: copy services.example.yml to services.yml and list your services")
+        raise SystemExit(f"no {path}: copy config/services.example.yml to services.yml and list your services")
     ask = None if a.no_input or not sys.stdin.isatty() else input
     r = connect(a.url, a.key, path.read_text(), project=a.project, environment=a.environment, public_url=a.public_url,
                 read_only=a.read_only, tenant=a.tenant, out=Path(a.out), ask=ask, mcp_url=a.mcp_url, slack_webhook=a.slack_webhook)

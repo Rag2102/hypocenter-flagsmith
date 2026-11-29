@@ -20,7 +20,7 @@ Rules an agent working here should keep:
 - [Scale](docs/scale.md): query latencies and judge accuracy at 1,000 and 3,000 services
 - [Mutants](docs/mutants.txt): 25 safeguards broken on purpose, each caught by a test
 - [Judge-check on a fresh clone](docs/judge-check-clean-clone.txt)
-- [Security](SECURITY.md) and [accessibility](ACCESSIBILITY.md)
+- [Security](.github/SECURITY.md) and [accessibility](docs/ACCESSIBILITY.md)
 
 ## The judge and its checks
 

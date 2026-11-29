@@ -4,7 +4,7 @@
 
 Please report it privately through GitHub: the **Security** tab of this repository → **Report a vulnerability**.
 Don't open a public issue for it. (Maintainers: switch on private vulnerability reporting under Settings → Code security.) You'll get an answer within a few days; a fix goes to `main` with a note in
-[CHANGELOG.md](CHANGELOG.md).
+[CHANGELOG.md](../docs/CHANGELOG.md).
 
 Supported: `main` and the latest tag. This is a hackathon project run locally or as a single-server demo; there
 is no hosted service holding anyone's data.
@@ -12,7 +12,7 @@ is no hosted service holding anyone's data.
 ## What the design already guards
 
 Each item below is enforced in code, and most are among the 28 breakages `make mutants` checks a test catches
-([docs/mutants.txt](docs/mutants.txt)).
+([docs/mutants.txt](../docs/mutants.txt)).
 
 | Risk | Guard | Where |
 |---|---|---|
@@ -38,7 +38,7 @@ Each item below is enforced in code, and most are among the 28 breakages `make m
 
 ## Running the public demo
 
-See [deploy/DEPLOY.md](deploy/DEPLOY.md): Caddy for HTTPS, FalkorDB not exposed, `FAULTLINE_PUBLIC=1`, and a
+See [deploy/DEPLOY.md](../deploy/DEPLOY.md): Caddy for HTTPS, FalkorDB not exposed, `FAULTLINE_PUBLIC=1`, and a
 random `FAULTLINE_INGEST_TOKEN` for the webhooks.
 
 - Visitors reach the app only through Caddy, which sets `X-Forwarded-For` and replaces any a client sends. The

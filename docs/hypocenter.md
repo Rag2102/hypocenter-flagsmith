@@ -14,7 +14,7 @@
   <a href="#falkordb-feature-map"><img alt="FalkorDB v4.14.10, 8 of 8 algorithms" src="https://img.shields.io/badge/FalkorDB-v4.14.10%20%C2%B7%208%2F8%20algorithms-ff6b4a"></a>
   <a href="https://youtu.be/arIp5REAKmw"><img alt="demo video on YouTube" src="https://img.shields.io/badge/demo%20video-YouTube%203%3A25-FF0000?logo=youtube&logoColor=white"></a>
   <a href="https://dev.to/rag2102/hypocenter-the-on-call-agent-that-wont-blame-your-deploy-without-proof-man"><img alt="blog post on DEV" src="https://img.shields.io/badge/blog-DEV.to-0a0a0a?logo=devdotto&logoColor=white"></a>
-  <a href="../LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <a href="../legal/LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
   <br>
   <a href="#context-for-any-agent-mcp"><img alt="MCP: stdio and HTTP" src="https://img.shields.io/badge/MCP-stdio%20%2B%20HTTP-6f42c1"></a>
   <a href="#use-it"><img alt="Docker Compose" src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white"></a>
@@ -1013,7 +1013,7 @@ Without a key, a fixed playbook calls the same graph tools in the same order, so
 - **Tenants are separate graphs**, and tenant ids are validated so one can't reach another's.
 - **Copies are dropped.** Fix proofs, Break-it experiments and the load test run on `GRAPH.COPY`s that are deleted afterwards.
 - **Data:** only public, synthetic or our own; secret values in the projects' manifests are never kept; the public post-mortem list has no licence, so it is fetched on your machine and never committed.
-- How to report a vulnerability, and every guard with the file it lives in: [SECURITY.md](../SECURITY.md). Keyboard, screen-reader and motion support, and what isn't covered yet: [ACCESSIBILITY.md](../ACCESSIBILITY.md).
+- How to report a vulnerability, and every guard with the file it lives in: [SECURITY.md](../.github/SECURITY.md). Keyboard, screen-reader and motion support, and what isn't covered yet: [ACCESSIBILITY.md](ACCESSIBILITY.md).
 - Most of these are among the 28 breakages `make mutants` checks a test catches ([docs/mutants.txt](mutants.txt)).
 
 ## What's real vs synthetic
@@ -1107,4 +1107,4 @@ tests/                   pytest against a real FalkorDB, on separate test graphs
 
 ## License
 
-Apache License 2.0: see [LICENSE](../LICENSE). Data derived from RCAEval (MIT) and from Online Boutique, Sock Shop and Train Ticket (Apache 2.0) is credited in [NOTICE](../NOTICE).
+Apache License 2.0: see [LICENSE](../legal/LICENSE). Data derived from RCAEval (MIT) and from Online Boutique, Sock Shop and Train Ticket (Apache 2.0) is credited in [NOTICE](../legal/NOTICE).

@@ -19,7 +19,7 @@
 
 APP     = docker compose run --rm app
 SUITES  = --suites re2,re3 --systems ob,ss,tt
-BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/baselines:/b:ro" faultline-baselines
+BASE    = docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$(PWD)/data:/data" -v "$(PWD)/scripts/baselines:/b:ro" faultline-baselines
 
 .PHONY: smoke ui-screens replay-film flagsmith-diagnostic eval eval-quick data signals faultline baselines compare up test synthetic scale judge-check mutants live-run claims flagsmith-up flagsmith-demo flagsmith-segment flagsmith-canary flagsmith-ramp flagsmith-drift flagsmith-down connect connect-up connect-down northwind northwind-cloud blame-eval record judge northwind-cloud-experiment record-flagsmith replay-site versus versus-score hooks
 
@@ -42,7 +42,7 @@ faultline:
 	$(APP) python -W ignore -m faultline.rcaeval $(SUITES) --signals all --json data/rcaeval/faultline_all.json
 
 baselines:
-	docker build -q -t faultline-baselines baselines
+	docker build -q -t faultline-baselines scripts/baselines
 	$(BASE) python /b/run_baselines.py --methods baro,nsigma
 	$(BASE) python /b/run_baselines.py --methods circa,pc_randomwalk --systems ob,ss
 
@@ -180,7 +180,7 @@ SERVICES ?= services.yml
 CONNECT   = docker compose -f docker-compose.yml -f docker-compose.connect.yml
 
 connect:   ## link Hypocenter to your Flagsmith and your services; writes connect.env
-	test -f $(SERVICES) || (echo "no $(SERVICES): cp services.example.yml services.yml and list your services" && exit 1)
+	test -f $(SERVICES) || (echo "no $(SERVICES): cp config/services.example.yml services.yml and list your services" && exit 1)
 	touch connect.env
 	docker compose up -d falkordb
 	docker compose build -q app

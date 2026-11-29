@@ -2,7 +2,7 @@
 
     docker compose run --rm app python -m faultline.rcaeval --suites re2,re3 --signals metrics --json data/rcaeval/faultline_metrics.json
     docker compose run --rm app python -m faultline.rcaeval --suites re2,re3 --signals all --json data/rcaeval/faultline_all.json
-    (baselines: see baselines/run_baselines.py)
+    (baselines: see scripts/baselines/run_baselines.py)
     docker compose run --rm app python -m faultline.compare
 
 Every ranking, Hypocenter's included, goes through RCAEval's own service mapping (`name.split("_")[0]

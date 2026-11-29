@@ -8,7 +8,7 @@ the same way (`name.split("_")[0].replace("-db", "")`, duplicates dropped), and 
 is scored with that same mapping.
 
     docker build -t faultline-baselines baselines
-    docker run --rm -v "$PWD/data:/data" -v "$PWD/baselines:/b:ro" faultline-baselines \
+    docker run --rm -v "$PWD/data:/data" -v "$PWD/scripts/baselines:/b:ro" faultline-baselines \
         python /b/run_baselines.py --methods baro,nsigma,circa,e_diagnosis --suites re2,re3
 
 Writes /data/rcaeval/baselines/<method>.json: per case the top-10 service ranking and the run time.

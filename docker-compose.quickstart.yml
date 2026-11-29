@@ -5,7 +5,7 @@
 #
 # On your own Flagsmith (cloud or self-hosted), in the same folder:
 #
-#   curl -o services.yml https://raw.githubusercontent.com/Rag2102/hypocenter-flagsmith/main/services.example.yml
+#   curl -o services.yml https://raw.githubusercontent.com/Rag2102/hypocenter-flagsmith/main/config/services.example.yml
 #   (edit services.yml: your services and who calls whom)
 #   touch connect.env
 #   FLAGSMITH_URL=https://api.flagsmith.com FLAGSMITH_API_KEY=<organisation key> \

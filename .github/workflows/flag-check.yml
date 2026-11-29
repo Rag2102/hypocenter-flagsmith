@@ -41,7 +41,7 @@ jobs:
           FALKOR_HOST: localhost
           FALKOR_PORT: "6379"
         run: |
-          pip install -q -r requirements.txt
+          pip install -q -r config/requirements.txt
           nohup uvicorn faultline.api:app --port 8090 > hypocenter.log 2>&1 &
           bash scripts/wait-for.sh http://localhost:8090/api/health 180
           echo "HYPOCENTER_URL=http://localhost:8090" >> "$GITHUB_ENV"
