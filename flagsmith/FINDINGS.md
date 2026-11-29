@@ -771,4 +771,14 @@ flag alone, both separately, neither, unclear, or too few. "Together" proposes t
 - It runs only when two flags changed and neither flag's own evidence convicts it, so the single-flag story is unchanged.
 - Tests: `tests/test_interaction.py` (statistics, metric parsing, the live-groups path and the four-way test with
   Flagsmith and Prometheus stubbed).
+- **Live, on the demo server (29 Nov, real Flagsmith and the shop's real traffic):** with new_payment_flow v2 at 20%
+  and checkout_copy_v2 at 50%, `GET /api/kestrel/incidents/INC-501/interaction?window=300` counted 2,503 checkouts:
+  both off 0.5% of 1,685 failing; only new_payment_flow 37.1% of 167; only checkout_copy_v2 0.0% of 524; both 32.3% of
+  127. Verdict "a": new_payment_flow alone is the cause and checkout_copy_v2 is cleared, which is the demo's truth.
+  Nothing was written to Flagsmith. (A pair that only breaks together hasn't been run live yet: the shop's bug is in
+  one flag.)
+- **Found on the way:** the server's 3-hourly reset had been failing since the first one. An unapproved incident leaves
+  its experiments running, and Flagsmith 2.295+ (pulled as `latest` on the server) refuses to complete one without a
+  `rollout_decision`, so the cleanup failed silently and the new experiment got 409. `demo_incident.py` now retries
+  with `rollout_decision: control` and stops loudly if it still can't.
 

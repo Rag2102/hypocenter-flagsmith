@@ -138,7 +138,13 @@ for e in exps.get("results", exps):
                 "feature_state_value": roll["feature_state_value"],
                 "multivariate_feature_state_values": [{"multivariate_feature_option": m["multivariate_feature_option"],
                                                        "percentage_allocation": 0} for m in roll["multivariate_feature_state_values"]]})
-        fs.post(f"/api/v1/environments/{ek}/experiments/{e['id']}/complete/")
+        # newer Flagsmith (cloud, and self-hosted 2.295+) needs a rollout decision to complete: keep control
+        st_c, out_c = fs.post(f"/api/v1/environments/{ek}/experiments/{e['id']}/complete/")
+        if st_c >= 400:
+            st_c, out_c = fs.post(f"/api/v1/environments/{ek}/experiments/{e['id']}/complete/", {"rollout_decision": "control"})
+        if st_c >= 400:
+            raise SystemExit(f"could not complete an earlier run's experiment {e['id']}: {st_c} {out_c}")
+        print(f"    completed experiment {e['id']} (an earlier run's)")
 st, segs = fs.get(f"/api/v1/projects/{pid}/segments/?q=hypocenter")
 for x in (segs.get("results", []) if isinstance(segs, dict) else []):
     if x["name"].startswith("hypocenter INC-"):
